@@ -1,0 +1,169 @@
+# agdistis-ng
+
+A rebuild of [AGDISTIS](https://github.com/dice-group/AGDISTIS) (graph-based named entity
+disambiguation) on DuckDB and sparse matrices, with a knowledge base that can change over time.
+
+AGDISTIS, like this project, **disambiguates** mentions that are already marked
+(`<entity>…</entity>` or NIF spans). It does not find them: put a NER or a dictionary spotter in front.
+
+## Architecture
+
+```
+N-Triples / Wikidata5M / any (s,p,o) source
+        │  adapters (SQL)            ← seam for a faster external parser (e.g. Rust → Parquet)
+        ▼
+DuckDB  entities · labels(key) · label_tokens · token_df · redirects · disamb · types · edges · versions
+        │  source of truth, ETL, transactional deltas, version log
+        ├──────────────────────────────┐
+        ▼                              ▼
+GraphVersion (CSR)                MemIndex (numpy + Arrow)
+ base − tombstones + additions     key-hash → labels, token postings (CSR), facts arrays, URIs
+ cached in <db>.csr/               base + overlay; cached in <db>.index/
+        └──────────────┬───────────────┘
+                       ▼
+Disambiguator: candidates → BFS (CSR row slices) → HITS / PageRank / coherence → argmax
+```
+
+DuckDB is not on the request path: serving reads two immutable, derived snapshots (both
+rebuilt on `compact()`), and deltas are applied as small overlays on top of them. The SQL
+lookups remain as the reference implementation; tests require identical answers from both.
+
+| AGDISTIS (Java) | agdistis-ng |
+|---|---|
+| One Lucene index for everything; every BFS step, redirect and type check is an index query | DuckDB for labels and facts, CSR for the graph: BFS never touches storage |
+| JUNG graph objects, per-node loops for HITS/PageRank | `scipy.sparse` mat-vecs (`a = Aᵀh`, `h = Aa`) |
+| Static index; adding triples means rebuilding it | `apply_delta(added.nt, removed.nt)` → new version in one transaction; `compact()` folds the delta |
+| Config in properties + env vars read in constructors | `Settings` / `Config` dataclasses |
+| No tests against the algorithm's semantics | BFS and HITS tested against line-by-line replicas of the Java code; delta tested against rebuilds |
+
+### Versioned graph
+
+`A_eff = A_base − A_del + A_add`, with `A_del ⊆ A_base` and `A_add ∩ A_base = ∅` enforced on
+write, so the effective matrix stays binary and the identity holds term by term. Entity ids
+are append-only. Readers pin a `GraphVersion` for the whole document; writers publish a new
+one. Global PageRank runs on `base − del + add` mat-vecs and can warm-start from the
+previous version's vector.
+
+## Fidelity to the Java code
+
+Ported as written: label preprocessing (`PreprocessingNLP`), corporation-affix cleaning,
+heuristic expansion, Lucene's `NGramDistance` (n=3), exact match for `rdfs:label` and
+≥ 0.87 for surface forms, the "'s"/"s" retries, single-redirect following,
+disambiguation-page and type-whitelist filters, BFS to `maxDepth` over `edgeType` edges, and
+HITS (20 iterations, L1) and PageRank (0.85, 50 iterations, threshold 0.1).
+
+Deliberate departures (each marked `DEPARTURE` in the code):
+- `Word2num` and the Stanford-lemma + Lancaster-stem fallback are not ported.
+- HITS on a graph without edges gives 0, not NaN; ties go to the candidate found first
+  (Java's order depends on `HashSet` iteration).
+- Exact label lookup goes through a normalised key (superset of what Java can accept), so
+  there is no Lucene top-100 cut before the exact-match filter. When more than
+  `search_limit` labels match, the most linked entities (in-degree) are kept, not an arbitrary 100.
+- The BFS keeps a visited set. Java re-queues seen nodes; the edge set is the same (tested).
+- Popularity, context and acronym search (off by default in AGDISTIS) are not ported.
+
+Optional improvements, off by default: `partial_names_k` (add the k most linked entities whose
+label contains every mention token, e.g. "Steve" → "Steve Jobs"), `algorithm="coherence"`
+(count of other mentions reachable within 2 hops, computed as `(U + U²)` on candidates), and
+`max_out_degree` (hub cap in BFS).
+
+## Usage
+
+```bash
+uv sync --extra api
+uv run agdistis-ng --kb kb.duckdb ingest data/*.nt                    # DBpedia-style N-Triples
+uv run agdistis-ng --kb wd.duckdb --wikidata ingest --wd5m data/raw/wd5m
+uv run agdistis-ng --kb wd.duckdb --wikidata disambiguate \
+    "<entity>Angela Merkel</entity> met <entity>Obama</entity> in <entity>Berlin</entity>."
+uv run agdistis-ng --kb kb.duckdb delta --add added.nt --remove removed.nt --note "weekly diff"
+uv run agdistis-ng --kb kb.duckdb compact
+uv run agdistis-ng --kb kb.duckdb serve --port 8080   # POST /disambiguate, POST /AGDISTIS (form, legacy)
+uv run agdistis-ng --kb kb.duckdb serve --writable    # also POST /kb/delta, /kb/compact
+uv run pytest
+```
+
+Data helpers: `scripts/fetch_dbpedia_subset.py` (every triple AGDISTIS can touch for a corpus,
+from the DBpedia SPARQL endpoint), `scripts/ingest_wd5m.py`, `scripts/map_gold_wikidata.py`.
+
+## Results (2026-12-08, Apple Silicon laptop)
+
+KB: Wikidata5M transductive (4.82M entities, 24.0M aliases, 16.7M edges). The Wikidata5M alias
+order is not canonical, so every alias is a label and the fuzzy pass reads the same aliases.
+Gold DBpedia URIs mapped to Wikidata through enwiki (415/420).
+
+**Ingest:** 44.6M source rows in 57 s, peak RSS 5.8 GB, DuckDB file 3.6 GB.
+**Startup:** 1.6 s (CSR 0.5 s + index 1.1 s read from the caches); first build of the index 75–80 s.
+**Serving memory:** index 1.56 GB + CSR ~140 MB.
+
+**HTTP latency** (`POST /disambiguate`, sequential client, warm server, Java-equivalent settings):
+
+| corpus | p50 | p90 | p99 | max |
+|---|---|---|---|---|
+| KORE50 (50 docs) | 2.9–4.7 ms | 5–7 ms | 15–17 ms | 20 ms |
+| Reuters-128 (128 docs) | 4.6–5.8 ms | 13–18 ms | 36–49 ms | 54 ms |
+
+How it got there (same answers at every step):
+
+| change | KORE50 p50 | Reuters p50 |
+|---|---|---|
+| SQL lookups, token join over 69M postings | 443 ms (in-process) | ~144 ms |
+| + normalised-key table with ART index for exact matches | 9.6 ms (in-process) | ~144 ms |
+| + rarest-token posting list, length window from the 0.87 threshold | 39.5 ms (HTTP) | 32.4 ms |
+| + one statement per document | 20.8 ms | 26.4 ms |
+| + in-memory index (numpy/Arrow) instead of SQL | **2.9 ms** | **4.6–5.8 ms** |
+
+Memory-mapping the index instead of reading it into RAM made the cold tail ~1 s (page faults on
+random posting access), so `mmap=False` is the default.
+
+**tantivy spike** (`bench/tantivy_spike.py`, same 24M labels, 1,024 mentions):
+
+| | tantivy (tantivy-py 0.27) | numpy MemIndex |
+|---|---|---|
+| build | 135 s (Python `add_document` loop; no bulk API) | 75 s |
+| footprint | 994 MB on disk, mmap | 1.56 GB RAM |
+| open | 0.01 s | 1.1 s from cache |
+| lookup per document p50 / p90 | 8.6–14.9 / 28–66 ms | 2.0–2.2 / 9.7–12 ms |
+| same results | exact 1024/1024, AND 1015/1024 | reference |
+
+tantivy wins on footprint, startup and native incremental segments; the numpy index wins 4–7×
+on latency here, where most of tantivy's time is Python-side stored-document reads. A Rust
+service (or a Rust indexer fed from Parquet) would change that comparison.
+
+**Accuracy**:
+
+| KB | corpus | config | accuracy (in-KB) | accuracy (all mentions) | candidate recall |
+|---|---|---|---|---|---|
+| Wikidata5M | KORE50 | Java-equivalent (HITS) | 0.291 | 0.285 | 0.291 |
+| Wikidata5M | KORE50 | partial names k=30 + coherence | 0.291 | | 0.667 |
+| Wikidata5M | KORE50 | partial names k=10 + HITS | 0.199 | | 0.589 |
+| Wikidata5M | Reuters-128 | Java-equivalent (HITS) | 0.674 | | 0.674 |
+| Wikidata5M | Reuters-128 | partial names k=10 + HITS | 0.633 | | 0.800 |
+| DBpedia (SPARQL subset) | KORE50 | Java-equivalent (HITS) | | 0.167 | |
+| DBpedia (SPARQL subset) | KORE50 | Java-equivalent (PageRank) | | 0.201 | |
+
+The DBpedia subset holds only what the candidate search and a depth-2 BFS reach, so only
+"all mentions" is meaningful there. KORE50 is built from deliberately ambiguous first names
+("Steve", "Bill", "Larry"); with exact candidates, the graph step picks the gold whenever it is a
+candidate, so candidate generation is the bottleneck. Adding candidates raises recall but HITS
+authority favours hubs; the coherence score recovers that loss on KORE50, not more. Wikidata5M is
+sparse (3.5 edges per node), which limits any 2-hop signal.
+
+**Dynamic KB** (`bench/dynamic.py`, full Wikidata5M): a delta of 10k removed edges, 11k added
+edges and 1k new labelled entities applies in 1.6 s as version 1. Graph stage per document:
+1.02 ms (base) → 1.06 ms (with delta) → 1.09 ms (after compaction). Compaction: 17 s, equal to
+base + delta. The old snapshot is unchanged. Global PageRank: 62 iterations cold, 31 warm-started.
+
+## Known limits and next steps
+
+- `serve` opens the KB read-only; `serve --writable` enables `/kb/delta` and `/kb/compact` but
+  locks the DuckDB file for other processes. Requests are serialised per process (one lock);
+  concurrency was not measured. Next: a writer process that publishes snapshots to readers.
+- Index build (75–80 s on Wikidata5M) runs once per KB fingerprint; deltas do not rebuild it.
+- `token_df` is approximate after deltas (it only chooses which posting list to read).
+- Ingestion is DuckDB SQL over text. For multi-GB `.bz2`/Turtle dumps, a streaming Rust parser
+  (`oxttl`) writing Parquet in front of the same adapter seam would remove the single-threaded
+  decompression and the regex N-Triples parser.
+- The DBpedia dump host refused connections during this work, so DBpedia runs use a SPARQL
+  subset of exactly the triples a depth-2 BFS can reach.
+
+License: AGPL-3.0, as AGDISTIS.

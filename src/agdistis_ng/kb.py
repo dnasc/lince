@@ -1,0 +1,535 @@
+"""Knowledge base: DuckDB tables (source of truth) + a versioned CSR graph.
+
+DuckDB holds the dictionary, labels, redirects, disambiguation pages, types,
+edges and the version log. The CSR (``graph.GraphVersion``) is derived from
+the ``edges`` table and kept current with deltas between compactions.
+
+Replaces AGDISTIS's single Lucene index, where every BFS step, redirect check
+and type check was a separate index query.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import duckdb
+import numpy as np
+import scipy.sparse as sp
+
+from .graph import GraphVersion
+from .memindex import MemIndex
+from .text import domain_whitelist, label_key, tokens
+
+RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
+SKOS_ALT = "http://www.w3.org/2004/02/skos/core#altLabel"
+RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+REDIRECT = "http://dbpedia.org/ontology/wikiPageRedirects"
+DISAMB = "http://dbpedia.org/ontology/wikiPageDisambiguates"
+
+LABEL, ALT = 0, 1
+TYPE_NONE, TYPE_WHITE, TYPE_OTHER = 0, 1, 2
+
+# N-Triples line -> (s, p, o, is_literal). Literal escapes are JSON-compatible,
+# so json_extract_string decodes them in bulk (\uXXXX, \", \\, \n, \t).
+_PARSE_NT = r"""
+WITH lines AS (
+  SELECT line FROM read_csv({src}, columns={{'line': 'VARCHAR'}}, delim=chr(1)||chr(2)||chr(3)||chr(4),
+                             header=false, quote='', escape='', auto_detect=false, max_line_size=16000000)
+  WHERE line LIKE '<%'
+), parts AS (
+  SELECT regexp_extract(line, '^<([^>]*)>\s+<([^>]*)>\s+(.*?)\s*\.\s*$', ['s', 'p', 'o']) AS t
+  FROM lines
+)
+SELECT t.s AS s, t.p AS p,
+       CASE WHEN t.o LIKE '<%' THEN substr(t.o, 2, length(t.o) - 2)
+            ELSE json_extract_string(regexp_extract(t.o, '^(".*")', 1), '$') END AS o,
+       NOT (t.o LIKE '<%') AS is_lit
+FROM parts WHERE t.s <> ''
+"""
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS entities (id INTEGER PRIMARY KEY, uri VARCHAR UNIQUE);
+CREATE TABLE IF NOT EXISTS labels (entity INTEGER, kind TINYINT, label VARCHAR, ntok INTEGER, key VARCHAR);
+CREATE TABLE IF NOT EXISTS label_tokens (entity INTEGER, kind TINYINT, label VARCHAR, token VARCHAR);
+CREATE TABLE IF NOT EXISTS redirects (src INTEGER, dst INTEGER);
+CREATE TABLE IF NOT EXISTS disamb (entity INTEGER, target INTEGER);
+CREATE TABLE IF NOT EXISTS types (entity INTEGER, type VARCHAR);
+CREATE TABLE IF NOT EXISTS predicates (id INTEGER PRIMARY KEY, uri VARCHAR UNIQUE);
+CREATE TABLE IF NOT EXISTS edges (src INTEGER, pred INTEGER, dst INTEGER);
+CREATE TABLE IF NOT EXISTS versions (
+  version INTEGER, created TIMESTAMP, added BIGINT, removed BIGINT, note VARCHAR);
+"""
+
+# Lucene LiteralAnalyzer equivalent inside DuckDB: letters only, lower-cased, accents stripped.
+_TOKENS_SQL = r"regexp_split_to_array(strip_accents(lower({col})), '[^\p{{L}}]+')"
+# Exact-match key: accents stripped, lower-cased, only letters and digits (see text.label_key).
+_KEY_SQL = r"regexp_replace(lower(strip_accents({col})), '[^\p{{L}}\p{{N}}]+', '', 'g')"
+
+
+@dataclass(frozen=True)
+class Config:
+    node_type: str = "http://dbpedia.org/resource/"
+    edge_type: str = "http://dbpedia.org/ontology/"
+
+
+class KnowledgeBase:
+    def __init__(self, path: str | Path, config: Config = Config(), read_only: bool = False):
+        self.path = str(path)
+        self.config = config
+        self.con = duckdb.connect(self.path, read_only=read_only)
+        if not read_only:
+            self.con.execute(SCHEMA)
+        self._write_lock = threading.Lock()
+        self._graph: GraphVersion | None = None
+        self._index: MemIndex | None = None
+
+    def load_index(self, cache: str | Path | None = "auto", mmap: bool = False) -> MemIndex:
+        """In-memory serving index (labels, facts, URIs); lookups then skip SQL.
+
+        ``cache="auto"`` memory-maps ``<db>.index/`` when its fingerprint matches the KB
+        and writes it otherwise. Only snapshots are cached; deltas live in the overlay.
+        """
+        path = None if cache is None else Path(self.path + ".index" if cache == "auto" else cache)
+        fp = self.fingerprint()
+        idx = MemIndex.load(path, fp, mmap=mmap) if path is not None else None
+        if idx is None:
+            idx = MemIndex.build(self.con, self.n_entities())
+            if path is not None:
+                try:
+                    idx.save(path, fp)
+                except OSError:
+                    pass  # read-only location: serve without a cache
+        self._index = idx
+        return idx
+
+    def fingerprint(self) -> dict:
+        """Content fingerprint for derived caches (version alone survives compaction)."""
+        cur = self.con.cursor()
+        q = lambda sql: cur.execute(sql).fetchone()[0]
+        return {"version": q("SELECT coalesce(max(version), 0) FROM versions"), "entities": self.n_entities(),
+                "labels": q("SELECT count(*) FROM labels"), "edges": q("SELECT count(*) FROM edges"),
+                "types": q("SELECT count(*) FROM types"), "redirects": q("SELECT count(*) FROM redirects"),
+                "label_chars": q("SELECT coalesce(sum(length(label)), 0) FROM labels")}
+
+    @property
+    def index(self) -> MemIndex | None:
+        return self._index
+
+    # ----- build ------------------------------------------------------------------------------
+    def ingest(self, files: Sequence[str | Path], note: str = "initial load") -> dict:
+        """Bulk-load N-Triples files (gzip ok) into an empty KB and build the CSR."""
+        src = "[" + ", ".join(f"'{Path(f).as_posix()}'" for f in files) + "]"
+        return self.ingest_query(_PARSE_NT.format(src=src), note)
+
+    def ingest_query(self, select_sql: str, note: str = "initial load") -> dict:
+        """Bulk-load from any SQL returning (s, p, o, is_lit): the adapter seam.
+
+        N-Triples, Wikidata5M TSV, or Parquet written by an external (e.g. Rust)
+        parser all reduce to this one relation.
+        """
+        t0 = time.time()
+        c = self.con
+        c.execute(f"CREATE OR REPLACE TEMP TABLE raw AS SELECT DISTINCT * FROM ({select_sql})")
+        n_raw = c.execute("SELECT count(*) FROM raw").fetchone()[0]
+        self._load_from_raw(initial=True)
+        c.execute("INSERT INTO versions VALUES (0, now(), ?, 0, ?)", [n_raw, note])
+        self._graph = self._build_graph(version=0)
+        stats = self.stats()
+        stats["seconds"] = round(time.time() - t0, 2)
+        stats["triples_read"] = n_raw
+        return stats
+
+    def _load_from_raw(self, initial: bool) -> None:
+        """Insert rows of temp table ``raw`` into the KB tables (dictionary is append-only)."""
+        c, nt, et = self.con, self.config.node_type, self.config.edge_type
+        c.execute("""
+            INSERT INTO entities
+            SELECT (SELECT coalesce(max(id), -1) FROM entities) + row_number() OVER (ORDER BY uri), uri
+            FROM (SELECT s AS uri FROM raw UNION SELECT o FROM raw WHERE NOT is_lit) u
+            WHERE uri NOT IN (SELECT uri FROM entities)
+        """)
+        c.execute("""
+            INSERT INTO predicates
+            SELECT (SELECT coalesce(max(id), -1) FROM predicates) + row_number() OVER (ORDER BY p), p
+            FROM (SELECT DISTINCT p FROM raw WHERE NOT is_lit) u
+            WHERE p NOT IN (SELECT uri FROM predicates)
+        """)
+        c.execute("""
+            CREATE OR REPLACE TEMP TABLE raw_ids AS
+            SELECT r.*, es.id AS sid, eo.id AS oid, pr.id AS pid
+            FROM raw r JOIN entities es ON es.uri = r.s
+            LEFT JOIN entities eo ON NOT r.is_lit AND eo.uri = r.o
+            LEFT JOIN predicates pr ON pr.uri = r.p
+        """)
+        derived = {
+            "labels": f"""SELECT DISTINCT sid AS entity,
+                       CASE WHEN p = '{RDFS_LABEL}' THEN {LABEL} ELSE {ALT} END AS kind, o AS label,
+                       len(list_filter({_TOKENS_SQL.format(col='o')}, lambda t: t <> '')) AS ntok,
+                       {_KEY_SQL.format(col='o')} AS key
+                FROM raw_ids WHERE is_lit AND p IN ('{RDFS_LABEL}', '{SKOS_ALT}')""",
+            "label_tokens": f"""SELECT DISTINCT entity, kind, label, tok AS token FROM (
+                  SELECT sid AS entity, CASE WHEN p = '{RDFS_LABEL}' THEN {LABEL} ELSE {ALT} END AS kind,
+                         o AS label, unnest({_TOKENS_SQL.format(col='o')}) AS tok
+                  FROM raw_ids WHERE is_lit AND p IN ('{RDFS_LABEL}', '{SKOS_ALT}')
+                ) WHERE tok <> ''""",
+            "redirects": f"SELECT DISTINCT sid AS src, oid AS dst FROM raw_ids WHERE p = '{REDIRECT}' AND oid IS NOT NULL",
+            "disamb": f"SELECT DISTINCT sid AS entity, oid AS target FROM raw_ids WHERE p = '{DISAMB}' AND oid IS NOT NULL",
+            "types": f"SELECT DISTINCT sid AS entity, o AS type FROM raw_ids WHERE p = '{RDF_TYPE}' AND NOT is_lit",
+            "edges": f"""SELECT DISTINCT sid AS src, pid AS pred, oid AS dst FROM raw_ids
+                WHERE NOT is_lit AND starts_with(p, '{et}') AND starts_with(s, '{nt}')
+                  AND starts_with(o, '{nt}')""",
+        }
+        cols = {"labels": "entity, kind, label", "label_tokens": "entity, kind, label, token",
+                "redirects": "src, dst", "disamb": "entity, target", "types": "entity, type",
+                "edges": "src, pred, dst"}
+        for table, sql in derived.items():
+            if initial:
+                c.execute(f"INSERT INTO {table} {sql}")
+            else:  # deltas: skip rows that already exist (keeps tables duplicate-free)
+                c.execute(f"INSERT INTO {table} SELECT n.* FROM ({sql}) n ANTI JOIN {table} USING ({cols[table]})")
+        if initial:
+            self._cluster_and_index()
+
+    def _cluster_and_index(self) -> None:
+        """Sort lookup tables by their key (zone maps) and add ART indexes for point lookups."""
+        c = self.con
+        for table, key in (("labels", "key"), ("label_tokens", "token"), ("types", "entity"),
+                           ("redirects", "src"), ("disamb", "entity")):
+            c.execute(f"CREATE OR REPLACE TEMP TABLE _sorted AS SELECT * FROM {table} ORDER BY {key}")
+            c.execute(f"DELETE FROM {table}")
+            c.execute(f"INSERT INTO {table} SELECT * FROM _sorted")
+            c.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_{key} ON {table}({key})")
+        c.execute("DROP TABLE IF EXISTS _sorted")
+        # token document frequency, to drive lookups by the rarest token (Lucene's trick).
+        # Deltas leave it approximate; it only picks which posting list to read.
+        c.execute("""CREATE OR REPLACE TABLE token_df AS
+                     SELECT token, count(*) AS df FROM label_tokens GROUP BY token ORDER BY token""")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_token_df ON token_df(token)")
+
+    def _build_graph(self, version: int, use_cache: bool = True) -> GraphVersion:
+        """CSR from the edges table; memory-maps ``<db>.csr/`` when its fingerprint matches."""
+        n = self.n_entities()
+        path = Path(self.path + ".csr")
+        fp = self.fingerprint() if use_cache and self.path != ":memory:" else None
+        if fp is not None and (path / "fingerprint.json").exists() \
+                and json.loads((path / "fingerprint.json").read_text()) == fp:
+            indptr = np.load(path / "indptr.npy", mmap_mode="r")
+            indices = np.load(path / "indices.npy", mmap_mode="r")
+            data = np.ones(len(indices), dtype=np.float32)
+            base = sp.csr_matrix((data, indices, indptr), shape=(n, n))
+            return GraphVersion(base, n, version)
+        src, dst = self.con.cursor().execute("SELECT DISTINCT src, dst FROM edges").fetchnumpy().values()
+        g = GraphVersion.from_edges(src.astype(np.int32), dst.astype(np.int32), n, version)
+        if fp is not None:
+            try:
+                path.mkdir(parents=True, exist_ok=True)
+                np.save(path / "indptr.npy", g.base.indptr)
+                np.save(path / "indices.npy", g.base.indices)
+                (path / "fingerprint.json").write_text(json.dumps(fp))
+            except OSError:
+                pass
+        return g
+
+    # ----- versions ---------------------------------------------------------------------------
+    @property
+    def graph(self) -> GraphVersion:
+        if self._graph is None:
+            v = self.con.execute("SELECT coalesce(max(version), 0) FROM versions").fetchone()[0]
+            self._graph = self._build_graph(version=v)
+        return self._graph
+
+    @property
+    def version(self) -> int:
+        return self.graph.version
+
+    def apply_delta(self, added: Iterable[str | Path] = (), removed: Iterable[str | Path] = (),
+                    note: str = "") -> dict:
+        """Apply N-Triples files of added/removed triples as one new KB version.
+
+        DuckDB tables change inside one transaction; the CSR gets a new delta
+        version (base untouched). Readers holding the old ``GraphVersion`` are
+        unaffected; the new one is published by a single reference swap.
+        """
+        added, removed = list(added), list(removed)
+        with self._write_lock:
+            g = self.graph
+            n_before = self.n_entities()
+            c = self.con
+            c.execute("BEGIN TRANSACTION")
+            try:
+                rem_pairs = self._remove(removed) if removed else []
+                add_pairs: list[tuple[int, int]] = []
+                n_added = 0
+                if added:
+                    src = "[" + ", ".join(f"'{Path(f).as_posix()}'" for f in added) + "]"
+                    c.execute(f"CREATE OR REPLACE TEMP TABLE raw AS SELECT DISTINCT * FROM ({_PARSE_NT.format(src=src)})")
+                    n_added = c.execute("SELECT count(*) FROM raw").fetchone()[0]
+                    before = c.execute("SELECT count(*) FROM edges").fetchone()[0]
+                    self._load_from_raw(initial=False)
+                    add_pairs = [tuple(r) for r in c.execute(
+                        f"""SELECT DISTINCT eo.sid, eo.oid FROM raw_ids eo
+                            WHERE NOT eo.is_lit AND starts_with(eo.p, '{self.config.edge_type}')
+                              AND starts_with(eo.s, '{self.config.node_type}')
+                              AND starts_with(eo.o, '{self.config.node_type}')""").fetchall()]
+                    del before
+                new_version = g.version + 1
+                c.execute("INSERT INTO versions VALUES (?, now(), ?, ?, ?)",
+                          [new_version, n_added, len(rem_pairs), note])
+                c.execute("COMMIT")
+            except Exception:
+                c.execute("ROLLBACK")
+                raise
+            # edge pairs that still exist via another predicate must not be tombstoned
+            still = set()
+            if rem_pairs:
+                still = {tuple(r) for r in c.execute(
+                    "SELECT DISTINCT src, dst FROM edges WHERE (src, dst) IN (SELECT * FROM rem_pairs)"
+                ).fetchall()}
+            gone = [p for p in rem_pairs if p not in still]
+            self._graph = g.apply(add=add_pairs, remove=gone, n=self.n_entities())
+            if self._index is not None:
+                self._index = self._index_delta(n_before, bool(added), bool(removed))
+            return {"version": self._graph.version, "added_triples": n_added,
+                    "removed_edges": len(gone), "added_edges": len(add_pairs),
+                    "delta_ratio": round(self._graph.delta_ratio(), 6)}
+
+    def _index_delta(self, n_before: int, had_add: bool, had_remove: bool) -> MemIndex:
+        """Feed this delta's label rows, touched facts and new URIs into the index overlay."""
+        c = self.con
+        lab_pred = f"p IN ('{RDFS_LABEL}', '{SKOS_ALT}') AND is_lit"
+        kind_sql = f"CASE WHEN p = '{RDFS_LABEL}' THEN {LABEL} ELSE {ALT} END"
+        fact_pred = f"p IN ('{REDIRECT}', '{DISAMB}', '{RDF_TYPE}')"
+        added_rows, removed_rows, touched = [], [], set()
+        if had_add:
+            added_rows = [tuple(r) for r in c.execute(
+                f"SELECT DISTINCT sid, {kind_sql}, o, {_KEY_SQL.format(col='o')} FROM raw_ids WHERE {lab_pred}"
+            ).fetchall()]
+            touched |= {r[0] for r in c.execute(f"SELECT DISTINCT sid FROM raw_ids WHERE {fact_pred}").fetchall()}
+        if had_remove:
+            removed_rows = [tuple(r) for r in c.execute(
+                f"SELECT DISTINCT sid, {kind_sql}, o FROM rm WHERE {lab_pred}").fetchall()]
+            touched |= {r[0] for r in c.execute(f"SELECT DISTINCT sid FROM rm WHERE {fact_pred}").fetchall()}
+        n_now = self.n_entities()
+        new_ids = list(range(n_before, n_now))
+        facts = self._sql_entity_facts(touched | set(new_ids))
+        uris = self._sql_uris(new_ids)
+        return self._index.with_delta(added_rows, removed_rows, facts, uris)
+
+    def _remove(self, files: list[str | Path]) -> list[tuple[int, int]]:
+        c = self.con
+        src = "[" + ", ".join(f"'{Path(f).as_posix()}'" for f in files) + "]"
+        c.execute(f"""CREATE OR REPLACE TEMP TABLE rm AS
+            SELECT r.*, es.id AS sid, eo.id AS oid, pr.id AS pid
+            FROM ({_PARSE_NT.format(src=src)}) r
+            JOIN entities es ON es.uri = r.s
+            LEFT JOIN entities eo ON NOT r.is_lit AND eo.uri = r.o
+            LEFT JOIN predicates pr ON pr.uri = r.p""")
+        c.execute("""CREATE OR REPLACE TEMP TABLE rem_pairs AS
+            SELECT DISTINCT e.src, e.dst FROM edges e JOIN rm ON e.src = rm.sid AND e.pred = rm.pid
+            AND e.dst = rm.oid""")
+        c.execute("DELETE FROM edges WHERE (src, pred, dst) IN (SELECT sid, pid, oid FROM rm WHERE oid IS NOT NULL)")
+        for table, kind in (("labels", LABEL), ("label_tokens", LABEL)):
+            for pred, k in ((RDFS_LABEL, LABEL), (SKOS_ALT, ALT)):
+                c.execute(f"DELETE FROM {table} WHERE (entity, kind, label) IN "
+                          f"(SELECT sid, {k}, o FROM rm WHERE is_lit AND p = '{pred}')")
+            del kind
+        c.execute(f"DELETE FROM redirects WHERE (src, dst) IN (SELECT sid, oid FROM rm WHERE p = '{REDIRECT}')")
+        c.execute(f"DELETE FROM disamb WHERE (entity, target) IN (SELECT sid, oid FROM rm WHERE p = '{DISAMB}')")
+        c.execute(f"DELETE FROM types WHERE (entity, type) IN (SELECT sid, o FROM rm WHERE p = '{RDF_TYPE}')")
+        return [tuple(r) for r in c.execute("SELECT src, dst FROM rem_pairs").fetchall()]
+
+    def compact(self) -> dict:
+        """Rebuild the CSR from the ``edges`` table and verify it equals base + delta."""
+        with self._write_lock:
+            t0 = time.time()
+            g = self.graph
+            fresh = self._build_graph(version=g.version, use_cache=True)
+            same = (fresh.base != g.to_csr()).nnz == 0
+            self._graph = fresh
+            if self._index is not None:
+                self._index = None
+                self.load_index()  # fingerprint changed: rebuilds and re-caches
+            return {"version": fresh.version, "edges": fresh.n_edges(), "matches_delta": bool(same),
+                    "seconds": round(time.time() - t0, 3)}
+
+    # ----- lookups used by disambiguation -----------------------------------------------------
+    def _sql_search_exact(self, queries: Sequence[str], kind: int) -> list[list[tuple[int, str]]]:
+        """Labels whose normalised key equals the query's key (an index lookup).
+
+        AGDISTIS accepts an ``rdfs:label`` candidate only when the trigram
+        similarity is 1.0, i.e. the preprocessed strings are identical. Equal
+        preprocessed strings imply equal keys, so this returns a superset of
+        what Java can accept, without Lucene's top-100 cut on a token query.
+        """
+        keys = [label_key(q) for q in queries]
+        out: list[list[tuple[int, str]]] = [[] for _ in queries]
+        wanted = sorted({k for k in keys if k})
+        if not wanted:
+            return out
+        res = self.con.execute(
+            "SELECT key, entity, label FROM labels WHERE kind = ? AND key IN (SELECT unnest(?::VARCHAR[])) "
+            "ORDER BY entity, label",
+            [kind, wanted]).fetchall()
+        by_key: dict[str, list[tuple[int, str]]] = {}
+        for k, e, lab in res:
+            by_key.setdefault(k, []).append((e, lab))
+        for i, k in enumerate(keys):
+            out[i] = by_key.get(k, [])
+        return out
+
+    def _sql_search_tokens(self, queries: Sequence[str], kind: int, limit: int = 2000,
+                      length_window: float | None = None) -> list[list[tuple[int, str]]]:
+        """Lucene's conjunctive label query: labels containing every query token.
+
+        Reads only the posting list of the query's rarest token (an index
+        lookup), then checks the remaining tokens on those labels.
+        ``length_window`` keeps labels whose length is within that fraction of
+        the query length: a trigram similarity of 0.87 is impossible otherwise.
+        """
+        out: list[list[tuple[int, str]]] = [[] for _ in queries]
+        qtoks = [sorted(set(tokens(q))) for q in queries]
+        all_toks = sorted({t for ts in qtoks for t in ts})
+        if not all_toks:
+            return out
+        df = dict(self.con.execute(
+            "SELECT token, df FROM token_df WHERE token IN (SELECT unnest(?::VARCHAR[]))",
+            [all_toks]).fetchall())
+        # one statement for all mentions: DuckDB's fixed per-query cost (~4-5 ms on a
+        # 69M-row posting table) dominates single-mention lookups
+        qi_l, rare_l, toks_l, lo_l, hi_l = [], [], [], [], []
+        for qi, (q, ts) in enumerate(zip(queries, qtoks)):
+            if not ts or any(t not in df for t in ts):
+                continue  # a token absent from every label: no label can contain them all
+            lo, hi = 0, 1 << 30
+            if length_window is not None:
+                lo = int(len(q) * (1 - length_window))
+                hi = int(len(q) * (1 + length_window)) + 1
+            qi_l.append(qi)
+            rare_l.append(min(ts, key=lambda t: df[t]))
+            toks_l.append(ts)
+            lo_l.append(lo)
+            hi_l.append(hi)
+        if not qi_l:
+            return out
+        res = self.con.execute(f"""
+            WITH q AS (SELECT unnest(?::INTEGER[]) AS qi, unnest(?::VARCHAR[]) AS rare,
+                              unnest(?::VARCHAR[][]) AS toks, unnest(?::INTEGER[]) AS lo,
+                              unnest(?::INTEGER[]) AS hi),
+            hits AS (
+              SELECT q.qi, lt.entity, lt.label,
+                     row_number() OVER (PARTITION BY q.qi ORDER BY length(lt.label), lt.entity) AS r
+              FROM label_tokens lt JOIN q ON lt.token = q.rare
+              WHERE lt.kind = ? AND lt.token IN (SELECT unnest(?::VARCHAR[]))
+                AND length(lt.label) BETWEEN q.lo AND q.hi
+                AND list_has_all({_TOKENS_SQL.format(col='lt.label')}, q.toks)
+            )
+            SELECT qi, entity, label FROM hits WHERE r <= {limit} ORDER BY qi, r
+        """, [qi_l, rare_l, toks_l, lo_l, hi_l, kind, sorted(set(rare_l))]).fetchall()
+        for qi, e, lab in res:
+            out[qi].append((e, lab))
+        return out
+
+    def _sql_entity_facts(self, ids: Iterable[int]) -> dict[int, tuple[int, bool, int]]:
+        """id -> (redirect target or itself, is disambiguation page, type flag)."""
+        ids = sorted({int(i) for i in ids})
+        if not ids:
+            return {}
+        # one round trip: redirects (0), disambiguation pages (1), types (2)
+        rows = self.con.execute("""
+            WITH q AS (SELECT unnest(?::INTEGER[]) AS id)
+            SELECT 0 AS k, src AS e, dst AS v, NULL AS t FROM redirects WHERE src IN (SELECT id FROM q)
+            UNION ALL
+            SELECT DISTINCT 1, entity, NULL, NULL FROM disamb WHERE entity IN (SELECT id FROM q)
+            UNION ALL
+            SELECT 2, entity, NULL, type FROM types WHERE entity IN (SELECT id FROM q)
+        """, [ids]).fetchall()
+        redirects: dict[int, list[int]] = {}
+        disamb: set[int] = set()
+        type_rows = []
+        for k, e, v, t in rows:
+            if k == 0:
+                redirects.setdefault(e, []).append(v)
+            elif k == 1:
+                disamb.add(e)
+            else:
+                type_rows.append((e, t))
+        white = domain_whitelist()
+        tflag: dict[int, int] = {}
+        for e, t in type_rows:
+            if t in white:
+                tflag[e] = TYPE_WHITE
+            else:
+                tflag.setdefault(e, TYPE_OTHER)
+        out = {}
+        for i in ids:
+            r = redirects.get(i, [])
+            # Java follows a redirect only when there is exactly one
+            out[i] = (r[0] if len(r) == 1 else i, i in disamb, tflag.get(i, TYPE_NONE))
+        return out
+
+    # dispatchers: in-memory index when loaded, SQL otherwise (the SQL path is the reference)
+    def search_exact(self, queries: Sequence[str], kind: int) -> list[list[tuple[int, str]]]:
+        if self._index is not None:
+            return self._index.search_exact(queries, kind)
+        return self._sql_search_exact(queries, kind)
+
+    def search_tokens(self, queries: Sequence[str], kind: int, limit: int = 2000,
+                      length_window: float | None = None) -> list[list[tuple[int, str]]]:
+        if self._index is not None:
+            return self._index.search_tokens(queries, kind, limit, length_window)
+        return self._sql_search_tokens(queries, kind, limit, length_window)
+
+    def entity_facts(self, ids: Iterable[int]) -> dict[int, tuple[int, bool, int]]:
+        if self._index is not None:
+            return self._index.entity_facts(ids)
+        return self._sql_entity_facts(ids)
+
+    def uris(self, ids: Iterable[int]) -> dict[int, str]:
+        if self._index is not None:
+            return self._index.uris(ids)
+        return self._sql_uris(ids)
+
+    def in_degree(self) -> np.ndarray:
+        """In-degree per entity for the current graph version (popularity prior, cached)."""
+        g = self.graph
+        if getattr(self, "_deg_version", None) != (id(g), g.version):
+            self._deg = np.rint(g.matvec_operator().rmatvec(np.ones(g.n))).astype(np.int64)
+            self._deg_version = (id(g), g.version)
+        return self._deg
+
+    def _sql_uris(self, ids: Iterable[int]) -> dict[int, str]:
+        ids = sorted({int(i) for i in ids})
+        if not ids:
+            return {}
+        return dict(self.con.execute(
+            "SELECT id, uri FROM entities WHERE id IN (SELECT unnest(?::INTEGER[]))", [ids]).fetchall())
+
+    def ids(self, uris: Iterable[str]) -> dict[str, int]:
+        uris = sorted(set(uris))
+        if not uris:
+            return {}
+        return {u: i for i, u in self.con.execute(
+            "SELECT id, uri FROM entities WHERE uri IN (SELECT unnest(?::VARCHAR[]))", [uris]).fetchall()}
+
+    # ----- info -------------------------------------------------------------------------------
+    def n_entities(self) -> int:
+        return int(self.con.execute("SELECT coalesce(max(id), -1) + 1 FROM entities").fetchone()[0])
+
+    def stats(self) -> dict:
+        q = lambda s: self.con.execute(s).fetchone()[0]
+        return {
+            "entities": self.n_entities(),
+            "labels": q("SELECT count(*) FROM labels"),
+            "edges_typed": q("SELECT count(*) FROM edges"),
+            "graph_edges": self.graph.n_edges(),
+            "redirects": q("SELECT count(*) FROM redirects"),
+            "version": self.graph.version,
+        }
+
+    def close(self) -> None:
+        self.con.close()

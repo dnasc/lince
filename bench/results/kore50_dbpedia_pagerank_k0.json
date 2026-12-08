@@ -1,0 +1,137 @@
+{
+ "corpus": "kore50.ttl",
+ "kb": "dbp_kore50.duckdb",
+ "settings": {
+  "kb": "data/kb/dbp_kore50.duckdb",
+  "corpus": "data/corpus/kore50.ttl",
+  "wikidata": false,
+  "gold_map": "data/corpus/gold_wikidata.tsv",
+  "algorithm": "pagerank",
+  "max_depth": 2,
+  "max_out_degree": null,
+  "partial_names_k": 0,
+  "memindex": true,
+  "json": "bench/results/kore50_dbpedia_pagerank_k0.json"
+ },
+ "docs": 50,
+ "mentions_in_kb": 96,
+ "accuracy": 0.3021,
+ "mentions_all": 144,
+ "accuracy_all_mentions": 0.2014,
+ "candidate_recall": 0.5521,
+ "no_candidate": 6,
+ "csr_load_s": 0.02,
+ "index_build_s": 0.0,
+ "index_mb": 2,
+ "latency_ms": {
+  "p50": 2.8,
+  "p90": 5.0,
+  "max": 52.2,
+  "mean": 3.8
+ },
+ "stage_ms_p50": {
+  "candidates": 1.5,
+  "bfs": 0.72,
+  "rank": 0.17
+ },
+ "subgraph_p50": {
+  "nodes": 698,
+  "edges": 863
+ },
+ "subgraph_max": {
+  "nodes": 3416,
+  "edges": 4695
+ },
+ "sample_errors": [
+  [
+   "Steve",
+   "Steve_Ballmer",
+   "Steve_Jobs",
+   77
+  ],
+  [
+   "Windows",
+   "Microsoft_Windows",
+   "Windows_(country-psych_band)",
+   2
+  ],
+  [
+   "Cairo",
+   "Cairo_(operating_system)",
+   "Cairo",
+   1
+  ],
+  [
+   "Bill",
+   "Bill_Gates",
+   "Bill's",
+   21
+  ],
+  [
+   "Bill",
+   "Bill_Gates",
+   "Bill's",
+   21
+  ],
+  [
+   "Larry",
+   "Larry_Page",
+   "Larry_Niven",
+   84
+  ],
+  [
+   "Karl",
+   "Karl_Albrecht",
+   "Charles_I_of_Austria",
+   13
+  ],
+  [
+   "Theo",
+   "Theo_Albrecht",
+   "Theo_Jörgensmann",
+   42
+  ],
+  [
+   "Sam",
+   "Sam_Zell",
+   "Škabo",
+   47
+  ],
+  [
+   "Cars",
+   "Cars_(film)",
+   "Central_African_Republic",
+   39
+  ],
+  [
+   "John",
+   "John_Lasseter",
+   "John_(Mauro-Roman_king)",
+   35
+  ],
+  [
+   "Mars",
+   "Mars_bar",
+   "Mars",
+   1
+  ],
+  [
+   "Galaxy",
+   "Galaxy_(chocolate)",
+   "Cineplex_Entertainment",
+   26
+  ],
+  [
+   "Bounty",
+   "Bounty_(chocolate_bar)",
+   "Bounty,_Saskatchewan",
+   8
+  ],
+  [
+   "Tiger",
+   "Tiger_Woods",
+   "Tiger_Aspect",
+   51
+  ]
+ ]
+}

@@ -1,0 +1,120 @@
+"""Accuracy and latency of the disambiguator on NIF corpora.
+
+    uv run python bench/evaluate.py data/kb/wd5m.duckdb data/corpus/kore50.ttl --wikidata
+
+Accuracy follows GERBIL's D2KB view restricted to mentions whose gold entity is
+in the KB ("in-KB accuracy"): correct / mentions with an in-KB gold.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import time
+from pathlib import Path
+
+import numpy as np
+
+from agdistis_ng.adapters import WIKIDATA
+from agdistis_ng.disambiguate import Disambiguator, Settings
+from agdistis_ng.kb import LABEL, Config, KnowledgeBase
+from agdistis_ng.nif import read_nif
+
+
+def pct(xs, q):
+    return float(np.percentile(xs, q)) if xs else float("nan")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("kb")
+    ap.add_argument("corpus")
+    ap.add_argument("--wikidata", action="store_true", help="KB uses Wikidata ids; map gold via TSV")
+    ap.add_argument("--gold-map", default="data/corpus/gold_wikidata.tsv")
+    ap.add_argument("--algorithm", default="hits")
+    ap.add_argument("--max-depth", type=int, default=2)
+    ap.add_argument("--max-out-degree", type=int, default=None)
+    ap.add_argument("--partial-names-k", type=int, default=0)
+    ap.add_argument("--memindex", action="store_true", help="in-memory lookup index")
+    ap.add_argument("--json", default=None)
+    args = ap.parse_args()
+
+    cfg = WIKIDATA if args.wikidata else Config()
+    kb = KnowledgeBase(args.kb, cfg, read_only=True)
+    t0 = time.time()
+    _ = kb.graph  # load CSR
+    load_s = time.time() - t0
+    index_s = index_mb = None
+    if args.memindex:
+        t1 = time.time()
+        idx = kb.load_index()
+        index_s, index_mb = round(time.time() - t1, 1), idx.nbytes() // 2**20
+    settings = Settings(
+        algorithm=args.algorithm, max_depth=args.max_depth, max_out_degree=args.max_out_degree,
+        fuzzy_kind=LABEL if args.wikidata else 1, common_entities=args.wikidata,
+        partial_names_k=args.partial_names_k,
+    )
+    dis = Disambiguator(kb, settings)
+
+    gold_map = {}
+    if args.wikidata:
+        for line in Path(args.gold_map).read_text(encoding="utf-8").splitlines():
+            g, q = line.split("\t")
+            if q:
+                gold_map[g] = "http://www.wikidata.org/entity/" + q
+
+    docs = read_nif(args.corpus)
+    all_gold = {gold_map.get(m.gold, m.gold) for d in docs for m in d.mentions if m.gold}
+    in_kb = set(kb.ids(all_gold))
+
+    n = correct = no_cand = gold_in_cands = 0
+    n_all = sum(1 for d in docs for m in d.mentions if m.gold)
+    lat, cand_ms, graph_ms, rank_ms, nodes, edges = [], [], [], [], [], []
+    errors = []
+    for d in docs:
+        t = time.perf_counter()
+        results, tr = dis.run(d)
+        lat.append((time.perf_counter() - t) * 1e3)
+        cand_ms.append(tr.ms_candidates)
+        graph_ms.append(tr.ms_graph)
+        rank_ms.append(tr.ms_rank)
+        nodes.append(tr.subgraph_nodes)
+        edges.append(tr.subgraph_edges)
+        for r in results:
+            g = gold_map.get(r.mention.gold, r.mention.gold)
+            if g not in in_kb:
+                continue
+            n += 1
+            ok = r.uri == g
+            correct += ok
+            no_cand += not r.candidates
+            gold_in_cands += any(u == g for u, _ in r.candidates)
+            if not ok and len(errors) < 15:
+                errors.append((r.mention.surface, g.rsplit("/", 1)[-1],
+                               (r.uri or "-").rsplit("/", 1)[-1], len(r.candidates)))
+
+    out = {
+        "corpus": Path(args.corpus).name, "kb": Path(args.kb).name, "settings": vars(args),
+        "docs": len(docs), "mentions_in_kb": n,
+        "accuracy": round(correct / n, 4) if n else None,
+        "mentions_all": n_all, "accuracy_all_mentions": round(correct / n_all, 4) if n_all else None,
+        "candidate_recall": round(gold_in_cands / n, 4) if n else None,
+        "no_candidate": no_cand,
+        "csr_load_s": round(load_s, 2), "index_build_s": index_s, "index_mb": index_mb,
+        "latency_ms": {"p50": round(pct(lat, 50), 1), "p90": round(pct(lat, 90), 1),
+                       "max": round(max(lat), 1), "mean": round(statistics.mean(lat), 1)},
+        "stage_ms_p50": {"candidates": round(pct(cand_ms, 50), 1), "bfs": round(pct(graph_ms, 50), 2),
+                         "rank": round(pct(rank_ms, 50), 2)},
+        "subgraph_p50": {"nodes": int(pct(nodes, 50)), "edges": int(pct(edges, 50))},
+        "subgraph_max": {"nodes": max(nodes), "edges": max(edges)},
+        "sample_errors": errors,
+    }
+    print(json.dumps(out, indent=1, ensure_ascii=False))
+    if args.json:
+        Path(args.json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.json).write_text(json.dumps(out, indent=1, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

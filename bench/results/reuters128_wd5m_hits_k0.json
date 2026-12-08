@@ -1,0 +1,132 @@
+{
+ "corpus": "reuters128.ttl",
+ "kb": "wd5m.duckdb",
+ "settings": {
+  "kb": "data/kb/wd5m.duckdb",
+  "corpus": "data/corpus/reuters128.ttl",
+  "wikidata": true,
+  "gold_map": "data/corpus/gold_wikidata.tsv",
+  "algorithm": "hits",
+  "max_depth": 2,
+  "max_out_degree": null,
+  "partial_names_k": 0,
+  "json": "bench/results/reuters128_wd5m_hits_k0.json"
+ },
+ "docs": 128,
+ "mentions_in_kb": 619,
+ "accuracy": 0.6737,
+ "candidate_recall": 0.6737,
+ "no_candidate": 116,
+ "csr_load_s": 10.6,
+ "latency_ms": {
+  "p50": 27.6,
+  "p90": 82.6,
+  "max": 314.5,
+  "mean": 39.0
+ },
+ "stage_ms_p50": {
+  "candidates": 23.1,
+  "bfs": 0.66,
+  "rank": 0.34
+ },
+ "subgraph_p50": {
+  "nodes": 520,
+  "edges": 552
+ },
+ "subgraph_max": {
+  "nodes": 13585,
+  "edges": 27703
+ },
+ "sample_errors": [
+  [
+   "Huntsman Chemical Corp",
+   "Q851361",
+   "-",
+   0
+  ],
+  [
+   "Goldman, Sachs and Co ",
+   "Q193326",
+   "-",
+   0
+  ],
+  [
+   "Economics Ministry",
+   "Q488589",
+   "-",
+   0
+  ],
+  [
+   "The ministry",
+   "Q488589",
+   "Q6866562",
+   1
+  ],
+  [
+   "Eskey Inc",
+   "Q5398202",
+   "-",
+   0
+  ],
+  [
+   "Chicago Mercantile Exchange",
+   "Q1023876",
+   "Q1071967",
+   1
+  ],
+  [
+   "CME",
+   "Q1023876",
+   "Q1071967",
+   1
+  ],
+  [
+   "CME",
+   "Q1023876",
+   "Q1071967",
+   1
+  ],
+  [
+   "CME",
+   "Q1023876",
+   "Q1071967",
+   1
+  ],
+  [
+   "CME",
+   "Q1023876",
+   "Q1071967",
+   1
+  ],
+  [
+   "CME",
+   "Q1023876",
+   "Q1071967",
+   1
+  ],
+  [
+   "John Sandner",
+   "Q6232535",
+   "-",
+   0
+  ],
+  [
+   "Iran",
+   "Q794",
+   "-",
+   0
+  ],
+  [
+   "Iran",
+   "Q794",
+   "-",
+   0
+  ],
+  [
+   "Iran",
+   "Q794",
+   "-",
+   0
+  ]
+ ]
+}

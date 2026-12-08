@@ -1,0 +1,132 @@
+{
+ "corpus": "reuters128.ttl",
+ "kb": "wd5m.duckdb",
+ "settings": {
+  "kb": "data/kb/wd5m.duckdb",
+  "corpus": "data/corpus/reuters128.ttl",
+  "wikidata": true,
+  "gold_map": "data/corpus/gold_wikidata.tsv",
+  "algorithm": "coherence",
+  "max_depth": 2,
+  "max_out_degree": null,
+  "partial_names_k": 30,
+  "json": "bench/results/reuters128_wd5m_coherence_k30.json"
+ },
+ "docs": 128,
+ "mentions_in_kb": 619,
+ "accuracy": 0.6236,
+ "candidate_recall": 0.8094,
+ "no_candidate": 73,
+ "csr_load_s": 6.26,
+ "latency_ms": {
+  "p50": 195.7,
+  "p90": 524.4,
+  "max": 3309.7,
+  "mean": 299.9
+ },
+ "stage_ms_p50": {
+  "candidates": 180.0,
+  "bfs": 1.47,
+  "rank": 1.03
+ },
+ "subgraph_p50": {
+  "nodes": 1449,
+  "edges": 1965
+ },
+ "subgraph_max": {
+  "nodes": 35534,
+  "edges": 82157
+ },
+ "sample_errors": [
+  [
+   "NASDAQ",
+   "Q82059",
+   "Q37156",
+   30
+  ],
+  [
+   "Goldman, Sachs and Co ",
+   "Q193326",
+   "-",
+   0
+  ],
+  [
+   "The ministry",
+   "Q488589",
+   "Q907112",
+   31
+  ],
+  [
+   "Eskey Inc",
+   "Q5398202",
+   "-",
+   0
+  ],
+  [
+   "Chicago Mercantile Exchange",
+   "Q1023876",
+   "Q1071967",
+   3
+  ],
+  [
+   "CME",
+   "Q1023876",
+   "Q1071967",
+   16
+  ],
+  [
+   "CME",
+   "Q1023876",
+   "Q1071967",
+   16
+  ],
+  [
+   "CME",
+   "Q1023876",
+   "Q1071967",
+   16
+  ],
+  [
+   "CME",
+   "Q1023876",
+   "Q1071967",
+   16
+  ],
+  [
+   "CME",
+   "Q1023876",
+   "Q1071967",
+   16
+  ],
+  [
+   "Stockholm",
+   "Q1754",
+   "Q727078",
+   30
+  ],
+  [
+   "Paris Club",
+   "Q461736",
+   "Q483020",
+   19
+  ],
+  [
+   "Iran",
+   "Q794",
+   "-",
+   0
+  ],
+  [
+   "Basra",
+   "Q48195",
+   "Q34675",
+   30
+  ],
+  [
+   "British Broadcasting Corporation",
+   "Q9531",
+   "Q4834841",
+   9
+  ]
+ ]
+}

@@ -1,0 +1,137 @@
+{
+ "corpus": "kore50.ttl",
+ "kb": "dbp_kore50.duckdb",
+ "settings": {
+  "kb": "data/kb/dbp_kore50.duckdb",
+  "corpus": "data/corpus/kore50.ttl",
+  "wikidata": false,
+  "gold_map": "data/corpus/gold_wikidata.tsv",
+  "algorithm": "hits",
+  "max_depth": 2,
+  "max_out_degree": null,
+  "partial_names_k": 0,
+  "memindex": true,
+  "json": "bench/results/kore50_dbpedia_hits_k0.json"
+ },
+ "docs": 50,
+ "mentions_in_kb": 96,
+ "accuracy": 0.25,
+ "mentions_all": 144,
+ "accuracy_all_mentions": 0.1667,
+ "candidate_recall": 0.5521,
+ "no_candidate": 6,
+ "csr_load_s": 0.32,
+ "index_build_s": 0.2,
+ "index_mb": 2,
+ "latency_ms": {
+  "p50": 2.9,
+  "p90": 6.6,
+  "max": 362.2,
+  "mean": 10.8
+ },
+ "stage_ms_p50": {
+  "candidates": 1.5,
+  "bfs": 0.64,
+  "rank": 0.33
+ },
+ "subgraph_p50": {
+  "nodes": 698,
+  "edges": 863
+ },
+ "subgraph_max": {
+  "nodes": 3416,
+  "edges": 4695
+ },
+ "sample_errors": [
+  [
+   "Steve",
+   "Steve_Jobs",
+   "Steve_Swallow",
+   77
+  ],
+  [
+   "Apple",
+   "Apple_Inc.",
+   "The_Apples_in_Stereo",
+   25
+  ],
+  [
+   "Steve",
+   "Steve_Ballmer",
+   "Steve_Swallow",
+   77
+  ],
+  [
+   "Windows",
+   "Microsoft_Windows",
+   "Windows_(country-psych_band)",
+   2
+  ],
+  [
+   "Cairo",
+   "Cairo_(operating_system)",
+   "Cairo",
+   1
+  ],
+  [
+   "Bill",
+   "Bill_Gates",
+   "Bill's",
+   21
+  ],
+  [
+   "Steve",
+   "Steve_Jobs",
+   "Steve_Swallow",
+   77
+  ],
+  [
+   "Bill",
+   "Bill_Gates",
+   "Bill's",
+   21
+  ],
+  [
+   "Larry",
+   "Larry_Page",
+   "Larry_Niven",
+   84
+  ],
+  [
+   "Karl",
+   "Karl_Albrecht",
+   "KARL",
+   13
+  ],
+  [
+   "Theo",
+   "Theo_Albrecht",
+   "Theo_Heemskerk",
+   42
+  ],
+  [
+   "Apple",
+   "Apple_Inc.",
+   "Apples,_Vaud",
+   25
+  ],
+  [
+   "Sam",
+   "Sam_Zell",
+   "Škabo",
+   47
+  ],
+  [
+   "Cars",
+   "Cars_(film)",
+   "Central_African_Republic",
+   39
+  ],
+  [
+   "John",
+   "John_Lasseter",
+   "John_of_Gaunt",
+   35
+  ]
+ ]
+}

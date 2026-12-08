@@ -1,0 +1,88 @@
+"""The in-memory index must answer exactly like the SQL reference, before and after deltas."""
+import random
+
+from agdistis_ng.kb import ALT, LABEL, KnowledgeBase
+from tests.test_kb import ALT as ALT_P
+from tests.test_kb import BASE, TYPE, O, R, nt
+from tests.test_kb import LABEL as LABEL_P
+
+WORDS = ["Berlin", "Paris", "New", "York", "Hampshire", "Saint", "Louis", "River", "Lake", "City"]
+
+
+def make_kb(tmp_path, n=300, seed=0):
+    rng = random.Random(seed)
+    triples = list(BASE)
+    for i in range(n):
+        e = R + f"E{i}"
+        name = " ".join(rng.choice(WORDS) for _ in range(rng.randint(1, 3)))
+        triples.append((e, LABEL_P, "@" + name))
+        if rng.random() < 0.5:
+            triples.append((e, ALT_P, "@" + rng.choice(WORDS)))
+        if rng.random() < 0.3:
+            triples.append((e, TYPE, O + rng.choice(["Place", "Person", "Film"])))
+        if rng.random() < 0.1:
+            triples.append((e, O + "wikiPageRedirects", R + f"E{rng.randrange(n)}"))
+        if rng.random() < 0.05:
+            triples.append((e, O + "wikiPageDisambiguates", R + f"E{rng.randrange(n)}"))
+        triples.append((e, O + "rel", R + f"E{rng.randrange(n)}"))
+    f = tmp_path / "base.nt"
+    f.write_text(nt(triples), encoding="utf-8")
+    kb = KnowledgeBase(tmp_path / "kb.duckdb")
+    kb.ingest([f])
+    return kb, triples, rng
+
+
+def compare(kb, queries, n_ent):
+    idx = kb.index
+    for kind in (LABEL, ALT):
+        assert idx.search_exact(queries, kind) == kb._sql_search_exact(queries, kind)
+        a = idx.search_tokens(queries, kind, length_window=0.3)
+        b = kb._sql_search_tokens(queries, kind, length_window=0.3)
+        assert [sorted(x) for x in a] == [sorted(x) for x in b]
+        a = idx.search_tokens(queries, kind)
+        b = kb._sql_search_tokens(queries, kind)
+        assert [sorted(x) for x in a] == [sorted(x) for x in b]
+    ids = list(range(n_ent))
+    assert idx.entity_facts(ids) == kb._sql_entity_facts(ids)
+    assert idx.uris(ids) == kb._sql_uris(ids)
+
+
+def test_memindex_matches_sql_through_deltas(tmp_path):
+    kb, triples, rng = make_kb(tmp_path)
+    kb.load_index()
+    queries = WORDS + ["New York", "Saint Louis City", "berlin", "Berlin, New Hampshire", "Nowhere", "???"]
+    compare(kb, queries, kb.n_entities())
+    for step in range(4):
+        rem = rng.sample([t for t in triples if t[1] != O + "rel"], 25)
+        add = [(R + f"N{step}_{i}", LABEL_P, "@" + " ".join(rng.sample(WORDS, 2))) for i in range(15)]
+        add += [(R + f"N{step}_{i}", TYPE, O + "Place") for i in range(5)]
+        add += [(R + f"E{rng.randrange(300)}", O + "wikiPageRedirects", R + f"N{step}_0")]
+        add += rem[:3]  # re-add some removed rows in the next file
+        (tmp_path / "rem.nt").write_text(nt(rem), encoding="utf-8")
+        (tmp_path / "add.nt").write_text(nt(add), encoding="utf-8")
+        kb.apply_delta(added=[tmp_path / "add.nt"], removed=[tmp_path / "rem.nt"])
+        triples = [t for t in triples if t not in rem] + add
+        compare(kb, queries + [f"N{step}_0"], kb.n_entities())
+    kb.compact()  # rebuilds the snapshot; overlay empty again
+    assert not kb.index.overlay.labels
+    compare(kb, queries, kb.n_entities())
+
+
+def test_index_and_csr_caches_roundtrip(tmp_path):
+    kb, _, _ = make_kb(tmp_path, n=120, seed=3)
+    a = kb.load_index()  # builds and writes <db>.index
+    assert (tmp_path / "kb.duckdb.index" / "fingerprint.json").exists()
+    b = kb.load_index(mmap=True)  # memory-maps it
+    assert isinstance(b.key_hash, __import__("numpy").memmap)
+    queries = WORDS + ["New York"]
+    assert a.search_exact(queries, LABEL) == b.search_exact(queries, LABEL)
+    assert a.search_tokens(queries, LABEL) == b.search_tokens(queries, LABEL)
+    g1 = kb._build_graph(0)
+    g2 = kb._build_graph(0)  # from <db>.csr
+    assert (g1.base != g2.base).nnz == 0
+    # a delta + compaction changes the fingerprint: caches are rebuilt, not reused
+    (tmp_path / "add.nt").write_text(nt([(R + "Z1", LABEL_P, "@Zeta"), (R + "Z1", O + "rel", R + "E1")]))
+    kb.apply_delta(added=[tmp_path / "add.nt"])
+    kb.compact()
+    assert kb.index.search_exact(["Zeta"], LABEL)[0]
+    assert kb.graph.has_edge(kb.ids([R + "Z1"])[R + "Z1"], kb.ids([R + "E1"])[R + "E1"])

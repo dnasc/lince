@@ -1,0 +1,267 @@
+"""In-memory serving index for label lookups, entity facts and URIs.
+
+DuckDB stays the source of truth; this is a read-optimised snapshot of it, like
+the CSR is for the graph. Lookups are ``searchsorted`` on sorted hash arrays and
+intersections of CSR posting lists: no SQL round trip per document.
+
+Deltas go into a small overlay (added label rows, removed label rows, touched
+entity facts, new URIs); ``KnowledgeBase.compact()`` rebuilds the snapshot.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from types import MappingProxyType
+
+import duckdb
+import numpy as np
+import pyarrow as pa
+
+from .text import domain_whitelist, label_key, tokens
+
+TYPE_NONE, TYPE_WHITE, TYPE_OTHER = 0, 1, 2
+_TOKENS_SQL = r"regexp_split_to_array(strip_accents(lower(label)), '[^\p{L}]+')"
+_hasher = duckdb.connect()  # DuckDB's hash() at query time, so keys hash exactly as at build time
+
+
+def duck_hash(strings: Sequence[str]) -> np.ndarray:
+    if not strings:
+        return np.empty(0, dtype=np.uint64)
+    res = _hasher.execute("SELECT hash(x) FROM unnest(?::VARCHAR[]) t(x)", [list(strings)]).fetchnumpy()
+    return next(iter(res.values())).astype(np.uint64)
+
+
+@dataclass(frozen=True)
+class Overlay:
+    labels: tuple[tuple[int, int, str, str], ...] = ()  # (entity, kind, label, key) added since snapshot
+    removed: frozenset[tuple[int, int, str]] = frozenset()
+    facts: Mapping[int, tuple[int, bool, int]] = field(default_factory=lambda: MappingProxyType({}))
+    uris: Mapping[int, str] = field(default_factory=lambda: MappingProxyType({}))
+
+
+@dataclass(frozen=True)
+class MemIndex:
+    key_hash: np.ndarray  # uint64, sorted
+    key_lid: np.ndarray  # label id per sorted key
+    l_entity: np.ndarray  # per label id
+    l_kind: np.ndarray
+    l_len: np.ndarray
+    l_text: pa.Array
+    tok_hash: np.ndarray  # uint64, sorted unique
+    tok_ptr: np.ndarray  # CSR offsets into tok_lid
+    tok_lid: np.ndarray  # label ids, sorted within each token
+    redirect_to: np.ndarray  # int32, -1 = none (exactly-one-redirect rule applied)
+    is_disamb: np.ndarray  # bool
+    type_flag: np.ndarray  # int8
+    uri: pa.Array
+    overlay: Overlay = Overlay()
+
+    # ----- build --------------------------------------------------------------------------------
+    @classmethod
+    def build(cls, con: duckdb.DuckDBPyConnection, n_entities: int) -> MemIndex:
+        con = con.cursor()  # own cursor: the caller may hold a partially fetched result
+        lab = con.sql(
+            "SELECT rowid AS rid, hash(key) AS kh, entity, kind, length(label) AS len, label "
+            "FROM labels ORDER BY rowid").to_arrow_table()
+        rid = lab["rid"].to_numpy()
+        kh = lab["kh"].to_numpy().astype(np.uint64)
+        order = np.argsort(kh, kind="stable")
+        post = con.execute(f"""
+            SELECT hash(tok) AS th, rid FROM (
+              SELECT rowid AS rid, unnest({_TOKENS_SQL}) AS tok FROM labels) WHERE tok <> ''
+        """).fetchnumpy()
+        th = post["th"].astype(np.uint64)
+        plid = np.searchsorted(rid, post["rid"]).astype(np.int32)  # rowid -> label id
+        o = np.lexsort((plid, th))
+        th, plid = th[o], plid[o]
+        uniq, starts = np.unique(th, return_index=True)
+        ptr = np.append(starts, len(th)).astype(np.int64)
+        # drop duplicate (token, label) pairs (a token repeated inside one label)
+        keep = np.ones(len(plid), dtype=bool)
+        keep[1:] = ~((th[1:] == th[:-1]) & (plid[1:] == plid[:-1]))
+        if not keep.all():
+            th, plid = th[keep], plid[keep]
+            uniq, starts = np.unique(th, return_index=True)
+            ptr = np.append(starts, len(th)).astype(np.int64)
+
+        facts = cls._facts_arrays(con, n_entities)
+        uris = con.sql("SELECT id, uri FROM entities ORDER BY id").to_arrow_table()
+        ids = uris["id"].to_numpy()
+        if len(ids) and (ids[0] != 0 or ids[-1] != len(ids) - 1):
+            raise ValueError("entity ids must be contiguous")
+        return cls(
+            key_hash=kh[order], key_lid=order.astype(np.int32),
+            l_entity=lab["entity"].to_numpy().astype(np.int32),
+            l_kind=lab["kind"].to_numpy().astype(np.int8),
+            l_len=lab["len"].to_numpy().astype(np.int32),
+            l_text=lab["label"].combine_chunks(),
+            tok_hash=uniq, tok_ptr=ptr, tok_lid=plid,
+            uri=uris["uri"].combine_chunks(), **facts,
+        )
+
+    @staticmethod
+    def _facts_arrays(con, n: int) -> dict:
+        redirect_to = np.full(n, -1, dtype=np.int32)
+        r = con.execute("SELECT src, min(dst) FROM redirects GROUP BY src HAVING count(*) = 1").fetchnumpy()
+        redirect_to[r["src"]] = next(iter(list(r.values())[1:]))
+        is_disamb = np.zeros(n, dtype=bool)
+        d = con.execute("SELECT DISTINCT entity FROM disamb").fetchnumpy()["entity"]
+        is_disamb[d] = True
+        type_flag = np.zeros(n, dtype=np.int8)
+        white = sorted(domain_whitelist())
+        t = con.execute("""SELECT entity, max(CASE WHEN type IN (SELECT unnest(?::VARCHAR[])) THEN 1 ELSE 2 END)
+                           FROM types GROUP BY entity""", [white]).fetchnumpy()
+        vals = list(t.values())
+        type_flag[vals[0]] = vals[1]
+        # max() picks 2 when any non-white type exists; Java says "white wins", so fix those up
+        w = con.execute("SELECT DISTINCT entity FROM types WHERE type IN (SELECT unnest(?::VARCHAR[]))",
+                        [white]).fetchnumpy()["entity"]
+        type_flag[w] = TYPE_WHITE
+        return {"redirect_to": redirect_to, "is_disamb": is_disamb, "type_flag": type_flag}
+
+    # ----- deltas -------------------------------------------------------------------------------
+    def with_delta(self, added: Iterable[tuple[int, int, str, str]], removed: Iterable[tuple[int, int, str]],
+                   facts: Mapping[int, tuple[int, bool, int]], uris: Mapping[int, str]) -> MemIndex:
+        """``removed`` applies before ``added`` (the order ``KnowledgeBase.apply_delta`` uses)."""
+        ov = self.overlay
+        removed = set(removed)
+        added = list(added)
+        added_keys = {x[:3] for x in added}
+        labels = [x for x in ov.labels if x[:3] not in removed] + added
+        rem = (set(ov.removed) | removed) - added_keys
+        return replace(self, overlay=Overlay(
+            labels=tuple(dict.fromkeys(labels)), removed=frozenset(rem),
+            facts=MappingProxyType({**ov.facts, **facts}), uris=MappingProxyType({**ov.uris, **uris})))
+
+    # ----- lookups ------------------------------------------------------------------------------
+    def _alive(self, lids: np.ndarray) -> list[tuple[int, str, int]]:
+        """(entity, label, length) for label ids, minus removed rows."""
+        if not len(lids):
+            return []
+        texts = self.l_text.take(pa.array(lids)).to_pylist()
+        ents = self.l_entity[lids].tolist()
+        kinds = self.l_kind[lids].tolist()
+        rem = self.overlay.removed
+        return [(e, t, k) for e, t, k in zip(ents, texts, kinds) if not rem or (e, k, t) not in rem]
+
+    def search_exact(self, queries: Sequence[str], kind: int) -> list[list[tuple[int, str]]]:
+        keys = [label_key(q) for q in queries]
+        hashes = duck_hash(keys)
+        out = []
+        for k, h in zip(keys, hashes.tolist()):
+            if not k:
+                out.append([])
+                continue
+            lo = np.searchsorted(self.key_hash, np.uint64(h), "left")
+            hi = np.searchsorted(self.key_hash, np.uint64(h), "right")
+            lids = self.key_lid[lo:hi]
+            lids = lids[self.l_kind[lids] == kind]
+            rows = [(e, t) for e, t, _ in self._alive(np.sort(lids))]  # 64-bit hash: no recheck
+            rows += [(e, t) for e, kk, t, key in self.overlay.labels if kk == kind and key == k]
+            out.append(sorted(set(rows), key=lambda r: (r[0], r[1])))
+        return out
+
+    def _postings(self, h: int) -> np.ndarray:
+        i = np.searchsorted(self.tok_hash, np.uint64(h))
+        if i == len(self.tok_hash) or self.tok_hash[i] != h:
+            return np.empty(0, dtype=np.int32)
+        return self.tok_lid[self.tok_ptr[i]:self.tok_ptr[i + 1]]
+
+    def search_tokens(self, queries: Sequence[str], kind: int, limit: int = 2000,
+                      length_window: float | None = None) -> list[list[tuple[int, str]]]:
+        qtoks = [sorted(set(tokens(q))) for q in queries]
+        all_toks = sorted({t for ts in qtoks for t in ts})
+        hmap = dict(zip(all_toks, duck_hash(all_toks).tolist()))
+        out = []
+        for q, ts in zip(queries, qtoks):
+            if not ts:
+                out.append([])
+                continue
+            lists = sorted((self._postings(hmap[t]) for t in ts), key=len)
+            lids = lists[0]
+            for other in lists[1:]:
+                if not len(lids):
+                    break
+                lids = lids[np.isin(lids, other, assume_unique=True)]  # AND, rarest first
+            lids = lids[self.l_kind[lids] == kind]
+            lo, hi = 0, 1 << 30
+            if length_window is not None:
+                lo = int(len(q) * (1 - length_window))
+                hi = int(len(q) * (1 + length_window)) + 1
+            lens = self.l_len[lids]
+            lids = lids[(lens >= lo) & (lens <= hi)]
+            # same order as the SQL path: shortest label, then entity
+            o = np.lexsort((self.l_entity[lids], self.l_len[lids]))
+            rows = [(e, t, len(t)) for e, t, _ in self._alive(lids[o][: limit * 2])]
+            for e, kk, t, _ in self.overlay.labels:
+                if kk == kind and lo <= len(t) <= hi and set(ts) <= set(tokens(t)):
+                    rows.append((e, t, len(t)))
+            rows = sorted(set(rows), key=lambda r: (r[2], r[0]))[:limit]
+            out.append([(e, t) for e, t, _ in rows])
+        return out
+
+    def entity_facts(self, ids: Iterable[int]) -> dict[int, tuple[int, bool, int]]:
+        ov = self.overlay.facts
+        n = len(self.redirect_to)
+        out = {}
+        for i in sorted({int(x) for x in ids}):
+            if i in ov:
+                out[i] = ov[i]
+            elif i < n:
+                r = int(self.redirect_to[i])
+                out[i] = (r if r >= 0 else i, bool(self.is_disamb[i]), int(self.type_flag[i]))
+            else:
+                out[i] = (i, False, TYPE_NONE)
+        return out
+
+    def uris(self, ids: Iterable[int]) -> dict[int, str]:
+        ids = sorted({int(i) for i in ids})
+        n = len(self.uri)
+        base = [i for i in ids if i < n]
+        out = dict(zip(base, self.uri.take(pa.array(base, type=pa.int64())).to_pylist())) if base else {}
+        out.update({i: self.overlay.uris[i] for i in ids if i in self.overlay.uris})
+        return out
+
+    # ----- persistence (snapshot only; the overlay is rebuilt from deltas) ----------------------
+    _NP = ("key_hash", "key_lid", "l_entity", "l_kind", "l_len", "tok_hash", "tok_ptr", "tok_lid",
+           "redirect_to", "is_disamb", "type_flag")
+    _PA = ("l_text", "uri")
+
+    def save(self, path: str | Path, fingerprint: dict) -> None:
+        path = Path(path)
+        path.mkdir(parents=True, exist_ok=True)
+        for name in self._NP:
+            np.save(path / f"{name}.npy", getattr(self, name))
+        for name in self._PA:
+            arr = getattr(self, name)
+            with pa.OSFile(str(path / f"{name}.arrow"), "wb") as f, \
+                    pa.ipc.new_file(f, pa.schema([("v", arr.type)])) as w:
+                w.write_batch(pa.record_batch([arr], names=["v"]))
+        (path / "fingerprint.json").write_text(json.dumps(fingerprint))
+
+    @classmethod
+    def load(cls, path: str | Path, fingerprint: dict, mmap: bool = False) -> MemIndex | None:
+        """Load a saved snapshot if its fingerprint matches; None otherwise.
+
+        ``mmap=False`` (default) reads it into RAM: random access into memory-mapped
+        posting arrays page-faults on cold pages, which showed up as ~1 s tail latency.
+        ``mmap=True`` starts faster and shares pages between processes.
+        """
+        path = Path(path)
+        fp = path / "fingerprint.json"
+        if not fp.exists() or json.loads(fp.read_text()) != fingerprint:
+            return None
+        kw = {name: np.load(path / f"{name}.npy", mmap_mode="r" if mmap else None) for name in cls._NP}
+        for name in cls._PA:
+            src = pa.memory_map(str(path / f"{name}.arrow")) if mmap else pa.OSFile(str(path / f"{name}.arrow"))
+            table = pa.ipc.open_file(src).read_all()
+            kw[name] = table.column("v").combine_chunks()
+        return cls(**kw)
+
+    def nbytes(self) -> int:
+        arrays = [self.key_hash, self.key_lid, self.l_entity, self.l_kind, self.l_len, self.tok_hash,
+                  self.tok_ptr, self.tok_lid, self.redirect_to, self.is_disamb, self.type_flag]
+        return sum(a.nbytes for a in arrays) + self.l_text.nbytes + self.uri.nbytes

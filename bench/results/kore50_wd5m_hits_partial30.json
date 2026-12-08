@@ -1,0 +1,132 @@
+{
+ "corpus": "kore50.ttl",
+ "kb": "wd5m.duckdb",
+ "settings": {
+  "kb": "data/kb/wd5m.duckdb",
+  "corpus": "data/corpus/kore50.ttl",
+  "wikidata": true,
+  "gold_map": "data/corpus/gold_wikidata.tsv",
+  "algorithm": "hits",
+  "max_depth": 2,
+  "max_out_degree": null,
+  "partial_names_k": 30,
+  "json": "bench/results/kore50_wd5m_hits_partial30.json"
+ },
+ "docs": 50,
+ "mentions_in_kb": 141,
+ "accuracy": 0.227,
+ "candidate_recall": 0.6667,
+ "no_candidate": 3,
+ "csr_load_s": 4.46,
+ "latency_ms": {
+  "p50": 82.3,
+  "p90": 204.2,
+  "max": 362.9,
+  "mean": 102.9
+ },
+ "stage_ms_p50": {
+  "candidates": 75.8,
+  "bfs": 3.39,
+  "rank": 0.69
+ },
+ "subgraph_p50": {
+  "nodes": 5713,
+  "edges": 10428
+ },
+ "subgraph_max": {
+  "nodes": 17318,
+  "edges": 38832
+ },
+ "sample_errors": [
+  [
+   "Steve",
+   "Q19837",
+   "Q18336566",
+   31
+  ],
+  [
+   "Apple",
+   "Q312",
+   "Q60",
+   30
+  ],
+  [
+   "Steve",
+   "Q181162",
+   "Q18336566",
+   31
+  ],
+  [
+   "Windows",
+   "Q1406",
+   "Q2283",
+   30
+  ],
+  [
+   "Cairo",
+   "Q1148740",
+   "Q85",
+   30
+  ],
+  [
+   "Bill",
+   "Q5284",
+   "Q1124",
+   31
+  ],
+  [
+   "Steve",
+   "Q19837",
+   "Q18336566",
+   31
+  ],
+  [
+   "Bill",
+   "Q5284",
+   "Q1124",
+   31
+  ],
+  [
+   "Sergey",
+   "Q92764",
+   "Q335006",
+   30
+  ],
+  [
+   "Larry",
+   "Q4934",
+   "Q18094568",
+   31
+  ],
+  [
+   "Karl",
+   "Q30863",
+   "Q2795",
+   31
+  ],
+  [
+   "Theo",
+   "Q57771",
+   "Q62077",
+   31
+  ],
+  [
+   "Apple",
+   "Q312",
+   "Q60",
+   30
+  ],
+  [
+   "Mango",
+   "Q136503",
+   "Q5816",
+   31
+  ],
+  [
+   "Orange",
+   "Q1431486",
+   "Q140631",
+   32
+  ]
+ ]
+}
