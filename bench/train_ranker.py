@@ -39,12 +39,16 @@ def drop_tags(docs, rate: float, seed: int = 0):
     return docs
 
 
-def build(dis: Disambiguator, kb: KnowledgeBase, split: str, tag_dropout: float = 0.0):
+def build(dis: Disambiguator, kb: KnowledgeBase, split: str, tag_dropout: float = 0.0, stage: str = "full"):
     xs, ys, groups, keys = [], [], [], []
     t = time.time()
     docs = drop_tags(read_aida(split), tag_dropout)
     for di, d in enumerate(docs):
-        pairs, x = dis.features(d)
+        if stage == "cheap":
+            per_mention, _, priors = dis.candidates_only(d)
+            pairs, x = dis.cheap_features(d, per_mention, priors)
+        else:
+            pairs, x = dis.features(d)
         if not pairs:
             continue
         uris = kb.uris(e for _, e in pairs)
@@ -87,6 +91,11 @@ def main() -> None:
     ap.add_argument("--out", default="data/kb/ranker.cbm")
     ap.add_argument("--iterations", type=int, default=1500)
     ap.add_argument("--tag-dropout", type=float, default=0.3)
+    ap.add_argument("--stage", choices=["full", "cheap"], default="full",
+                    help="cheap: stage-1 pruning model over CHEAP_FEATURES (no graph step)")
+    ap.add_argument("--prune-model", default=None)
+    ap.add_argument("--prune-k", type=int, default=10)
+    ap.add_argument("--graph-mode", choices=["bfs", "fast"], default="bfs")
     args = ap.parse_args()
 
     kb = KnowledgeBase(args.kb, WIKIDATA if args.wikidata else Config(), read_only=True)
@@ -94,18 +103,20 @@ def main() -> None:
     dis = Disambiguator(kb, Settings(
         algorithm="hits", prior_k=args.prior_k, partial_names_k=args.partial_names_k,
         max_out_degree=args.max_out_degree, dense_path=args.dense, dense_k=args.dense_k, dense_pool=args.dense_pool, kge_path=args.kge,
+        prune_model_path=args.prune_model, prune_k=args.prune_k, graph_mode=args.graph_mode,
         fuzzy_kind=LABEL if args.wikidata else ALT, common_entities=args.wikidata))
-    xtr, ytr, _, _ = build(dis, kb, "train", args.tag_dropout)
-    xva, yva, gva, _ = build(dis, kb, "testa", args.tag_dropout)
+    xtr, ytr, _, _ = build(dis, kb, "train", args.tag_dropout, args.stage)
+    xva, yva, gva, _ = build(dis, kb, "testa", args.tag_dropout, args.stage)
 
     model = CatBoostClassifier(iterations=args.iterations, depth=6, learning_rate=0.05,
                                loss_function="Logloss", eval_metric="AUC", random_seed=0,
                                od_type="Iter", od_wait=100, verbose=200, thread_count=8)
-    model.fit(Pool(xtr, ytr, feature_names=list(Disambiguator.FEATURES)),
-              eval_set=Pool(xva, yva, feature_names=list(Disambiguator.FEATURES)), use_best_model=True)
+    feats = list(Disambiguator.CHEAP_FEATURES if args.stage == "cheap" else Disambiguator.FEATURES)
+    model.fit(Pool(xtr, ytr, feature_names=feats), eval_set=Pool(xva, yva, feature_names=feats),
+              use_best_model=True)
     model.save_model(args.out)
     acc_va, n_va = mention_accuracy(model, xva, yva, gva)
-    imp = sorted(zip(Disambiguator.FEATURES, model.get_feature_importance()), key=lambda t: -t[1])
+    imp = sorted(zip(feats, model.get_feature_importance()), key=lambda t: -t[1])
     out = {"model": args.out, "best_iteration": model.get_best_iteration(),
            "testa_accuracy_given_gold_in_candidates": round(acc_va, 4), "testa_mentions": n_va,
            "feature_importance": [(k, round(v, 1)) for k, v in imp]}
@@ -113,7 +124,10 @@ def main() -> None:
     dirty = bool(subprocess.run(["git", "status", "--porcelain", "src", "bench"],
                                 check=False, capture_output=True, text=True).stdout.strip())
     card = {
-        "features": list(Disambiguator.FEATURES),
+        "features": feats,
+        "stage": args.stage,
+        "prune_model_sha256": hashlib.sha256(Path(args.prune_model).read_bytes()).hexdigest()
+        if args.prune_model else None,
         "settings": dataclasses.asdict(dis.s),
         "kb": {"path": args.kb, "fingerprint": kb.fingerprint()},
         "dense_model": json.loads(Path(args.dense, "card.json").read_text())["model"] if args.dense else None,

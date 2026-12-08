@@ -11,3 +11,5 @@ data/raw/
 data/corpus/*.ttl
 data/corpus/aida/
 catboost_info/
+
+rust/**/target/

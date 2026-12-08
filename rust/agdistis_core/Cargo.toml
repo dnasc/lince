@@ -1,0 +1,18 @@
+[package]
+name = "agdistis_core"
+version = "0.0.1"
+edition = "2021"
+
+[lib]
+name = "agdistis_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.25", features = ["extension-module", "abi3-py312"] }
+numpy = { version = "0.25", features = ["half"] }
+half = "2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

@@ -42,6 +42,9 @@ def main() -> None:
     ap.add_argument("--dense-k", type=int, default=0)
     ap.add_argument("--dense-pool", type=int, default=50_000)
     ap.add_argument("--kge", default=None, help="graph embedding dir (scripts/build_fastrp.py)")
+    ap.add_argument("--prune-model", default=None)
+    ap.add_argument("--prune-k", type=int, default=10)
+    ap.add_argument("--graph-mode", choices=["bfs", "fast"], default="bfs")
     ap.add_argument("--prior-k", type=int, default=0)
     ap.add_argument("--beta", type=float, default=2.0)
     ap.add_argument("--model", default=None, help="CatBoost model for --algorithm ranker")
@@ -64,6 +67,7 @@ def main() -> None:
         fuzzy_kind=LABEL if args.wikidata else 1, common_entities=args.wikidata,
         partial_names_k=args.partial_names_k, prior_k=args.prior_k, beta=args.beta,
         model_path=args.model, dense_path=args.dense, dense_k=args.dense_k, dense_pool=args.dense_pool, kge_path=args.kge,
+        prune_model_path=args.prune_model, prune_k=args.prune_k, graph_mode=args.graph_mode,
     )
     dis = Disambiguator(kb, settings)
 

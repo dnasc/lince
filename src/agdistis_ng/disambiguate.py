@@ -8,15 +8,18 @@ heuristicExpansionOn=true).
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import threading
 import time
 from dataclasses import dataclass, field
 
 import numpy as np
+import scipy.sparse as sp
 
 from .dense import DenseIndex
-from .graph import GraphVersion, bfs_subgraph, coherence, hits, pagerank
+from .fastcoh import candidate_coherence
+from .graph import GraphVersion, Subgraph, bfs_subgraph, coherence, hits, pagerank
 from .kb import ALT, LABEL, TYPE_OTHER, KnowledgeBase
 from .nif import Document, Mention
 from .text import clean_corporation_affix, heuristic_expansion, ngram_similarity, preprocess
@@ -53,6 +56,13 @@ class Settings:
     # IMPROVEMENT: graph-embedding coherence (scripts/build_fastrp.py): similarity between a
     # candidate and the other mentions' candidates even when no short path links them.
     kge_path: str | None = None
+    # IMPROVEMENT: two-stage ranking. A stage-1 model over CHEAP_FEATURES keeps the best
+    # prune_k candidates per mention before the BFS and graph features.
+    prune_model_path: str | None = None
+    prune_k: int = 10
+    # "bfs": local subgraph (coherence + HITS + PageRank features); "fast": coherence straight
+    # from the global CSR between candidates (identical values, no subgraph, no HITS/PageRank)
+    graph_mode: str = "bfs"
 
 
 @dataclass
@@ -79,14 +89,15 @@ _PREDICT_THREADS = int(os.environ.get("AGDISTIS_PREDICT_THREADS", "-1"))  # -1 =
 # settings that change the candidate set or the graph features a ranker was trained on
 MODEL_BOUND_SETTINGS = ("max_depth", "max_out_degree", "prior_k", "partial_names_k", "search_limit",
                         "threshold_trigram", "heuristic_expansion", "fuzzy_kind", "common_entities",
-                        "dense_k", "context_chars", "dense_pool", "dense_pop", "dense_gate")
+                        "dense_k", "context_chars", "dense_pool", "dense_pop", "dense_gate", "prune_k", "graph_mode")
 
 
 def model_card_path(model_path: str) -> str:
     return model_path + ".json"
 
 
-def check_model_card(model_path: str, features: tuple[str, ...], settings: Settings) -> dict:
+def check_model_card(model_path: str, features: tuple[str, ...], settings: Settings,
+                     ignore: tuple[str, ...] = ()) -> dict:
     """Refuse a model whose sidecar card does not match the serving features and settings."""
     import json
     from pathlib import Path
@@ -98,9 +109,15 @@ def check_model_card(model_path: str, features: tuple[str, ...], settings: Setti
         raise ValueError(f"model {model_path} was trained on features {card['features']}, "
                          f"this code computes {list(features)}")
     diff = {k: (card["settings"].get(k), getattr(settings, k)) for k in MODEL_BOUND_SETTINGS
-            if card["settings"].get(k) != getattr(settings, k)}
+            if k not in ignore and card["settings"].get(k) != getattr(settings, k)}
     if diff:
         raise ValueError(f"settings differ from training (card, now): {diff}")
+    if card.get("prune_model_sha256") or settings.prune_model_path:
+        import hashlib
+        now = (hashlib.sha256(Path(settings.prune_model_path).read_bytes()).hexdigest()
+               if settings.prune_model_path else None)
+        if card.get("prune_model_sha256") != now:
+            raise ValueError("stage-1 pruning model differs from the one used in training")
     if bool(card.get("kge")) != bool(settings.kge_path):
         raise ValueError(f"model trained {'with' if card.get('kge') else 'without'} graph embeddings (kge_path)")
     if card.get("dense_model") or settings.dense_path:
@@ -225,8 +242,9 @@ class Disambiguator:
         """Look up p(e|m) for the expanded label and the raw surface; add the top ``prior_k``."""
         idx = list(labels)
         fetch = max(self.s.prior_k, 100)
-        exp = self.kb.prior([labels[i] for i in idx], fetch)
-        raw = self.kb.prior([doc.mentions[i].surface for i in idx], fetch)
+        prior = lambda qs: self.kb.prior(qs, fetch)
+        exp = self._cached(f"prior:{fetch}", [labels[i] for i in idx], prior)
+        raw = self._cached(f"prior:{fetch}", [doc.mentions[i].surface for i in idx], prior)
         facts = self.kb.entity_facts(e for lst in exp + raw for e, _ in lst)
         priors: dict[tuple[int, int], float] = {}
         for i, a, b in zip(idx, exp, raw):
@@ -314,7 +332,31 @@ class Disambiguator:
                 if n >= self.s.partial_names_k:
                     break
 
+    def _cached(self, name: str, keys: list, compute) -> list:
+        """Per-label memo keyed by the KB snapshot; mentions repeat a lot across requests."""
+        cache = self.__dict__.setdefault("_memo", {})
+        snap = (self.kb.graph.version, id(self.kb.index))
+        out: list = [None] * len(keys)
+        miss = []
+        for j, k in enumerate(keys):
+            hit = cache.get((snap, name, k))
+            if hit is None:
+                miss.append(j)
+            else:
+                out[j] = hit
+        if miss:
+            res = compute([keys[j] for j in miss])
+            if len(cache) > 200_000:
+                cache.clear()
+            for j, r in zip(miss, res):
+                cache[(snap, name, keys[j])] = r
+                out[j] = r
+        return out
+
     def _search(self, labels: list[str], kind: int, exact: bool) -> list[list[tuple[int, str]]]:
+        return self._cached(f"search:{kind}:{exact}", labels, lambda ls: self._search_uncached(ls, kind, exact))
+
+    def _search_uncached(self, labels: list[str], kind: int, exact: bool) -> list[list[tuple[int, str]]]:
         if exact:
             res = self.kb.search_exact(labels, kind)
         else:
@@ -383,40 +425,45 @@ class Disambiguator:
             self._cb = cb
         return self._cb
 
-    def _features(self, doc: Document, per_mention: list[list[int]], priors: dict,
-                  sub, local: dict[int, int]) -> tuple[list[tuple[int, int]], np.ndarray]:
-        """One row per (mention, candidate); columns follow ``FEATURES``."""
+    # features computable before the graph step (used by the stage-1 pruning model)
+    CHEAP_FEATURES = (
+        "prior", "log_prior", "prior_rank", "prior_rel", "src_exact", "src_fuzzy", "src_prior",
+        "src_partial", "string_sim", "log_indegree", "n_candidates", "mention_chars", "mention_tokens",
+        "n_mentions", "indegree_rank", "entity_coarse", "mention_tag", "type_match",
+        "dense_sim", "dense_rank", "dense_gap", "has_description", "src_dense",
+    )
+
+    @staticmethod
+    def _groups(cm: np.ndarray):
+        bounds = np.flatnonzero(np.diff(cm)) + 1  # pairs are grouped by mention
+        return list(zip(np.r_[0, bounds], np.r_[bounds, len(cm)]))
+
+    def _cheap_columns(self, doc: Document, per_mention: list[list[int]],
+                       priors: dict) -> tuple[list[tuple[int, int]], dict[str, np.ndarray]]:
         pairs = [(mi, e) for mi, cands in enumerate(per_mention) for e in cands]
         if not pairs:
-            return [], np.empty((0, len(self.FEATURES)))
-        n_nodes = max(1, len(sub.nodes))
-        auth, _ = hits(sub.adj, self.s.hits_iterations)
-        pr = pagerank(sub.adj)
-        cl = np.array([local[e] for _, e in pairs])
-        cm = np.array([mi for mi, _ in pairs])
-        coh = coherence(sub.adj, cl, cm, len(per_mention)) / max(1, len(per_mention) - 1)
+            return [], {}
         deg = self.kb.in_degree()
         m = len(pairs)
+        cm = np.array([mi for mi, _ in pairs])
+        groups = self._groups(cm)
         ent = np.array([e for _, e in pairs], dtype=np.int64)
         pv = np.array([priors.get(pr, 0.0) for pr in pairs])
         dv = deg[ent].astype(np.float64)
         meta_all = getattr(self._tl, "meta", {})
-        flags = np.array([[meta_all.get(pr, {}).get(f, 0) for f in ("exact", "fuzzy", "prior", "partial")]
+        flags = np.array([[meta_all.get(pr, {}).get(f, 0) for f in ("exact", "fuzzy", "prior", "partial", "dense")]
                           + [meta_all.get(pr, {}).get("sim", -1.0)] for pr in pairs], dtype=np.float64)
         prior_rank = np.empty(m)
         prior_rel = np.empty(m)
         deg_rank = np.empty(m)
-        coh_gap = np.empty(m)
         n_cands = np.empty(m)
-        bounds = np.flatnonzero(np.diff(cm)) + 1  # pairs are grouped by mention
-        for lo, hi in zip(np.r_[0, bounds], np.r_[bounds, m]):
+        for lo, hi in groups:
             p_ = pv[lo:hi]
             d_ = dv[lo:hi]
             prior_rank[lo:hi] = np.where(p_ > 0, (p_[None, :] > p_[:, None]).sum(1), 999)
             top = p_.max()
             prior_rel[lo:hi] = p_ / top if top > 0 else 0.0
             deg_rank[lo:hi] = (d_[None, :] > d_[:, None]).sum(1)
-            coh_gap[lo:hi] = coh[lo:hi].max() - coh[lo:hi]
             n_cands[lo:hi] = hi - lo
         surf = [doc.mentions[mi].surface for mi, _ in pairs]
         dsim = np.zeros(m)
@@ -428,11 +475,90 @@ class Disambiguator:
             q = self._qvec[cm]
             dsim = np.einsum("ij,ij->i", dense.vectors[ent].astype(np.float32), q).astype(np.float64)
             has_desc = dense.has[ent].astype(np.float64)
-            for lo, hi in zip(np.r_[0, bounds], np.r_[bounds, m]):
+            for lo, hi in groups:
                 d_ = dsim[lo:hi]
                 drank[lo:hi] = (d_[None, :] > d_[:, None]).sum(1)
                 dgap[lo:hi] = d_.max() - d_
-        src_dense = np.array([meta_all.get(pr, {}).get("dense", 0) for pr in pairs], dtype=np.float64)
+        coarse = self.kb.coarse_types()[ent].astype(np.float64)
+        tag_code = {t: i for i, t in enumerate(self.TAGS)}
+        tag = np.array([tag_code.get(doc.mentions[mi].tag or "NONE", 0) for mi, _ in pairs], dtype=np.float64)
+        # 1 match, 0 mismatch, -1 unknown (no NER tag or untyped entity)
+        type_match = np.where((tag == 0) | (coarse == 0), -1.0, (tag == coarse).astype(np.float64))
+        cols = {
+            "prior": pv, "log_prior": np.log(pv + 1e-4), "prior_rank": prior_rank, "prior_rel": prior_rel,
+            "src_exact": flags[:, 0], "src_fuzzy": flags[:, 1], "src_prior": flags[:, 2],
+            "src_partial": flags[:, 3], "src_dense": flags[:, 4], "string_sim": flags[:, 5],
+            "log_indegree": np.log1p(dv), "n_candidates": n_cands,
+            "mention_chars": np.array([len(t) for t in surf], dtype=np.float64),
+            "mention_tokens": np.array([len(t.split()) for t in surf], dtype=np.float64),
+            "n_mentions": np.full(m, float(len(per_mention))), "indegree_rank": deg_rank,
+            "entity_coarse": coarse, "mention_tag": tag, "type_match": type_match,
+            "dense_sim": dsim, "dense_rank": drank, "dense_gap": dgap, "has_description": has_desc,
+            # kept for the graph stage
+            "_cm": cm, "_ent": ent, "_pv": pv,
+        }
+        return pairs, cols
+
+    def cheap_features(self, doc: Document, per_mention, priors) -> tuple[list[tuple[int, int]], np.ndarray]:
+        pairs, cols = self._cheap_columns(doc, per_mention, priors)
+        if not pairs:
+            return [], np.empty((0, len(self.CHEAP_FEATURES)))
+        return pairs, np.column_stack([cols[f] for f in self.CHEAP_FEATURES]).astype(np.float64)
+
+    def _prune_model(self):
+        if getattr(self, "_cb1", None) is not None:
+            return self._cb1
+        with self._load_lock:
+            if getattr(self, "_cb1", None) is None:
+                from catboost import CatBoost
+                # stage 1 runs before the graph step: graph settings don't bind it
+                check_model_card(self.s.prune_model_path, self.CHEAP_FEATURES,
+                                 dataclasses.replace(self.s, prune_model_path=None),
+                                 ignore=("graph_mode", "prune_k", "max_depth", "max_out_degree"))
+                cb = CatBoost()
+                cb.load_model(self.s.prune_model_path)
+                self._cb1 = cb
+        return self._cb1
+
+    def _prune(self, doc: Document, per_mention: list[list[int]], seeds: list[int],
+               priors: dict) -> tuple[list[list[int]], list[int]]:
+        """Keep the ``prune_k`` best candidates per mention by the stage-1 model."""
+        if not self.s.prune_model_path or not any(len(c) > self.s.prune_k for c in per_mention):
+            return per_mention, seeds
+        pairs, x = self.cheap_features(doc, per_mention, priors)
+        score = self._prune_model().predict(x, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS)
+        by_m: dict[int, list[tuple[float, int, int]]] = {}
+        for k, ((mi, e), sc) in enumerate(zip(pairs, score)):
+            by_m.setdefault(mi, []).append((-sc, k, e))
+        kept = [[e for _, _, e in sorted(by_m.get(mi, []))[: self.s.prune_k]] for mi in range(len(per_mention))]
+        keep = {e for c in kept for e in c}
+        # keep the original insertion order of candidates and seeds
+        kept = [[e for e in cands if e in set(k_)] for cands, k_ in zip(per_mention, kept)]
+        return kept, [e for e in seeds if e in keep]
+
+    def _features(self, doc: Document, per_mention: list[list[int]], priors: dict,
+                  sub, local: dict[int, int]) -> tuple[list[tuple[int, int]], np.ndarray]:
+        """One row per (mention, candidate); columns follow ``FEATURES``."""
+        pairs, cols = self._cheap_columns(doc, per_mention, priors)
+        if not pairs:
+            return [], np.empty((0, len(self.FEATURES)))
+        cm, ent, pv = cols["_cm"], cols["_ent"], cols["_pv"]
+        groups = self._groups(cm)
+        m = len(pairs)
+        if sub is None:  # graph_mode == "fast"
+            coh = candidate_coherence(getattr(self._tl, "graph", None) or self.kb.graph, ent, cm,
+                                      len(per_mention), self.s.max_out_degree) / max(1, len(per_mention) - 1)
+            hits_col = pr_col = np.zeros(m)
+        else:
+            n_nodes = max(1, len(sub.nodes))
+            auth, _ = hits(sub.adj, self.s.hits_iterations)
+            pr = pagerank(sub.adj)
+            cl = np.array([local[e] for _, e in pairs])
+            coh = coherence(sub.adj, cl, cm, len(per_mention)) / max(1, len(per_mention) - 1)
+            hits_col, pr_col = auth[cl] * n_nodes, pr[cl] * n_nodes
+        coh_gap = np.empty(m)
+        for lo, hi in groups:
+            coh_gap[lo:hi] = coh[lo:hi].max() - coh[lo:hi]
         kge_coh = np.zeros(m)
         kge_w = np.zeros(m)
         kge_gap = np.zeros(m)
@@ -443,7 +569,7 @@ class Disambiguator:
             n_m = len(per_mention)
             best = np.full((m, n_m), -1.0)
             best_w = np.zeros((m, n_m))
-            for lo, hi in zip(np.r_[0, bounds], np.r_[bounds, m]):
+            for lo, hi in groups:
                 j = cm[lo]
                 best[:, j] = cos[:, lo:hi].max(axis=1)
                 best_w[:, j] = (cos[:, lo:hi] * w[lo:hi]).max(axis=1)
@@ -455,37 +581,42 @@ class Disambiguator:
             cnt = np.maximum(mask.sum(1), 1)
             kge_coh = np.where(mask, best, 0).sum(1) / cnt
             kge_w = np.where(mask, best_w, 0).sum(1) / cnt
-            for lo, hi in zip(np.r_[0, bounds], np.r_[bounds, m]):
+            for lo, hi in groups:
                 kge_gap[lo:hi] = kge_coh[lo:hi].max() - kge_coh[lo:hi]
-        coarse = self.kb.coarse_types()[ent].astype(np.float64)
-        tag_code = {t: i for i, t in enumerate(self.TAGS)}
-        tag = np.array([tag_code.get(doc.mentions[mi].tag or "NONE", 0) for mi, _ in pairs], dtype=np.float64)
-        # 1 match, 0 mismatch, -1 unknown (no NER tag or untyped entity)
-        type_match = np.where((tag == 0) | (coarse == 0), -1.0, (tag == coarse).astype(np.float64))
-        x = np.column_stack([
-            pv, np.log(pv + 1e-4), prior_rank, prior_rel, flags[:, 0], flags[:, 1], flags[:, 2], flags[:, 3],
-            flags[:, 4], coh, auth[cl] * n_nodes, pr[cl] * n_nodes, np.log1p(dv), n_cands,
-            [len(t) for t in surf], [len(t.split()) for t in surf], np.full(m, len(per_mention)),
-            deg_rank, coh_gap, coarse, tag, type_match, dsim, drank, dgap, has_desc, src_dense,
-            kge_coh, kge_w, kge_gap,
-        ])
-        return pairs, x.astype(np.float64)
+        cols.update({"coherence": coh, "hits_auth": hits_col, "local_pagerank": pr_col,
+                     "coherence_gap": coh_gap, "kge_coh": kge_coh, "kge_coh_w": kge_w, "kge_gap": kge_gap})
+        return pairs, np.column_stack([cols[f] for f in self.FEATURES]).astype(np.float64)
 
     def features(self, doc: Document, graph: GraphVersion | None = None):
         """(pairs, X) for training a ranker: pairs are (mention index, entity id)."""
         g = graph or self.kb.graph
         per_mention, seeds, priors = self._candidates(doc)
+        per_mention, seeds = self._prune(doc, per_mention, seeds, priors)
+        self._tl.graph = g
+        if self.s.graph_mode == "fast":
+            return self._features(doc, per_mention, priors, None, {})
         sub = bfs_subgraph(g, np.array(seeds, dtype=np.int64), self.s.max_depth, self.s.max_out_degree)
         local = {int(u): k for k, u in enumerate(sub.nodes.tolist())}
         return self._features(doc, per_mention, priors, sub, local)
+
+    def candidates_only(self, doc: Document):
+        """(per_mention, seeds, priors) without the graph step (stage-1 training)."""
+        return self._candidates(doc)
 
     # ----- run ----------------------------------------------------------------------------------
     def run(self, doc: Document, graph: GraphVersion | None = None) -> tuple[list[Result], Trace]:
         g = graph or self.kb.graph  # pin one version for the whole document
         t0 = time.perf_counter()
         per_mention, seeds, priors = self._candidates(doc)
+        per_mention, seeds = self._prune(doc, per_mention, seeds, priors)
+        self._tl.graph = g
         t1 = time.perf_counter()
-        sub = bfs_subgraph(g, np.array(seeds, dtype=np.int64), self.s.max_depth, self.s.max_out_degree)
+        fast = self.s.graph_mode == "fast" and self.s.algorithm == "ranker"
+        if fast:
+            sub = Subgraph(np.array(seeds, dtype=np.int64), np.zeros(len(seeds), dtype=np.int8),
+                           sp.csr_matrix((len(seeds), len(seeds))))
+        else:
+            sub = bfs_subgraph(g, np.array(seeds, dtype=np.int64), self.s.max_depth, self.s.max_out_degree)
         t2 = time.perf_counter()
         if self.s.algorithm == "hits":
             score, _ = hits(sub.adj, self.s.hits_iterations)
@@ -504,7 +635,9 @@ class Disambiguator:
                 best = np.zeros(len(sub.nodes))
                 np.maximum.at(best, cl, coh)
                 score = best + auth  # authority (sums to 1) only breaks ties
-        elif self.s.algorithm in ("prior", "hybrid", "ranker"):
+        elif self.s.algorithm == "ranker":
+            score = np.zeros(len(sub.nodes))  # the model scores every pair; HITS runs in _features
+        elif self.s.algorithm in ("prior", "hybrid"):
             score, _ = hits(sub.adj, self.s.hits_iterations)  # authority: tie-break only
         else:
             raise ValueError(f"unknown algorithm {self.s.algorithm!r}")
@@ -512,7 +645,7 @@ class Disambiguator:
         local = {int(u): k for k, u in enumerate(sub.nodes.tolist())}
         pair_score: dict[tuple[int, int], float] = {}
         if self.s.algorithm == "ranker":
-            pairs, x = self._features(doc, per_mention, priors, sub, local)
+            pairs, x = self._features(doc, per_mention, priors, None if fast else sub, local)
             if pairs:
                 pred = self._model().predict(x, prediction_type="RawFormulaVal",
                                              thread_count=_PREDICT_THREADS)
