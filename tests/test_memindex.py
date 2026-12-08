@@ -122,3 +122,42 @@ def test_entities_with_tokens_matches_search_tokens(tmp_path):
             for k in ([kind] if kind is not None else [LABEL, ALT]):
                 ref |= {e for e, _ in kb._sql_search_tokens([q], k, limit=10**6)[0]}
             assert set(kb.index.entities_with_tokens(q, kind).tolist()) == ref
+
+
+def test_mmap_matches_ram(tmp_path):
+    import numpy as np
+
+    from agdistis_ng.dense import DenseIndex
+    kb, _, _ = make_kb(tmp_path)
+    ram = kb.load_index()  # writes the cache
+    n = kb.n_entities()
+    mm = kb.load_index(mmap=True)
+    assert isinstance(mm.tok_lid, np.memmap) or mm.tok_lid.base is not None
+    assert mm.prewarm() >= 0
+    queries = WORDS + ["New York", "Saint Louis City", "berlin", "Nowhere"]
+    ids = list(range(n))
+    for kind in (LABEL, ALT):
+        assert mm.search_exact(queries, kind) == ram.search_exact(queries, kind)
+        for lw in (None, 0.3):
+            a = mm.search_tokens(queries, kind, length_window=lw) if lw else mm.search_tokens(queries, kind)
+            b = ram.search_tokens(queries, kind, length_window=lw) if lw else ram.search_tokens(queries, kind)
+            assert [sorted(x) for x in a] == [sorted(x) for x in b]
+    assert mm.entity_facts(ids) == ram.entity_facts(ids)
+    assert mm.uris(ids) == ram.uris(ids)
+    g_ram = kb._build_graph(0)
+    kb.mmap = True
+    g_mm = kb._build_graph(0)
+    assert (g_ram.base != g_mm.base).nnz == 0
+
+    d = tmp_path / "dense"
+    d.mkdir()
+    v = np.random.default_rng(0).normal(size=(n + 1, 8)).astype(np.float16)
+    np.save(d / "vectors.npy", v)
+    np.save(d / "has.npy", np.ones(n + 1, dtype=bool))
+    (d / "card.json").write_text('{"model": "x"}')
+    a, b = DenseIndex.load(d, mmap=False), DenseIndex.load(d, mmap=True)
+    assert a is not b and isinstance(b.vectors, np.memmap) and not isinstance(a.vectors, np.memmap)
+    q = np.random.default_rng(1).normal(size=8).astype(np.float32)
+    ids_ = np.arange(0, n, 3)
+    assert np.array_equal(a.similarity(q, ids_), b.similarity(q, ids_))
+    assert b.prewarm() >= 0

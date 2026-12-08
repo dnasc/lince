@@ -12,6 +12,7 @@ mention tokens (from the token postings) and gets them ranked by context similar
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 from dataclasses import dataclass
@@ -24,6 +25,17 @@ from .nif import Document, Mention
 _ENCODERS: dict[str, Encoder] = {}
 _INDEXES: dict[str, DenseIndex] = {}
 _LOAD_LOCK = threading.Lock()
+# default load mode for DenseIndex.load(mmap=None): set by ``set_mmap`` or AGDISTIS_MMAP=1
+_MMAP_DEFAULT: bool | None = None
+
+
+def set_mmap(on: bool) -> None:
+    global _MMAP_DEFAULT
+    _MMAP_DEFAULT = on
+
+
+def mmap_default() -> bool:
+    return _MMAP_DEFAULT if _MMAP_DEFAULT is not None else os.environ.get("AGDISTIS_MMAP") == "1"
 
 
 class Encoder:
@@ -81,16 +93,24 @@ class DenseIndex:
         return self.card["model"]
 
     @classmethod
-    def load(cls, path: str | Path) -> DenseIndex:
-        key = str(Path(path).resolve())
+    def load(cls, path: str | Path, mmap: bool | None = None) -> DenseIndex:
+        """``mmap=True`` maps the vectors read-only (shared via the page cache; see ``prewarm``)."""
+        mmap = mmap_default() if mmap is None else mmap
+        key = f"{Path(path).resolve()}|mmap={int(mmap)}"
         if key in _INDEXES:
             return _INDEXES[key]
         with _LOAD_LOCK:
             if key not in _INDEXES:
                 p = Path(path)
-                vec = np.load(p / "vectors.npy")  # into RAM: random row access on mmap faults pages
-                _INDEXES[key] = cls(vec, np.load(p / "has.npy"), json.loads((p / "card.json").read_text()))
+                mode = "r" if mmap else None  # RAM by default: cold mmap pages fault on random rows
+                vec = np.load(p / "vectors.npy", mmap_mode=mode)
+                _INDEXES[key] = cls(vec, np.load(p / "has.npy", mmap_mode=mode),
+                                    json.loads((p / "card.json").read_text()))
         return _INDEXES[key]
+
+    def prewarm(self) -> float:
+        from .memindex import prewarm
+        return prewarm([self.vectors, self.has])
 
     def similarity(self, q: np.ndarray, ids: np.ndarray) -> np.ndarray:
         """Cosine of one query vector against entity rows (0 for entities without description)."""

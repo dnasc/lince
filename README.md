@@ -239,6 +239,25 @@ processes holding ~5 GB each on a 16 GB laptop did not help either. Read-path th
 was fixed on the way (per-request state was stored on the shared Disambiguator, and the
 DuckDB hasher connection was shared across threads); `tests/test_concurrency.py` covers it.
 
+### Scaling the read path (multi-process, shared memory)
+
+- BFS vectorised (no per-node Python loop; same node order, checked against the Java replica):
+  ~17 → 6 ms per AIDA document.
+- Dense retrieval: `argpartition` instead of a full sort; per-(KB version, label) cache of the
+  candidate pool (mentions repeat across requests).
+- `serve --workers N` maps the index, dense/graph vectors and CSR read-only (`--mmap`, default
+  with N > 1) so workers share one copy through the page cache, and prewarms them (madvise +
+  one byte per page) at startup (~2.4 s warm). Fixed a hidden 560 MB copy per process
+  (`combine_chunks()` on the label column). Library thread pools (BLAS, OpenMP, rayon, CatBoost)
+  are capped per worker (`--threads-per-worker`, default 1).
+
+Load test, AIDA testb, 16 concurrent clients: 1 process 36–40 docs/s; 2 workers 41–77 docs/s
+(two runs); 4 and 6 workers 40–49 docs/s. These were measured on a laptop with load average ~17
+from unrelated processes (about 5 busy cores), so they only show that multi-process serving
+works (identical answers at every level) and roughly doubles throughput; scaling beyond two
+workers needs a quiet multi-core machine to measure. With one thread per worker a single
+request is slower (p50 ~75–90 ms vs ~45 ms), the usual latency/throughput trade-off.
+
 **Dynamic KB** (`bench/dynamic.py`, full Wikidata5M): a delta of 10k removed edges, 11k added
 edges and 1k new labelled entities applies in 1.6 s as version 1. Graph stage per document:
 1.02 ms (base) → 1.06 ms (with delta) → 1.09 ms (after compaction). Compaction: 17 s, equal to

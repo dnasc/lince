@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 
 from fastapi import FastAPI, Form, HTTPException
@@ -85,6 +86,18 @@ def create_app(kb: KnowledgeBase, settings: Settings | None = None, writable: bo
     return app
 
 
+def prewarm_mapped(kb: KnowledgeBase, settings: Settings) -> float:
+    """Map and touch index, graph and dense/kge files so the first requests do not page-fault."""
+    from .dense import DenseIndex
+    from .memindex import prewarm
+    t = kb.index.prewarm() if kb.index is not None else 0.0
+    t += prewarm([kb.graph.base.indptr, kb.graph.base.indices])
+    for p in (settings.dense_path, settings.kge_path):
+        if p:
+            t += DenseIndex.load(p).prewarm()
+    return t
+
+
 def app_from_env() -> FastAPI:
     """Factory for ``uvicorn --workers N --factory agdistis_ng.api:app_from_env``.
 
@@ -92,12 +105,14 @@ def app_from_env() -> FastAPI:
     Each worker process opens the KB read-only and loads its own index.
     """
     import json
-    import os
 
     from .adapters import WIKIDATA
     from .kb import Config
     kb = KnowledgeBase(os.environ["AGDISTIS_KB"], WIKIDATA if os.environ.get("AGDISTIS_WIKIDATA") == "1"
                        else Config(), read_only=True)
-    kb.load_index()
+    mmap = os.environ.get("AGDISTIS_MMAP") == "1"
+    kb.load_index(mmap=mmap)
     settings = Settings(**json.loads(os.environ.get("AGDISTIS_SETTINGS", "{}")))
+    if mmap:
+        prewarm_mapped(kb, settings)
     return create_app(kb, settings, writable=False)

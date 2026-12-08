@@ -68,7 +68,13 @@ def main(argv: list[str] | None = None) -> None:
     _ranking_args(p)
     p.add_argument("--no-index", action="store_true", help="serve lookups from DuckDB SQL")
     p.add_argument("--workers", type=int, default=1, help="worker processes (read-only, each loads the index)")
+    p.add_argument("--mmap", action=argparse.BooleanOptionalAction, default=None,
+                   help="memory-map index/dense/graph files and prewarm the page cache so workers "
+                        "share one copy (default: on when --workers > 1, else off)")
     p.add_argument("--serialize", action="store_true", help="one request at a time (load-test baseline)")
+    p.add_argument("--threads-per-worker", type=int, default=None,
+                   help="cap library thread pools (BLAS, OpenMP, rayon, CatBoost) per process "
+                        "(default: 1 when --workers > 1)")
     p.add_argument("--dense", default=None, help="dense index dir")
     p.add_argument("--dense-k", type=int, default=0)
     p.add_argument("--kge", default=None, help="graph embedding dir")
@@ -115,17 +121,29 @@ def main(argv: list[str] | None = None) -> None:
                                            dense_pool=5000)
         if args.kge:
             settings = dataclasses.replace(settings, kge_path=args.kge)
+        mmap = args.mmap if args.mmap is not None else args.workers > 1
+        if mmap:
+            from .dense import set_mmap
+            set_mmap(True)
         if args.workers > 1:
             if args.writable or args.serialize or args.no_index:
                 raise SystemExit("--workers > 1 is read-only with the in-memory index")
+            t = str(args.threads_per_worker or 1)
+            # children inherit these before importing numpy/catboost/model2vec
+            os.environ.update(OMP_NUM_THREADS=t, OPENBLAS_NUM_THREADS=t, VECLIB_MAXIMUM_THREADS=t,
+                              MKL_NUM_THREADS=t, RAYON_NUM_THREADS=t, AGDISTIS_PREDICT_THREADS=t)
             os.environ.update(AGDISTIS_KB=args.kb, AGDISTIS_WIKIDATA="1" if args.wikidata else "0",
+                              AGDISTIS_MMAP="1" if mmap else "0",
                               AGDISTIS_SETTINGS=json.dumps(dataclasses.asdict(settings)))
             uvicorn.run("agdistis_ng.api:app_from_env", factory=True, workers=args.workers,
                         host=args.host, port=args.port)
             return
         kb = _kb(args, read_only=not args.writable)
         if not args.no_index:
-            kb.load_index()
+            kb.load_index(mmap=mmap)
+        if mmap:
+            from .api import prewarm_mapped
+            prewarm_mapped(kb, settings)
         uvicorn.run(create_app(kb, settings, writable=args.writable, serialize=args.serialize),
                     host=args.host, port=args.port)
 

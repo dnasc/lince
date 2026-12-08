@@ -8,6 +8,7 @@ heuristicExpansionOn=true).
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from dataclasses import dataclass, field
@@ -72,6 +73,8 @@ class Trace:
     ms_graph: float
     ms_rank: float
 
+
+_PREDICT_THREADS = int(os.environ.get("AGDISTIS_PREDICT_THREADS", "-1"))  # -1 = all cores
 
 # settings that change the candidate set or the graph features a ranker was trained on
 MODEL_BOUND_SETTINGS = ("max_depth", "max_out_degree", "prior_k", "partial_names_k", "search_limit",
@@ -248,13 +251,13 @@ class Disambiguator:
         deg = self.kb.in_degree()
         picked: dict[int, list[int]] = {}
         for i, label in labels.items():
-            ents = self.kb.entities_with_tokens(label)
+            ents = self._dense_pool(label, deg)
             if not len(ents):
                 continue
-            if len(ents) > self.s.dense_pool:  # keep the most linked ones
-                ents = ents[np.argpartition(-deg[ents], self.s.dense_pool)[: self.s.dense_pool]]
             sims = dense.similarity(self._qvec[i], ents) + self.s.dense_pop * np.log1p(deg[ents])
-            top = np.argsort(-sims)[: self.s.dense_k * 3]  # headroom for filtered ones
+            k = min(self.s.dense_k * 3, len(sims))  # headroom for filtered ones
+            top = np.argpartition(-sims, k - 1)[:k]
+            top = top[np.argsort(-sims[top], kind="stable")]
             picked[i] = ents[top].tolist()
         facts = self.kb.entity_facts(e for v in picked.values() for e in v)
         for i, ents in picked.items():
@@ -269,6 +272,22 @@ class Disambiguator:
                 n += 1
                 if n >= self.s.dense_k:
                     break
+
+    def _dense_pool(self, label: str, deg: np.ndarray) -> np.ndarray:
+        """Entities whose labels contain the label's tokens, capped to the most linked
+        ``dense_pool``. Cached per (KB version, label): mentions repeat a lot across requests."""
+        key = (self.kb.graph.version, id(self.kb.index), label)
+        cache = self.__dict__.setdefault("_pool_cache", {})
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
+        ents = self.kb.entities_with_tokens(label)
+        if len(ents) > self.s.dense_pool:  # keep the most linked ones
+            ents = ents[np.argpartition(-deg[ents], self.s.dense_pool)[: self.s.dense_pool]]
+        if len(cache) >= 50_000:
+            cache.clear()
+        cache[key] = ents
+        return ents
 
     def _add_partial_names(self, labels: dict[int, str], per_mention: dict[int, list[int]]) -> None:
         idx = list(labels)
@@ -495,7 +514,8 @@ class Disambiguator:
         if self.s.algorithm == "ranker":
             pairs, x = self._features(doc, per_mention, priors, sub, local)
             if pairs:
-                pred = self._model().predict(x, prediction_type="RawFormulaVal")
+                pred = self._model().predict(x, prediction_type="RawFormulaVal",
+                                             thread_count=_PREDICT_THREADS)
                 pair_score = {pr: float(v) for pr, v in zip(pairs, pred)}
         elif self.s.algorithm in ("prior", "hybrid"):
             coh_pair: dict[tuple[int, int], float] = {}

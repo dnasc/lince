@@ -11,6 +11,7 @@ entity facts, new URIs); ``KnowledgeBase.compact()`` rebuilds the snapshot.
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -331,10 +332,57 @@ class MemIndex:
         for name in cls._PA:
             src = pa.memory_map(str(path / f"{name}.arrow")) if mmap else pa.OSFile(str(path / f"{name}.arrow"))
             table = pa.ipc.open_file(src).read_all()
-            kw[name] = table.column("v").combine_chunks()
+            col = table.column("v")
+            # combine_chunks() copies even a single chunk; chunk(0) stays zero-copy on the map
+            kw[name] = col.chunk(0) if col.num_chunks == 1 else col.combine_chunks()
         return cls(**kw)
+
+    def prewarm(self) -> float:
+        """Touch every page of the (mapped) arrays; returns seconds. See ``prewarm``."""
+        return prewarm([getattr(self, n) for n in self._NP] + [self.l_text, self.uri])
 
     def nbytes(self) -> int:
         arrays = [self.key_hash, self.key_lid, self.l_entity, self.l_kind, self.l_len, self.tok_hash,
                   self.tok_ptr, self.tok_lid, self.redirect_to, self.is_disamb, self.type_flag]
         return sum(a.nbytes for a in arrays) + self.l_text.nbytes + self.uri.nbytes
+
+
+def _buffers(a):
+    """Yield (address, nbytes) memory ranges backing a numpy or Arrow array."""
+    if isinstance(a, np.ndarray):
+        if a.nbytes:
+            yield a.__array_interface__["data"][0], a.nbytes
+    else:
+        for b in a.buffers():
+            if b is not None and b.size:
+                yield b.address, b.size
+
+
+def prewarm(arrays, chunk: int = 64 << 20) -> float:
+    """Fault in mapped arrays so the first requests hit the page cache; returns seconds.
+
+    Issues ``madvise(WILLNEED)`` on each range (page-aligned) and then reads one byte per page
+    in sequential strides, which also works where madvise is missing. Harmless on RAM arrays.
+    """
+    import ctypes
+    import time
+    t0 = time.perf_counter()
+    page = 16384 if sys.platform == "darwin" else 4096
+    libc = None
+    try:
+        libc = ctypes.CDLL(None)
+        libc.madvise.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int]
+    except (OSError, AttributeError):
+        pass
+    willneed = getattr(__import__("mmap"), "MADV_WILLNEED", 3)
+    for a in arrays:
+        for addr, size in _buffers(a):
+            start = addr & ~(page - 1)
+            end = addr + size
+            if libc is not None:
+                libc.madvise(start, end - start, willneed)
+            buf = (ctypes.c_ubyte * (end - start)).from_address(start)
+            view = np.frombuffer(buf, dtype=np.uint8)
+            for off in range(0, len(view), chunk):
+                int(view[off:off + chunk:page].sum(dtype=np.uint64))
+    return time.perf_counter() - t0

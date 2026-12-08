@@ -4,31 +4,31 @@
   {
    "concurrency": 1,
    "docs": 231,
-   "docs_per_s": 19.5,
-   "p50": 38.6,
-   "p90": 85.1,
-   "p99": 237.0,
-   "max": 406.6,
+   "docs_per_s": 15.0,
+   "p50": 49.4,
+   "p90": 134.0,
+   "p99": 257.5,
+   "max": 314.9,
    "same_answers_as_first_level": true
   },
   {
    "concurrency": 4,
    "docs": 231,
-   "docs_per_s": 30.7,
-   "p50": 102.9,
-   "p90": 253.7,
-   "p99": 497.2,
-   "max": 553.9,
+   "docs_per_s": 39.9,
+   "p50": 77.8,
+   "p90": 175.1,
+   "p99": 390.6,
+   "max": 661.5,
    "same_answers_as_first_level": true
   },
   {
    "concurrency": 16,
    "docs": 231,
-   "docs_per_s": 30.4,
-   "p50": 451.2,
-   "p90": 882.7,
-   "p99": 1851.5,
-   "max": 1949.3,
+   "docs_per_s": 35.7,
+   "p50": 344.6,
+   "p90": 747.1,
+   "p99": 1658.4,
+   "max": 1817.4,
    "same_answers_as_first_level": true
   }
  ]

@@ -87,6 +87,7 @@ class KnowledgeBase:
             self.con.execute(SCHEMA)
         self._write_lock = threading.Lock()
         self._graph: GraphVersion | None = None
+        self.mmap = False  # set by load_index(mmap=...); also used for the CSR cache
         self._index: MemIndex | None = None
 
     def load_index(self, cache: str | Path | None = "auto", mmap: bool = False) -> MemIndex:
@@ -95,6 +96,7 @@ class KnowledgeBase:
         ``cache="auto"`` memory-maps ``<db>.index/`` when its fingerprint matches the KB
         and writes it otherwise. Only snapshots are cached; deltas live in the overlay.
         """
+        self.mmap = mmap
         path = None if cache is None else Path(self.path + ".index" if cache == "auto" else cache)
         fp = self.fingerprint()
         idx = MemIndex.load(path, fp, mmap=mmap) if path is not None else None
@@ -221,8 +223,9 @@ class KnowledgeBase:
         fp = self.fingerprint() if use_cache and self.path != ":memory:" else None
         if fp is not None and (path / "fingerprint.json").exists() \
                 and json.loads((path / "fingerprint.json").read_text()) == fp:
-            indptr = np.load(path / "indptr.npy", mmap_mode="r")
-            indices = np.load(path / "indices.npy", mmap_mode="r")
+            mode = "r" if self.mmap else None
+            indptr = np.load(path / "indptr.npy", mmap_mode=mode)
+            indices = np.load(path / "indices.npy", mmap_mode=mode)
             data = np.ones(len(indices), dtype=np.float32)
             base = sp.csr_matrix((data, indices, indptr), shape=(n, n))
             return GraphVersion(base, n, version)

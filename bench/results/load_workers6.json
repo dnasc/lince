@@ -1,0 +1,35 @@
+{
+ "label": "workers6",
+ "levels": [
+  {
+   "concurrency": 1,
+   "docs": 231,
+   "docs_per_s": 6.1,
+   "p50": 86.3,
+   "p90": 380.7,
+   "p99": 967.4,
+   "max": 1449.9,
+   "same_answers_as_first_level": true
+  },
+  {
+   "concurrency": 4,
+   "docs": 231,
+   "docs_per_s": 27.5,
+   "p50": 84.7,
+   "p90": 314.9,
+   "p99": 658.3,
+   "max": 897.8,
+   "same_answers_as_first_level": true
+  },
+  {
+   "concurrency": 16,
+   "docs": 231,
+   "docs_per_s": 49.2,
+   "p50": 236.8,
+   "p90": 599.0,
+   "p99": 1214.6,
+   "max": 1931.8,
+   "same_answers_as_first_level": true
+  }
+ ]
+}

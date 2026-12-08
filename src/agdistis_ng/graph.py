@@ -220,9 +220,10 @@ def bfs_subgraph(g: GraphVersion, seeds: np.ndarray, max_depth: int,
     nodes whose out-degree exceeds the cap.
     """
     seeds = np.asarray(seeds, dtype=np.int64)
-    order = list(dict.fromkeys(seeds.tolist()))
-    level = {u: 0 for u in order}
-    frontier = np.array(order, dtype=np.int64)
+    _, first = np.unique(seeds, return_index=True)
+    frontier = seeds[np.sort(first)]  # de-duplicated, insertion order kept
+    parts, levels = [frontier], [np.zeros(len(frontier), dtype=np.int8)]
+    seen = np.sort(frontier)
     srcs, dsts = [], []
     for depth in range(max_depth):
         if not len(frontier):
@@ -236,24 +237,25 @@ def bfs_subgraph(g: GraphVersion, seeds: np.ndarray, max_depth: int,
                 s, d = s[keep], d[keep]
         srcs.append(s)
         dsts.append(d)
-        nxt = []
-        for v in d.tolist():
-            if v not in level:
-                level[v] = depth + 1
-                order.append(v)
-                nxt.append(v)
-        frontier = np.array(nxt, dtype=np.int64)
-    nodes = np.array(order, dtype=np.int64)
-    pos = {u: i for i, u in enumerate(order)}
+        # new nodes in order of first appearance in d (same order as the sequential scan)
+        uniq, first = np.unique(d, return_index=True)
+        new = ~np.isin(uniq, seen, assume_unique=True)
+        frontier = uniq[new][np.argsort(first[new], kind="stable")]
+        parts.append(frontier)
+        levels.append(np.full(len(frontier), depth + 1, dtype=np.int8))
+        seen = np.union1d(seen, frontier)
+    nodes = np.concatenate(parts)
+    lv = np.concatenate(levels)
     if srcs:
         s = np.concatenate(srcs)
         d = np.concatenate(dsts)
     else:
         s = d = _EMPTY
-    ls = np.fromiter((pos[x] for x in s.tolist()), dtype=np.int32, count=len(s))
-    ld = np.fromiter((pos[x] for x in d.tolist()), dtype=np.int32, count=len(d))
+    by_id = np.argsort(nodes, kind="stable")
+    sorted_nodes = nodes[by_id]
+    ls = by_id[np.searchsorted(sorted_nodes, s)].astype(np.int32)
+    ld = by_id[np.searchsorted(sorted_nodes, d)].astype(np.int32)
     adj = build_csr(ls, ld, len(nodes))
-    lv = np.fromiter((level[u] for u in order), dtype=np.int8, count=len(order))
     return Subgraph(nodes, lv, adj)
 
 
