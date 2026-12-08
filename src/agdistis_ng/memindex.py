@@ -39,6 +39,14 @@ def _hasher() -> duckdb.DuckDBPyConnection:
     return cur
 
 
+# optional Rust kernels (rust/agdistis_core); AGDISTIS_NO_RUST=1 forces the Python path
+try:
+    import os as _os
+
+    _RUST = None if _os.environ.get("AGDISTIS_NO_RUST") == "1" else __import__("agdistis_core")
+except ImportError:
+    _RUST = None
+
 _hash_cache: dict[str, int] = {}  # tokens/keys repeat a lot across requests; one query per miss batch
 _HASH_CACHE_MAX = 1_000_000
 
@@ -248,6 +256,13 @@ class MemIndex:
         ts = sorted(set(tokens(query)))
         if not ts:
             return np.empty(0, dtype=np.int64)
+        if _RUST is not None and not self.overlay.removed and not self.overlay.labels:
+            slots = []
+            for h in duck_hash(ts).tolist():
+                i = int(np.searchsorted(self.tok_hash, np.uint64(h)))
+                slots.append(i if i < len(self.tok_hash) and self.tok_hash[i] == h else -1)
+            return _RUST.postings_and(self.tok_ptr, self.tok_lid, slots, self.l_kind,
+                                      -1 if kind is None else kind, self.l_entity)
         lists = sorted((self._postings(h) for h in duck_hash(ts).tolist()), key=len)
         lids = lists[0]
         for other in lists[1:]:
