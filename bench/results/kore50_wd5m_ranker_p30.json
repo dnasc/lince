@@ -1,0 +1,140 @@
+{
+ "corpus": "kore50.ttl",
+ "kb": "wd5m.duckdb",
+ "settings": {
+  "kb": "data/kb/wd5m.duckdb",
+  "corpus": "data/corpus/kore50.ttl",
+  "wikidata": true,
+  "gold_map": "data/corpus/gold_wikidata.tsv",
+  "algorithm": "ranker",
+  "max_depth": 2,
+  "max_out_degree": 200,
+  "partial_names_k": 0,
+  "prior_k": 30,
+  "beta": 2.0,
+  "model": "data/kb/ranker.cbm",
+  "memindex": true,
+  "json": "bench/results/kore50_wd5m_ranker_p30.json"
+ },
+ "docs": 50,
+ "mentions_in_kb": 141,
+ "accuracy": 0.4539,
+ "mentions_all": 144,
+ "accuracy_all_mentions": 0.4444,
+ "candidate_recall": 0.8298,
+ "no_candidate": 0,
+ "csr_load_s": 0.75,
+ "index_build_s": 1.3,
+ "index_mb": 1557,
+ "latency_ms": {
+  "p50": 10.7,
+  "p90": 16.1,
+  "max": 64.1,
+  "mean": 13.1
+ },
+ "stage_ms_p50": {
+  "candidates": 2.3,
+  "bfs": 3.12,
+  "rank": 4.21
+ },
+ "subgraph_p50": {
+  "nodes": 2808,
+  "edges": 4367
+ },
+ "subgraph_max": {
+  "nodes": 6339,
+  "edges": 13324
+ },
+ "sample_errors": [
+  [
+   "Steve",
+   "Q19837",
+   "Q554164",
+   29
+  ],
+  [
+   "Steve",
+   "Q181162",
+   "Q554164",
+   29
+  ],
+  [
+   "Stanford",
+   "Q41506",
+   "Q7598725",
+   26
+  ],
+  [
+   "Cairo",
+   "Q1148740",
+   "Q85",
+   28
+  ],
+  [
+   "Bill",
+   "Q5284",
+   "Q1124",
+   28
+  ],
+  [
+   "Steve",
+   "Q19837",
+   "Q554164",
+   29
+  ],
+  [
+   "Bill",
+   "Q5284",
+   "Q929589",
+   28
+  ],
+  [
+   "Sergey",
+   "Q92764",
+   "Q248900",
+   30
+  ],
+  [
+   "Larry",
+   "Q4934",
+   "Q982177",
+   29
+  ],
+  [
+   "Karl",
+   "Q30863",
+   "Q6371982",
+   31
+  ],
+  [
+   "Theo",
+   "Q57771",
+   "Q317188",
+   27
+  ],
+  [
+   "Mango",
+   "Q136503",
+   "Q169",
+   25
+  ],
+  [
+   "Orange",
+   "Q1431486",
+   "Q5925",
+   32
+  ],
+  [
+   "Sam",
+   "Q363124",
+   "Q900737",
+   29
+  ],
+  [
+   "John",
+   "Q269214",
+   "Q36766",
+   29
+  ]
+ ]
+}

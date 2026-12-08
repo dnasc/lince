@@ -187,6 +187,16 @@ uv run python bench/evaluate.py data/kb/wd5m.duckdb aida:testb --wikidata --memi
     --algorithm ranker --prior-k 30 --max-out-degree 200 --model data/kb/ranker.cbm
 ```
 
+Out of domain (not used in training), same model and settings:
+
+| corpus | Java-equivalent HITS | CatBoost ranker | candidate recall (before → after) | p50 |
+|---|---|---|---|---|
+| KORE50 (141 mentions in KB) | 0.291 | **0.454** | 0.291 → 0.830 | 39 → 11 ms |
+| Reuters-128 (619 mentions in KB) | 0.674 | **0.738** | 0.674 → 0.879 | 28 → 11 ms |
+
+On KORE50 the gap between recall (0.83) and accuracy (0.45) is the ranker: the features are
+prior- and graph-driven, and KORE50 is built so the popular reading is wrong.
+
 Remaining gap: a bare first name whose referent has a tiny prior ("Steve" in a sentence about
 the iPhone) never reaches the top-30 prior candidates, so no ranker can pick it. That needs
 context-aware retrieval (dense mention+context embeddings against entity descriptions).
