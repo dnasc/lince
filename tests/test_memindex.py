@@ -1,4 +1,5 @@
 """The in-memory index must answer exactly like the SQL reference, before and after deltas."""
+import itertools
 import random
 
 from agdistis_ng.kb import ALT, LABEL, KnowledgeBase
@@ -86,3 +87,27 @@ def test_index_and_csr_caches_roundtrip(tmp_path):
     kb.compact()
     assert kb.index.search_exact(["Zeta"], LABEL)[0]
     assert kb.graph.has_edge(kb.ids([R + "Z1"])[R + "Z1"], kb.ids([R + "E1"])[R + "E1"])
+
+
+def test_prior_matches_sql(tmp_path):
+    import duckdb
+
+    kb, _, rng = make_kb(tmp_path)
+    rows = []
+    for _ in range(400):
+        mention = rng.choice(["Paris", "paris", "PARIS!", "New York", "new-york", "Saint Louis", "Lake"])
+        rows.append((mention, f"E{rng.randrange(300)}", rng.random()))
+    rows.append(("Paris", "NotInKB", 0.9))
+    pq = tmp_path / "pem.parquet"
+    duckdb.sql("SELECT * FROM (VALUES " + ",".join(f"('{m}','{q}',{p})" for m, q, p in rows)
+               + ") t(mention, qid, p)").write_parquet(str(pq))
+    info = kb.load_pem(pq)
+    assert info["pairs"] > 0
+    kb.load_index(cache=None)
+    queries = ["Paris", "new york", "Saint-Louis", "Lake", "Nowhere", ""]
+    sql = kb._sql_prior(queries, 5)
+    assert kb.index.prior(queries, 5) == sql
+    for lst in sql:
+        assert all(a[1] >= b[1] for a, b in itertools.pairwise(lst))  # best first
+    full = kb._sql_prior(["Paris"], 1000)[0]
+    assert abs(sum(p for _, p in full) - 1) < 1e-9  # normalised per key

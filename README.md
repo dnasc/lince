@@ -79,6 +79,9 @@ uv run agdistis-ng --kb kb.duckdb delta --add added.nt --remove removed.nt --not
 uv run agdistis-ng --kb kb.duckdb compact
 uv run agdistis-ng --kb kb.duckdb serve --port 8080   # POST /disambiguate, POST /AGDISTIS (form, legacy)
 uv run agdistis-ng --kb kb.duckdb serve --writable    # also POST /kb/delta, /kb/compact
+uv run agdistis-ng --kb kb.duckdb --wikidata pem data/kb/pem.parquet     # load p(e|m)
+uv run agdistis-ng --kb kb.duckdb --wikidata serve --algorithm ranker --prior-k 30 \
+    --max-out-degree 200 --model data/kb/ranker.cbm                     # best configuration
 uv run pytest
 ```
 
@@ -147,6 +150,48 @@ The DBpedia subset holds only what the candidate search and a depth-2 BFS reach,
 candidate, so candidate generation is the bottleneck. Adding candidates raises recall but HITS
 authority favours hubs; the coherence score recovers that loss on KORE50, not more. Wikidata5M is
 sparse (3.5 edges per node), which limits any 2-hop signal.
+
+### AIDA-CoNLL with an anchor prior and a learned ranker
+
+AIDA-CoNLL (`cyanic-selkie/aida-conll-yago-wikidata` on Hugging Face, gold already Wikidata)
+is the main benchmark from here on: train for fitting, testa for early stopping, testb for the
+numbers below (4,420 mentions with gold in Wikidata5M). The prior p(e|m) comes from ReFinED's
+public `pem.lmdb` (Wikipedia anchors keyed by QID; `scripts/build_pem.py`, then
+`agdistis-ng --kb … pem data/kb/pem.parquet`). In the KB, mentions are grouped by the
+normalised key; per key only the raw anchor with most entities is kept (summing rare variants
+such as "bill." diluted the distribution), giving 16.1M (key, entity) pairs over 13.5M keys.
+
+| testb, Wikidata5M | accuracy (in-KB) | accuracy (all) | candidate recall | p50 / p90 per doc |
+|---|---|---|---|---|
+| Java-equivalent HITS | 0.590 | 0.582 | 0.594 | 10 / 28 ms |
+| PageRank | 0.591 | | 0.594 | 12 / 31 ms |
+| coherence | 0.592 | | 0.594 | 10 / 26 ms |
+| CatBoost ranker, no prior | 0.593 | | 0.594 | 12 / 26 ms |
+| + 30 prior candidates, rank by p(e\|m) | 0.688 | 0.679 | 0.978 | 30 / 76 ms |
+| + hybrid: log p(e\|m) + 2·coherence | 0.722 | 0.712 | 0.978 | 29 / 91 ms |
+| **+ CatBoost ranker (prior, string, graph features), hub cap 200** | **0.829** | **0.817** | 0.978 | **24 / 60 ms** |
+
+Without the prior the ranker already picks the gold 99.9% of the time when it is a candidate:
+string candidates alone cap accuracy at their recall. The prior lifts recall to 0.978; the
+ranker then decides among ~20 candidates per mention, with in-degree, coherence (and the gap
+to the best coherence for the same mention) and the prior as the most used features.
+Latency: the larger candidate sets blew up the depth-2 BFS; capping out-degree at 200 halves it
+with no accuracy loss, and removing a linear `list.index` from the final sort took p50 from 68
+to 24 ms (stages p50: candidates 5 ms, BFS 9 ms, features + model 8 ms).
+
+Reproduce:
+
+```bash
+uv run python bench/train_ranker.py data/kb/wd5m.duckdb --wikidata --prior-k 30 --max-out-degree 200 --out data/kb/ranker.cbm
+uv run python bench/evaluate.py data/kb/wd5m.duckdb aida:testb --wikidata --memindex \
+    --algorithm ranker --prior-k 30 --max-out-degree 200 --model data/kb/ranker.cbm
+```
+
+Remaining gap: a bare first name whose referent has a tiny prior ("Steve" in a sentence about
+the iPhone) never reaches the top-30 prior candidates, so no ranker can pick it. That needs
+context-aware retrieval (dense mention+context embeddings against entity descriptions).
+Licence of the ReFinED prior data was not confirmed (code is Apache-2.0; data derived from
+Wikipedia CC BY-SA and Wikidata CC0); it is not redistributed here.
 
 **Dynamic KB** (`bench/dynamic.py`, full Wikidata5M): a delta of 10k removed edges, 11k added
 edges and 1k new labelled entities applies in 1.6 s as version 1. Graph stage per document:

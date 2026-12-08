@@ -1,6 +1,7 @@
 """Accuracy and latency of the disambiguator on NIF corpora.
 
     uv run python bench/evaluate.py data/kb/wd5m.duckdb data/corpus/kore50.ttl --wikidata
+    (corpus may also be aida:testb / aida:testa / aida:train)
 
 Accuracy follows GERBIL's D2KB view restricted to mentions whose gold entity is
 in the KB ("in-KB accuracy"): correct / mentions with an in-KB gold.
@@ -17,6 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from agdistis_ng.adapters import WIKIDATA
+from agdistis_ng.aida import read_aida
 from agdistis_ng.disambiguate import Disambiguator, Settings
 from agdistis_ng.kb import LABEL, Config, KnowledgeBase
 from agdistis_ng.nif import read_nif
@@ -36,6 +38,9 @@ def main() -> None:
     ap.add_argument("--max-depth", type=int, default=2)
     ap.add_argument("--max-out-degree", type=int, default=None)
     ap.add_argument("--partial-names-k", type=int, default=0)
+    ap.add_argument("--prior-k", type=int, default=0)
+    ap.add_argument("--beta", type=float, default=2.0)
+    ap.add_argument("--model", default=None, help="CatBoost model for --algorithm ranker")
     ap.add_argument("--memindex", action="store_true", help="in-memory lookup index")
     ap.add_argument("--json", default=None)
     args = ap.parse_args()
@@ -53,21 +58,25 @@ def main() -> None:
     settings = Settings(
         algorithm=args.algorithm, max_depth=args.max_depth, max_out_degree=args.max_out_degree,
         fuzzy_kind=LABEL if args.wikidata else 1, common_entities=args.wikidata,
-        partial_names_k=args.partial_names_k,
+        partial_names_k=args.partial_names_k, prior_k=args.prior_k, beta=args.beta,
+        model_path=args.model,
     )
     dis = Disambiguator(kb, settings)
 
     gold_map = {}
-    if args.wikidata:
+    if args.wikidata and not args.corpus.startswith("aida:"):
         for line in Path(args.gold_map).read_text(encoding="utf-8").splitlines():
             g, q = line.split("\t")
             if q:
                 gold_map[g] = "http://www.wikidata.org/entity/" + q
 
-    docs = read_nif(args.corpus)
+    is_aida = args.corpus.startswith("aida:")
+    docs = read_aida(args.corpus.split(":", 1)[1]) if is_aida else read_nif(args.corpus)
     all_gold = {gold_map.get(m.gold, m.gold) for d in docs for m in d.mentions if m.gold}
     in_kb = set(kb.ids(all_gold))
 
+    if docs:
+        dis.run(docs[0])  # warm-up (lazy init, first page touches) outside the timings
     n = correct = no_cand = gold_in_cands = 0
     n_all = sum(1 for d in docs for m in d.mentions if m.gold)
     lat, cand_ms, graph_ms, rank_ms, nodes, edges = [], [], [], [], [], []
@@ -95,7 +104,7 @@ def main() -> None:
                                (r.uri or "-").rsplit("/", 1)[-1], len(r.candidates)))
 
     out = {
-        "corpus": Path(args.corpus).name, "kb": Path(args.kb).name, "settings": vars(args),
+        "corpus": args.corpus if is_aida else Path(args.corpus).name, "kb": Path(args.kb).name, "settings": vars(args),
         "docs": len(docs), "mentions_in_kb": n,
         "accuracy": round(correct / n, 4) if n else None,
         "mentions_all": n_all, "accuracy_all_mentions": round(correct / n_all, 4) if n_all else None,

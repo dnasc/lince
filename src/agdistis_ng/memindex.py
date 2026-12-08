@@ -57,6 +57,9 @@ class MemIndex:
     is_disamb: np.ndarray  # bool
     type_flag: np.ndarray  # int8
     uri: pa.Array
+    pem_hash: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=np.uint64))  # sorted
+    pem_entity: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=np.int32))
+    pem_p: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=np.float64))
     overlay: Overlay = Overlay()
 
     # ----- build --------------------------------------------------------------------------------
@@ -88,6 +91,15 @@ class MemIndex:
             ptr = np.append(starts, len(th)).astype(np.int64)
 
         facts = cls._facts_arrays(con, n_entities)
+        pem = {}
+        has_pem = con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'pem'").fetchall()[0][0]
+        if has_pem:
+            pm = con.execute("SELECT hash(key) AS h, entity, p FROM pem").fetchnumpy()
+            ph = pm["h"].astype(np.uint64)
+            # sort by key hash, then p descending, then entity (same order as the SQL path)
+            o = np.lexsort((pm["entity"], -pm["p"], ph))
+            pem = {"pem_hash": ph[o], "pem_entity": pm["entity"][o].astype(np.int32),
+                   "pem_p": pm["p"][o].astype(np.float64)}
         uris = con.sql("SELECT id, uri FROM entities ORDER BY id").to_arrow_table()
         ids = uris["id"].to_numpy()
         if len(ids) and (ids[0] != 0 or ids[-1] != len(ids) - 1):
@@ -99,7 +111,7 @@ class MemIndex:
             l_len=lab["len"].to_numpy().astype(np.int32),
             l_text=lab["label"].combine_chunks(),
             tok_hash=uniq, tok_ptr=ptr, tok_lid=plid,
-            uri=uris["uri"].combine_chunks(), **facts,
+            uri=uris["uri"].combine_chunks(), **facts, **pem,
         )
 
     @staticmethod
@@ -203,6 +215,19 @@ class MemIndex:
             out.append([(e, t) for e, t, _ in rows])
         return out
 
+    def prior(self, queries: Sequence[str], k: int = 100) -> list[list[tuple[int, float]]]:
+        keys = [label_key(q) for q in queries]
+        hashes = duck_hash(keys)
+        out = []
+        for key, h in zip(keys, hashes.tolist()):
+            if not key or not len(self.pem_hash):
+                out.append([])
+                continue
+            lo = np.searchsorted(self.pem_hash, np.uint64(h), "left")
+            hi = min(np.searchsorted(self.pem_hash, np.uint64(h), "right"), lo + k)
+            out.append(list(zip(self.pem_entity[lo:hi].tolist(), self.pem_p[lo:hi].tolist())))
+        return out
+
     def entity_facts(self, ids: Iterable[int]) -> dict[int, tuple[int, bool, int]]:
         ov = self.overlay.facts
         n = len(self.redirect_to)
@@ -227,7 +252,7 @@ class MemIndex:
 
     # ----- persistence (snapshot only; the overlay is rebuilt from deltas) ----------------------
     _NP = ("key_hash", "key_lid", "l_entity", "l_kind", "l_len", "tok_hash", "tok_ptr", "tok_lid",
-           "redirect_to", "is_disamb", "type_flag")
+           "redirect_to", "is_disamb", "type_flag", "pem_hash", "pem_entity", "pem_p")
     _PA = ("l_text", "uri")
 
     def save(self, path: str | Path, fingerprint: dict) -> None:

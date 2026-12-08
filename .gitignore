@@ -9,3 +9,5 @@ data/raw/
 .pytest_cache/
 .ruff_cache/
 data/corpus/*.ttl
+data/corpus/aida/
+catboost_info/

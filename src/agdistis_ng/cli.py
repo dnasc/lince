@@ -19,9 +19,20 @@ def _kb(args, read_only=False) -> KnowledgeBase:
 
 def _settings(args) -> Settings:
     return Settings(algorithm=args.algorithm, max_depth=args.max_depth,
-                    partial_names_k=args.partial_names_k,
+                    partial_names_k=args.partial_names_k, prior_k=args.prior_k,
+                    max_out_degree=args.max_out_degree, model_path=args.model,
                     fuzzy_kind=LABEL if args.wikidata else ALT,
                     common_entities=args.wikidata)
+
+
+def _ranking_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--algorithm", default="hits",
+                   choices=["hits", "pagerank", "coherence", "prior", "hybrid", "ranker"])
+    p.add_argument("--max-depth", type=int, default=2)
+    p.add_argument("--max-out-degree", type=int, default=None, help="hub cap in BFS (ranker: 200)")
+    p.add_argument("--partial-names-k", type=int, default=0)
+    p.add_argument("--prior-k", type=int, default=0, help="add top-k candidates by p(e|m) (ranker: 30)")
+    p.add_argument("--model", default=None, help="CatBoost model for --algorithm ranker")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -36,14 +47,15 @@ def main(argv: list[str] | None = None) -> None:
 
     p = sub.add_parser("disambiguate", help='text with <entity>…</entity> marks (or - for stdin)')
     p.add_argument("text")
-    p.add_argument("--algorithm", default="hits", choices=["hits", "pagerank", "coherence"])
-    p.add_argument("--max-depth", type=int, default=2)
-    p.add_argument("--partial-names-k", type=int, default=0)
+    _ranking_args(p)
 
     p = sub.add_parser("delta", help="apply N-Triples of added/removed triples as a new version")
     p.add_argument("--add", nargs="*", default=[])
     p.add_argument("--remove", nargs="*", default=[])
     p.add_argument("--note", default="")
+
+    p = sub.add_parser("pem", help="load a mention prior p(e|m) from parquet (mention, qid, count|p)")
+    p.add_argument("parquet")
 
     sub.add_parser("compact", help="rebuild the CSR from the edges table")
     sub.add_parser("stats")
@@ -51,9 +63,7 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("serve", help="HTTP API (needs the 'api' extra)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8080)
-    p.add_argument("--algorithm", default="hits", choices=["hits", "pagerank", "coherence"])
-    p.add_argument("--max-depth", type=int, default=2)
-    p.add_argument("--partial-names-k", type=int, default=0)
+    _ranking_args(p)
     p.add_argument("--no-index", action="store_true", help="serve lookups from DuckDB SQL")
     p.add_argument("--writable", action="store_true",
                    help="open the KB read-write and enable /kb/delta and /kb/compact "
@@ -82,6 +92,8 @@ def main(argv: list[str] | None = None) -> None:
         }, indent=1, ensure_ascii=False))
     elif args.cmd == "delta":
         print(json.dumps(_kb(args).apply_delta(args.add, args.remove, args.note), indent=1))
+    elif args.cmd == "pem":
+        print(json.dumps(_kb(args).load_pem(args.parquet), indent=1))
     elif args.cmd == "compact":
         print(json.dumps(_kb(args).compact(), indent=1))
     elif args.cmd == "stats":

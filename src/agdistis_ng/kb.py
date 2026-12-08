@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS disamb (entity INTEGER, target INTEGER);
 CREATE TABLE IF NOT EXISTS types (entity INTEGER, type VARCHAR);
 CREATE TABLE IF NOT EXISTS predicates (id INTEGER PRIMARY KEY, uri VARCHAR UNIQUE);
 CREATE TABLE IF NOT EXISTS edges (src INTEGER, pred INTEGER, dst INTEGER);
+CREATE TABLE IF NOT EXISTS pem (key VARCHAR, entity INTEGER, count DOUBLE, p DOUBLE);
 CREATE TABLE IF NOT EXISTS versions (
   version INTEGER, created TIMESTAMP, added BIGINT, removed BIGINT, note VARCHAR);
 """
@@ -114,7 +115,9 @@ class KnowledgeBase:
         return {"version": q("SELECT coalesce(max(version), 0) FROM versions"), "entities": self.n_entities(),
                 "labels": q("SELECT count(*) FROM labels"), "edges": q("SELECT count(*) FROM edges"),
                 "types": q("SELECT count(*) FROM types"), "redirects": q("SELECT count(*) FROM redirects"),
-                "label_chars": q("SELECT coalesce(sum(length(label)), 0) FROM labels")}
+                "label_chars": q("SELECT coalesce(sum(length(label)), 0) FROM labels"),
+                "pem": q("SELECT count(*) FROM pem") if q(
+                    "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'pem'") else 0}
 
     @property
     def index(self) -> MemIndex | None:
@@ -471,6 +474,60 @@ class KnowledgeBase:
             # Java follows a redirect only when there is exactly one
             out[i] = (r[0] if len(r) == 1 else i, i in disamb, tflag.get(i, TYPE_NONE))
         return out
+
+    # ----- mention prior p(e|m) -----------------------------------------------------------------
+    def load_pem(self, parquet: str | Path, min_count: float = 0) -> dict:
+        """Load anchor statistics (mention, qid, count[, p]) as p(e|m) over normalised keys.
+
+        Mentions are grouped by ``label_key`` (case, accents and punctuation folded); per key
+        only the raw anchor with most entities is kept, since summing rare variants
+        ("bill.", "a-p-p-l-e") distorts the distribution. Only entities in the KB are kept.
+        Replaces any previous prior; the in-memory index must be reloaded afterwards.
+        """
+        t0 = time.time()
+        c = self.con
+        cols = {r[0] for r in c.execute(f"DESCRIBE SELECT * FROM read_parquet('{Path(parquet).as_posix()}')").fetchall()}
+        weight = "count" if "count" in cols else "p"
+        c.execute(f"""
+            CREATE OR REPLACE TABLE pem AS
+            WITH raw AS (
+              SELECT mention, {_KEY_SQL.format(col='mention')} AS key, '{self.config.node_type}' || qid AS uri,
+                     CAST({weight} AS DOUBLE) AS w
+              FROM read_parquet('{Path(parquet).as_posix()}') WHERE qid IS NOT NULL
+            ), canon AS (  -- per key, the raw anchor with most entities (rare variants dilute p)
+              SELECT key, arg_max(mention, n) AS mention FROM (
+                SELECT key, mention, count(*) AS n FROM raw WHERE key <> '' GROUP BY key, mention)
+              GROUP BY key
+            ), agg AS (
+              SELECT raw.key, e.id AS entity, max(w) AS count
+              FROM raw JOIN canon USING (key, mention) JOIN entities e ON e.uri = raw.uri
+              GROUP BY raw.key, e.id HAVING max(w) > {min_count}
+            )
+            SELECT key, entity, count, count / sum(count) OVER (PARTITION BY key) AS p
+            FROM agg ORDER BY key, p DESC
+        """)
+        c.execute("CREATE INDEX IF NOT EXISTS idx_pem_key ON pem(key)")
+        n, k = c.execute("SELECT count(*), count(DISTINCT key) FROM pem").fetchone()
+        return {"pairs": n, "keys": k, "seconds": round(time.time() - t0, 1)}
+
+    def _sql_prior(self, queries: Sequence[str], k: int) -> list[list[tuple[int, float]]]:
+        keys = [label_key(q) for q in queries]
+        out: list[list[tuple[int, float]]] = [[] for _ in queries]
+        wanted = sorted({x for x in keys if x})
+        if not wanted:
+            return out
+        by_key: dict[str, list[tuple[int, float]]] = {}
+        for key, e, p in self.con.execute(
+                "SELECT key, entity, p FROM pem WHERE key IN (SELECT unnest(?::VARCHAR[])) "
+                "ORDER BY key, p DESC, entity", [wanted]).fetchall():
+            by_key.setdefault(key, []).append((e, p))
+        return [by_key.get(x, [])[:k] for x in keys]
+
+    def prior(self, queries: Sequence[str], k: int = 100) -> list[list[tuple[int, float]]]:
+        """Top-k (entity, p(e|m)) per mention string, best first."""
+        if self._index is not None:
+            return self._index.prior(queries, k)
+        return self._sql_prior(queries, k)
 
     # dispatchers: in-memory index when loaded, SQL otherwise (the SQL path is the reference)
     def search_exact(self, queries: Sequence[str], kind: int) -> list[list[tuple[int, str]]]:
