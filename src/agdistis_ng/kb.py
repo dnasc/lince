@@ -523,6 +523,39 @@ class KnowledgeBase:
             by_key.setdefault(key, []).append((e, p))
         return [by_key.get(x, [])[:k] for x in keys]
 
+    def entities_with_tokens(self, query: str, kind: int | None = None) -> np.ndarray:
+        """Entity ids with a label containing every token of ``query`` (needs the index)."""
+        if self._index is None:
+            res = self._sql_search_tokens([query], kind if kind is not None else LABEL, limit=10**7)[0]
+            return np.unique(np.fromiter((e for e, _ in res), dtype=np.int64))
+        return self._index.entities_with_tokens(query, kind)
+
+    COARSE = ("NONE", "PER", "LOC", "ORG", "MISC")
+
+    def load_coarse_types(self, parquet: str | Path) -> dict:
+        """Load (qid, coarse) with coarse in PER/LOC/ORG/MISC into table ``coarse``."""
+        c = self.con
+        c.execute(f"""
+            CREATE OR REPLACE TABLE coarse AS
+            SELECT e.id AS entity, any_value(t.coarse) AS coarse
+            FROM read_parquet('{Path(parquet).as_posix()}') t
+            JOIN entities e ON e.uri = '{self.config.node_type}' || t.qid
+            WHERE t.coarse IN ('PER', 'LOC', 'ORG', 'MISC') GROUP BY e.id""")
+        self._coarse = None
+        return dict(c.execute("SELECT coarse, count(*) FROM coarse GROUP BY ALL").fetchall())
+
+    def coarse_types(self) -> np.ndarray:
+        """int8 per entity id: index into ``COARSE`` (0 = unknown)."""
+        if getattr(self, "_coarse", None) is None:
+            arr = np.zeros(self.n_entities() + 1, dtype=np.int8)
+            cur = self.con.cursor()
+            if cur.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'coarse'").fetchall()[0][0]:
+                r = cur.execute("SELECT entity, coarse FROM coarse").fetchnumpy()
+                code = {k: i for i, k in enumerate(self.COARSE)}
+                arr[r["entity"]] = np.array([code[x] for x in r["coarse"]], dtype=np.int8)
+            self._coarse = arr
+        return self._coarse
+
     def prior(self, queries: Sequence[str], k: int = 100) -> list[list[tuple[int, float]]]:
         """Top-k (entity, p(e|m)) per mention string, best first."""
         if self._index is not None:

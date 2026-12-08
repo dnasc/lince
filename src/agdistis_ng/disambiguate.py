@@ -8,11 +8,13 @@ heuristicExpansionOn=true).
 
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass, field
 
 import numpy as np
 
+from .dense import DenseIndex
 from .graph import GraphVersion, bfs_subgraph, coherence, hits, pagerank
 from .kb import ALT, LABEL, TYPE_OTHER, KnowledgeBase
 from .nif import Document, Mention
@@ -38,6 +40,18 @@ class Settings:
     prior_k: int = 0
     beta: float = 2.0
     model_path: str | None = None  # CatBoost model for algorithm "ranker"
+    # IMPROVEMENT: dense context (scripts/build_dense.py). With dense_path the ranker gets
+    # context-similarity features; dense_k > 0 also adds the k entities whose labels contain
+    # the mention tokens and whose description is most similar to the mention's context.
+    dense_path: str | None = None
+    dense_k: int = 0
+    context_chars: int = 150
+    dense_pool: int = 50_000  # max label matches scored per mention
+    dense_pop: float = 0.05  # retrieval score = cosine + dense_pop * log(1 + in-degree)
+    dense_gate: float = 0.9  # skip dense retrieval when the best prior is at least this
+    # IMPROVEMENT: graph-embedding coherence (scripts/build_fastrp.py): similarity between a
+    # candidate and the other mentions' candidates even when no short path links them.
+    kge_path: str | None = None
 
 
 @dataclass
@@ -59,10 +73,77 @@ class Trace:
     ms_rank: float
 
 
+# settings that change the candidate set or the graph features a ranker was trained on
+MODEL_BOUND_SETTINGS = ("max_depth", "max_out_degree", "prior_k", "partial_names_k", "search_limit",
+                        "threshold_trigram", "heuristic_expansion", "fuzzy_kind", "common_entities",
+                        "dense_k", "context_chars", "dense_pool", "dense_pop", "dense_gate")
+
+
+def model_card_path(model_path: str) -> str:
+    return model_path + ".json"
+
+
+def check_model_card(model_path: str, features: tuple[str, ...], settings: Settings) -> dict:
+    """Refuse a model whose sidecar card does not match the serving features and settings."""
+    import json
+    from pathlib import Path
+    card_file = Path(model_card_path(model_path))
+    if not card_file.exists():
+        raise ValueError(f"{card_file} missing: retrain with bench/train_ranker.py (it writes the card)")
+    card = json.loads(card_file.read_text())
+    if tuple(card["features"]) != tuple(features):
+        raise ValueError(f"model {model_path} was trained on features {card['features']}, "
+                         f"this code computes {list(features)}")
+    diff = {k: (card["settings"].get(k), getattr(settings, k)) for k in MODEL_BOUND_SETTINGS
+            if card["settings"].get(k) != getattr(settings, k)}
+    if diff:
+        raise ValueError(f"settings differ from training (card, now): {diff}")
+    if bool(card.get("kge")) != bool(settings.kge_path):
+        raise ValueError(f"model trained {'with' if card.get('kge') else 'without'} graph embeddings (kge_path)")
+    if card.get("dense_model") or settings.dense_path:
+        now = json.loads((Path(settings.dense_path) / "card.json").read_text())["model"] if settings.dense_path else None
+        if card.get("dense_model") != now:
+            raise ValueError(f"dense encoder differs from training (card {card.get('dense_model')}, now {now})")
+    return card
+
+
 class Disambiguator:
     def __init__(self, kb: KnowledgeBase, settings: Settings = Settings()):
         self.kb = kb
         self.s = settings
+        # per-request scratch state lives in a thread-local, so one instance can serve
+        # concurrent requests from a thread pool
+        self._tl = threading.local()
+        self._load_lock = threading.Lock()
+
+    @property
+    def _meta(self) -> dict[tuple[int, int], dict]:
+        return self._tl.meta
+
+    @_meta.setter
+    def _meta(self, value: dict) -> None:
+        self._tl.meta = value
+
+    @property
+    def _qvec(self) -> np.ndarray | None:
+        return self._tl.qvec
+
+    @_qvec.setter
+    def _qvec(self, value: np.ndarray | None) -> None:
+        self._tl.qvec = value
+
+    def warm(self) -> None:
+        """Load every lazy resource up front (before serving concurrent requests)."""
+        g = self.kb.graph
+        self.kb.in_degree()
+        self.kb.coarse_types()
+        if self.s.dense_path:
+            DenseIndex.load(self.s.dense_path).encode_mentions(Document("w", "warm up", []))
+        if self.s.kge_path:
+            DenseIndex.load(self.s.kge_path)
+        if self.s.algorithm == "ranker":
+            self._model()
+        del g
 
     # ----- candidate generation (CandidateUtil) -----------------------------------------------
     def _candidates(self, doc: Document) -> tuple[list[list[int]], list[int], dict[tuple[int, int], float]]:
@@ -117,6 +198,16 @@ class Disambiguator:
         priors: dict[tuple[int, int], float] = {}
         if s.prior_k or s.algorithm in ("prior", "hybrid", "ranker"):
             priors = self._add_prior(doc, labels, per_mention)
+        self._qvec = None
+        if s.dense_path:
+            dense = DenseIndex.load(s.dense_path)
+            self._qvec = dense.encode_mentions(doc, s.context_chars)
+            if s.dense_k:
+                # the prior already settles confident mentions ("Paris"): retrieve only for the rest
+                top = {i: max((p for (mi, _), p in priors.items() if mi == i), default=0.0) for i in labels}
+                todo = {i: lab for i, lab in labels.items() if top[i] < s.dense_gate}
+                if todo:
+                    self._add_dense(dense, todo, per_mention)
 
         # Java visits mentions longest first, so candidate insertion follows that order
         all_ids: list[int] = []
@@ -150,6 +241,34 @@ class Disambiguator:
                         per_mention[i].append(e)
                     self._meta.setdefault((i, e), {})["prior"] = 1
         return priors
+
+    def _add_dense(self, dense: DenseIndex, labels: dict[int, str], per_mention: dict[int, list[int]]) -> None:
+        """Name-constrained dense retrieval: entities whose labels contain every mention token,
+        ranked by description similarity to the mention's context."""
+        deg = self.kb.in_degree()
+        picked: dict[int, list[int]] = {}
+        for i, label in labels.items():
+            ents = self.kb.entities_with_tokens(label)
+            if not len(ents):
+                continue
+            if len(ents) > self.s.dense_pool:  # keep the most linked ones
+                ents = ents[np.argpartition(-deg[ents], self.s.dense_pool)[: self.s.dense_pool]]
+            sims = dense.similarity(self._qvec[i], ents) + self.s.dense_pop * np.log1p(deg[ents])
+            top = np.argsort(-sims)[: self.s.dense_k * 3]  # headroom for filtered ones
+            picked[i] = ents[top].tolist()
+        facts = self.kb.entity_facts(e for v in picked.values() for e in v)
+        for i, ents in picked.items():
+            n = 0
+            for e in ents:
+                target, is_disamb, tflag = facts[e]
+                if is_disamb or (not self.s.common_entities and tflag == TYPE_OTHER):
+                    continue
+                if target not in per_mention[i]:
+                    per_mention[i].append(target)
+                self._meta.setdefault((i, target), {})["dense"] = 1
+                n += 1
+                if n >= self.s.dense_k:
+                    break
 
     def _add_partial_names(self, labels: dict[int, str], per_mention: dict[int, list[int]]) -> None:
         idx = list(labels)
@@ -224,15 +343,25 @@ class Disambiguator:
         "prior", "log_prior", "prior_rank", "prior_rel", "src_exact", "src_fuzzy", "src_prior",
         "src_partial", "string_sim", "coherence", "hits_auth", "local_pagerank", "log_indegree",
         "n_candidates", "mention_chars", "mention_tokens", "n_mentions", "indegree_rank", "coherence_gap",
+        "entity_coarse", "mention_tag", "type_match",
+        "dense_sim", "dense_rank", "dense_gap", "has_description", "src_dense",
+        "kge_coh", "kge_coh_w", "kge_gap",
     )
+    TAGS = ("NONE", "PER", "LOC", "ORG", "MISC")  # same codes as KnowledgeBase.COARSE
 
     def _model(self):
-        if getattr(self, "_cb", None) is None:
+        if getattr(self, "_cb", None) is not None:
+            return self._cb
+        with self._load_lock:
+            if getattr(self, "_cb", None) is not None:
+                return self._cb
             from catboost import CatBoost
             if not self.s.model_path:
                 raise ValueError("algorithm 'ranker' needs Settings.model_path")
-            self._cb = CatBoost()
-            self._cb.load_model(self.s.model_path)
+            check_model_card(self.s.model_path, self.FEATURES, self.s)
+            cb = CatBoost()
+            cb.load_model(self.s.model_path)
+            self._cb = cb
         return self._cb
 
     def _features(self, doc: Document, per_mention: list[list[int]], priors: dict,
@@ -252,7 +381,7 @@ class Disambiguator:
         ent = np.array([e for _, e in pairs], dtype=np.int64)
         pv = np.array([priors.get(pr, 0.0) for pr in pairs])
         dv = deg[ent].astype(np.float64)
-        meta_all = getattr(self, "_meta", {})
+        meta_all = getattr(self._tl, "meta", {})
         flags = np.array([[meta_all.get(pr, {}).get(f, 0) for f in ("exact", "fuzzy", "prior", "partial")]
                           + [meta_all.get(pr, {}).get("sim", -1.0)] for pr in pairs], dtype=np.float64)
         prior_rank = np.empty(m)
@@ -271,11 +400,55 @@ class Disambiguator:
             coh_gap[lo:hi] = coh[lo:hi].max() - coh[lo:hi]
             n_cands[lo:hi] = hi - lo
         surf = [doc.mentions[mi].surface for mi, _ in pairs]
+        dsim = np.zeros(m)
+        drank = np.zeros(m)
+        dgap = np.zeros(m)
+        has_desc = np.zeros(m)
+        if getattr(self._tl, "qvec", None) is not None:
+            dense = DenseIndex.load(self.s.dense_path)
+            q = self._qvec[cm]
+            dsim = np.einsum("ij,ij->i", dense.vectors[ent].astype(np.float32), q).astype(np.float64)
+            has_desc = dense.has[ent].astype(np.float64)
+            for lo, hi in zip(np.r_[0, bounds], np.r_[bounds, m]):
+                d_ = dsim[lo:hi]
+                drank[lo:hi] = (d_[None, :] > d_[:, None]).sum(1)
+                dgap[lo:hi] = d_.max() - d_
+        src_dense = np.array([meta_all.get(pr, {}).get("dense", 0) for pr in pairs], dtype=np.float64)
+        kge_coh = np.zeros(m)
+        kge_w = np.zeros(m)
+        kge_gap = np.zeros(m)
+        if self.s.kge_path and len(per_mention) > 1:
+            emb = DenseIndex.load(self.s.kge_path).vectors[ent].astype(np.float32)
+            cos = emb @ emb.T  # (pairs, pairs)
+            w = np.maximum(pv, 1e-3)  # prior-weighted variant: trust likely candidates more
+            n_m = len(per_mention)
+            best = np.full((m, n_m), -1.0)
+            best_w = np.zeros((m, n_m))
+            for lo, hi in zip(np.r_[0, bounds], np.r_[bounds, m]):
+                j = cm[lo]
+                best[:, j] = cos[:, lo:hi].max(axis=1)
+                best_w[:, j] = (cos[:, lo:hi] * w[lo:hi]).max(axis=1)
+            own = np.zeros((m, n_m), dtype=bool)
+            own[np.arange(m), cm] = True
+            present = np.zeros(n_m, dtype=bool)
+            present[np.unique(cm)] = True
+            mask = present[None, :] & ~own
+            cnt = np.maximum(mask.sum(1), 1)
+            kge_coh = np.where(mask, best, 0).sum(1) / cnt
+            kge_w = np.where(mask, best_w, 0).sum(1) / cnt
+            for lo, hi in zip(np.r_[0, bounds], np.r_[bounds, m]):
+                kge_gap[lo:hi] = kge_coh[lo:hi].max() - kge_coh[lo:hi]
+        coarse = self.kb.coarse_types()[ent].astype(np.float64)
+        tag_code = {t: i for i, t in enumerate(self.TAGS)}
+        tag = np.array([tag_code.get(doc.mentions[mi].tag or "NONE", 0) for mi, _ in pairs], dtype=np.float64)
+        # 1 match, 0 mismatch, -1 unknown (no NER tag or untyped entity)
+        type_match = np.where((tag == 0) | (coarse == 0), -1.0, (tag == coarse).astype(np.float64))
         x = np.column_stack([
             pv, np.log(pv + 1e-4), prior_rank, prior_rel, flags[:, 0], flags[:, 1], flags[:, 2], flags[:, 3],
             flags[:, 4], coh, auth[cl] * n_nodes, pr[cl] * n_nodes, np.log1p(dv), n_cands,
             [len(t) for t in surf], [len(t.split()) for t in surf], np.full(m, len(per_mention)),
-            deg_rank, coh_gap,
+            deg_rank, coh_gap, coarse, tag, type_match, dsim, drank, dgap, has_desc, src_dense,
+            kge_coh, kge_w, kge_gap,
         ])
         return pairs, x.astype(np.float64)
 

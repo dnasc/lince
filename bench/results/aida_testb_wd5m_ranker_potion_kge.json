@@ -1,0 +1,144 @@
+{
+ "corpus": "aida:testb",
+ "kb": "wd5m.duckdb",
+ "settings": {
+  "kb": "data/kb/wd5m.duckdb",
+  "corpus": "aida:testb",
+  "wikidata": true,
+  "gold_map": "data/corpus/gold_wikidata.tsv",
+  "algorithm": "ranker",
+  "max_depth": 2,
+  "max_out_degree": 200,
+  "partial_names_k": 0,
+  "dense": "data/kb/dense/potion-base-8M",
+  "dense_k": 10,
+  "dense_pool": 5000,
+  "kge": "data/kb/kge/fastrp64",
+  "prior_k": 30,
+  "beta": 2.0,
+  "model": "data/kb/ranker_potion_kge.cbm",
+  "memindex": true,
+  "json": "bench/results/aida_testb_wd5m_ranker_potion_kge.json"
+ },
+ "docs": 231,
+ "mentions_in_kb": 4420,
+ "accuracy": 0.8606,
+ "mentions_all": 4483,
+ "accuracy_all_mentions": 0.8485,
+ "candidate_recall": 0.9846,
+ "no_candidate": 0,
+ "csr_load_s": 0.18,
+ "index_build_s": 0.7,
+ "index_mb": 1557,
+ "latency_ms": {
+  "p50": 31.0,
+  "p90": 78.3,
+  "max": 317.8,
+  "mean": 43.8
+ },
+ "stage_ms_p50": {
+  "candidates": 12.5,
+  "bfs": 7.76,
+  "rank": 8.62
+ },
+ "subgraph_p50": {
+  "nodes": 7724,
+  "edges": 14908
+ },
+ "subgraph_max": {
+  "nodes": 28934,
+  "edges": 63079
+ },
+ "sample_errors": [
+  [
+   "JAPAN",
+   "Q170566",
+   "Q17",
+   29
+  ],
+  [
+   "CHINA",
+   "Q130582",
+   "Q148",
+   28
+  ],
+  [
+   "AL-AIN",
+   "Q234600",
+   "Q3607425",
+   38
+  ],
+  [
+   "Japan",
+   "Q170566",
+   "Q17",
+   29
+  ],
+  [
+   "Asian Cup",
+   "Q369539",
+   "Q157894",
+   32
+  ],
+  [
+   "Syria",
+   "Q272097",
+   "Q858",
+   35
+  ],
+  [
+   "China",
+   "Q130582",
+   "Q148",
+   28
+  ],
+  [
+   "Uzbekistan",
+   "Q487321",
+   "Q265",
+   23
+  ],
+  [
+   "China",
+   "Q130582",
+   "Q148",
+   28
+  ],
+  [
+   "Uzbek",
+   "Q487321",
+   "Q265",
+   30
+  ],
+  [
+   "Asian Games",
+   "Q729592",
+   "Q483463",
+   31
+  ],
+  [
+   "Uzbekistan",
+   "Q487321",
+   "Q265",
+   23
+  ],
+  [
+   "Japan",
+   "Q170566",
+   "Q17",
+   29
+  ],
+  [
+   "Syria",
+   "Q272097",
+   "Q858",
+   35
+  ],
+  [
+   "Syrian",
+   "Q272097",
+   "Q858",
+   35
+  ]
+ ]
+}

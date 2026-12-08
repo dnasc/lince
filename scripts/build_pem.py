@@ -3,8 +3,11 @@
 Run: uv run --with lmdb python -I scripts/build_pem.py   (lmdb is only needed for this one-off conversion)
 Columns: mention (normalized/lowercased ReFinED surface form), qid, p (p(e|m)). No raw counts exist in the source.
 """
-import json, sys, time
+import json
+import sys
+import time
 from pathlib import Path
+
 import lmdb
 import pyarrow as pa
 import pyarrow.parquet as pq

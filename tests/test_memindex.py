@@ -111,3 +111,14 @@ def test_prior_matches_sql(tmp_path):
         assert all(a[1] >= b[1] for a, b in itertools.pairwise(lst))  # best first
     full = kb._sql_prior(["Paris"], 1000)[0]
     assert abs(sum(p for _, p in full) - 1) < 1e-9  # normalised per key
+
+
+def test_entities_with_tokens_matches_search_tokens(tmp_path):
+    kb, _, _ = make_kb(tmp_path)
+    kb.load_index(cache=None)
+    for q in ["Paris", "New York", "saint louis", "Lake City", "Nowhere"]:
+        for kind in (LABEL, ALT, None):
+            ref = set()
+            for k in ([kind] if kind is not None else [LABEL, ALT]):
+                ref |= {e for e, _ in kb._sql_search_tokens([q], k, limit=10**6)[0]}
+            assert set(kb.index.entities_with_tokens(q, kind).tolist()) == ref

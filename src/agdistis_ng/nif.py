@@ -17,6 +17,7 @@ class Mention:
     end: int
     surface: str
     gold: str | None = None
+    tag: str | None = None  # coarse NER type (PER/LOC/ORG/MISC) when the source provides it
 
 
 @dataclass

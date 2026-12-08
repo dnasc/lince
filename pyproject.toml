@@ -12,10 +12,14 @@ dependencies = [
     "rdflib>=7.0",
     "pyarrow>=26.0.1",
     "catboost>=1.2.10",
+    "model2vec>=0.12.1",
 ]
 
 [project.optional-dependencies]
 api = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9"]
+dense = [
+    "sentence-transformers>=6.3.0",
+]
 
 [project.scripts]
 agdistis-ng = "agdistis_ng.cli:main"
@@ -37,3 +41,7 @@ line-length = 100
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"bench/embed_bench.py" = ["BLE001", "SIM115", "PLW1510"]
+"scripts/build_pem.py" = ["BLE001"]

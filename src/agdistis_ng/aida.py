@@ -25,7 +25,8 @@ def to_document(doc_id, text: str, entities: list[dict] | None) -> Document:
     for e in entities or []:
         s, t = int(e["start"]), int(e["end"])
         qid = e.get("qid")
-        mentions.append(Mention(s, t, text[s:t], None if qid is None else f"{WIKIDATA_ENTITY}Q{int(qid)}"))
+        mentions.append(Mention(s, t, text[s:t], None if qid is None else f"{WIKIDATA_ENTITY}Q{int(qid)}",
+                                e.get("tag")))
     mentions.sort(key=lambda m: (m.start, m.end))
     return Document(str(doc_id), text, mentions)
 

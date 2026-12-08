@@ -1,0 +1,35 @@
+{
+ "label": "serialized",
+ "levels": [
+  {
+   "concurrency": 1,
+   "docs": 231,
+   "docs_per_s": 19.3,
+   "p50": 40.5,
+   "p90": 97.2,
+   "p99": 219.5,
+   "max": 247.8,
+   "same_answers_as_first_level": true
+  },
+  {
+   "concurrency": 4,
+   "docs": 231,
+   "docs_per_s": 26.8,
+   "p50": 132.0,
+   "p90": 249.7,
+   "p99": 385.0,
+   "max": 496.0,
+   "same_answers_as_first_level": true
+  },
+  {
+   "concurrency": 16,
+   "docs": 231,
+   "docs_per_s": 22.8,
+   "p50": 507.6,
+   "p90": 1094.9,
+   "p99": 1597.0,
+   "max": 1653.2,
+   "same_answers_as_first_level": true
+  }
+ ]
+}

@@ -11,6 +11,7 @@ entity facts, new URIs); ``KnowledgeBase.compact()`` rebuilds the snapshot.
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -24,14 +25,40 @@ from .text import domain_whitelist, label_key, tokens
 
 TYPE_NONE, TYPE_WHITE, TYPE_OTHER = 0, 1, 2
 _TOKENS_SQL = r"regexp_split_to_array(strip_accents(lower(label)), '[^\p{L}]+')"
-_hasher = duckdb.connect()  # DuckDB's hash() at query time, so keys hash exactly as at build time
+# DuckDB's hash() at query time, so keys hash exactly as at build time. A DuckDB connection
+# must not be used from several threads at once: one cursor per thread.
+_hasher_root = duckdb.connect()
+_hasher_tl = threading.local()
+
+
+def _hasher() -> duckdb.DuckDBPyConnection:
+    cur = getattr(_hasher_tl, "cur", None)
+    if cur is None:
+        cur = _hasher_tl.cur = _hasher_root.cursor()
+    return cur
+
+
+_hash_cache: dict[str, int] = {}  # tokens/keys repeat a lot across requests; one query per miss batch
+_HASH_CACHE_MAX = 1_000_000
 
 
 def duck_hash(strings: Sequence[str]) -> np.ndarray:
     if not strings:
         return np.empty(0, dtype=np.uint64)
-    res = _hasher.execute("SELECT hash(x) FROM unnest(?::VARCHAR[]) t(x)", [list(strings)]).fetchnumpy()
-    return next(iter(res.values())).astype(np.uint64)
+    miss = [x for x in dict.fromkeys(strings) if x not in _hash_cache]
+    if miss:
+        res = _hasher().execute("SELECT hash(x) FROM unnest(?::VARCHAR[]) t(x)", [miss]).fetchnumpy()
+        if len(_hash_cache) + len(miss) > _HASH_CACHE_MAX:
+            _hash_cache.clear()
+        _hash_cache.update(zip(miss, next(iter(res.values())).tolist()))
+        if any(x not in _hash_cache for x in strings):  # cache was cleared by a huge batch
+            res = _hasher().execute("SELECT hash(x) FROM unnest(?::VARCHAR[]) t(x)", [list(strings)]).fetchnumpy()
+            return next(iter(res.values())).astype(np.uint64)
+    try:
+        return np.fromiter((_hash_cache[x] for x in strings), dtype=np.uint64, count=len(strings))
+    except KeyError:  # another thread cleared the cache in between
+        res = _hasher().execute("SELECT hash(x) FROM unnest(?::VARCHAR[]) t(x)", [list(strings)]).fetchnumpy()
+        return next(iter(res.values())).astype(np.uint64)
 
 
 @dataclass(frozen=True)
@@ -214,6 +241,27 @@ class MemIndex:
             rows = sorted(set(rows), key=lambda r: (r[2], r[0]))[:limit]
             out.append([(e, t) for e, t, _ in rows])
         return out
+
+    def entities_with_tokens(self, query: str, kind: int | None = None) -> np.ndarray:
+        """Unique entity ids having a label that contains every token of ``query`` (ids only)."""
+        ts = sorted(set(tokens(query)))
+        if not ts:
+            return np.empty(0, dtype=np.int64)
+        lists = sorted((self._postings(h) for h in duck_hash(ts).tolist()), key=len)
+        lids = lists[0]
+        for other in lists[1:]:
+            if not len(lids):
+                break
+            lids = lids[np.isin(lids, other, assume_unique=True)]
+        if kind is not None:
+            lids = lids[self.l_kind[lids] == kind]
+        if self.overlay.removed:  # rare: exact path through the label-row filter
+            ents = np.fromiter((e for e, _, _ in self._alive(lids)), dtype=np.int64)
+        else:
+            ents = self.l_entity[lids].astype(np.int64)
+        extra = [e for e, kk, t, _ in self.overlay.labels
+                 if (kind is None or kk == kind) and set(ts) <= set(tokens(t))]
+        return np.unique(np.concatenate([ents, np.asarray(extra, dtype=np.int64)]))
 
     def prior(self, queries: Sequence[str], k: int = 100) -> list[list[tuple[int, float]]]:
         keys = [label_key(q) for q in queries]

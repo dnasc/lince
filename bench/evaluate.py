@@ -38,6 +38,10 @@ def main() -> None:
     ap.add_argument("--max-depth", type=int, default=2)
     ap.add_argument("--max-out-degree", type=int, default=None)
     ap.add_argument("--partial-names-k", type=int, default=0)
+    ap.add_argument("--dense", default=None, help="dense index dir (scripts/build_dense.py)")
+    ap.add_argument("--dense-k", type=int, default=0)
+    ap.add_argument("--dense-pool", type=int, default=50_000)
+    ap.add_argument("--kge", default=None, help="graph embedding dir (scripts/build_fastrp.py)")
     ap.add_argument("--prior-k", type=int, default=0)
     ap.add_argument("--beta", type=float, default=2.0)
     ap.add_argument("--model", default=None, help="CatBoost model for --algorithm ranker")
@@ -59,7 +63,7 @@ def main() -> None:
         algorithm=args.algorithm, max_depth=args.max_depth, max_out_degree=args.max_out_degree,
         fuzzy_kind=LABEL if args.wikidata else 1, common_entities=args.wikidata,
         partial_names_k=args.partial_names_k, prior_k=args.prior_k, beta=args.beta,
-        model_path=args.model,
+        model_path=args.model, dense_path=args.dense, dense_k=args.dense_k, dense_pool=args.dense_pool, kge_path=args.kge,
     )
     dis = Disambiguator(kb, settings)
 

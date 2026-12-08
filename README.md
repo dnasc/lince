@@ -203,6 +203,42 @@ context-aware retrieval (dense mention+context embeddings against entity descrip
 Licence of the ReFinED prior data was not confirmed (code is Apache-2.0; data derived from
 Wikipedia CC BY-SA and Wikidata CC0); it is not redistributed here.
 
+### Context, types and graph embeddings (2026-12-08, evening)
+
+Added to the ranker, each validated on AIDA testb (trained on train, early-stopped on testa):
+
+| step | AIDA testb | KORE50 | Reuters-128 | p50 (AIDA, in-process) |
+|---|---|---|---|---|
+| ranker + prior (above) | 0.829 | 0.454 | 0.738 | 24 ms |
+| + coarse entity type vs NER tag (`scripts/build_coarse_types.py`; tag dropout 0.3 in training) | 0.845 | | | 21 ms |
+| + dense context, potion-base-8M (`scripts/build_dense.py`, 4.7M descriptions in 9 s) | 0.853 | | | |
+| **+ FastRP graph-embedding coherence (`scripts/build_fastrp.py`, 36 s, no training)** | **0.861** | **0.574** | **0.769** | 31 ms |
+| same with all-MiniLM-L6-v2 instead of potion (21 min on MPS, 64 tokens, fp16) | 0.865 | 0.567 | 0.771 | 95 ms |
+
+- Dense retrieval is name-constrained: entities whose labels contain the mention tokens
+  (`MemIndex.entities_with_tokens`, ids only) ranked by cosine(context, "label: description")
+  + 0.05·log(1 + in-degree); skipped when the best prior is ≥ 0.9.
+- GraphVite's pretrained Wikidata5M embeddings are no longer downloadable (404), hence FastRP:
+  random projection propagated 3 steps over the undirected CSR; edges average cosine 0.50 vs
+  0.01 for random pairs. It is inductive in spirit (a new entity = mean of its neighbours).
+- MiniLM buys +0.4 points on AIDA for 3x the latency and loses on KORE50: potion is the default.
+- Models ship with a card (`<model>.json`: features, bound settings, KB fingerprint, dense
+  encoder, git commit, metrics, sha256); serving refuses a model whose card does not match.
+
+### Concurrency (HTTP, `bench/load_test.py`, AIDA testb, potion + FastRP ranker)
+
+| mode | 1 client | 4 clients | 16 clients |
+|---|---|---|---|
+| serialised (old global lock) | 19.3 docs/s, p50 41 ms | 26.8 docs/s, p50 132 ms | 22.8 docs/s, p50 508 ms |
+| threads, no read lock | 19.5 docs/s, p50 39 ms | 30.7 docs/s, p50 103 ms | 30.4 docs/s, p50 451 ms |
+| 2 worker processes | 15.7 docs/s, p50 43 ms | 25.3 docs/s, p50 93 ms | 21.4 docs/s, p50 563 ms |
+
+Answers are identical at every level. Throughput does not scale yet: the request path is
+CPU-bound Python (GIL) and the libraries' own thread pools (CatBoost, BLAS) compete; two
+processes holding ~5 GB each on a 16 GB laptop did not help either. Read-path thread-safety
+was fixed on the way (per-request state was stored on the shared Disambiguator, and the
+DuckDB hasher connection was shared across threads); `tests/test_concurrency.py` covers it.
+
 **Dynamic KB** (`bench/dynamic.py`, full Wikidata5M): a delta of 10k removed edges, 11k added
 edges and 1k new labelled entities applies in 1.6 s as version 1. Graph stage per document:
 1.02 ms (base) → 1.06 ms (with delta) → 1.09 ms (after compaction). Compaction: 17 s, equal to

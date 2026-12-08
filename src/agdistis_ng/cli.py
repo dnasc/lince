@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -65,6 +67,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--port", type=int, default=8080)
     _ranking_args(p)
     p.add_argument("--no-index", action="store_true", help="serve lookups from DuckDB SQL")
+    p.add_argument("--workers", type=int, default=1, help="worker processes (read-only, each loads the index)")
+    p.add_argument("--serialize", action="store_true", help="one request at a time (load-test baseline)")
+    p.add_argument("--dense", default=None, help="dense index dir")
+    p.add_argument("--dense-k", type=int, default=0)
+    p.add_argument("--kge", default=None, help="graph embedding dir")
     p.add_argument("--writable", action="store_true",
                    help="open the KB read-write and enable /kb/delta and /kb/compact "
                         "(locks the DuckDB file for other processes)")
@@ -102,10 +109,25 @@ def main(argv: list[str] | None = None) -> None:
         import uvicorn
 
         from .api import create_app
+        settings = _settings(args)
+        if args.dense:
+            settings = dataclasses.replace(settings, dense_path=args.dense, dense_k=args.dense_k,
+                                           dense_pool=5000)
+        if args.kge:
+            settings = dataclasses.replace(settings, kge_path=args.kge)
+        if args.workers > 1:
+            if args.writable or args.serialize or args.no_index:
+                raise SystemExit("--workers > 1 is read-only with the in-memory index")
+            os.environ.update(AGDISTIS_KB=args.kb, AGDISTIS_WIKIDATA="1" if args.wikidata else "0",
+                              AGDISTIS_SETTINGS=json.dumps(dataclasses.asdict(settings)))
+            uvicorn.run("agdistis_ng.api:app_from_env", factory=True, workers=args.workers,
+                        host=args.host, port=args.port)
+            return
         kb = _kb(args, read_only=not args.writable)
         if not args.no_index:
             kb.load_index()
-        uvicorn.run(create_app(kb, _settings(args), writable=args.writable), host=args.host, port=args.port)
+        uvicorn.run(create_app(kb, settings, writable=args.writable, serialize=args.serialize),
+                    host=args.host, port=args.port)
 
 
 if __name__ == "__main__":

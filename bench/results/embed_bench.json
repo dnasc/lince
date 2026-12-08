@@ -1,0 +1,640 @@
+{
+ "potion-base-8M": {
+  "model": "potion-base-8M",
+  "hf_id": "minishlab/potion-base-8M",
+  "backend": "m2v",
+  "device": "cpu",
+  "params_M": 7.6,
+  "repo_cache_MB": null,
+  "dim": 256,
+  "offline_texts_per_s": 1320876.8,
+  "offline_n": 20000,
+  "hours_4.8M": 0.0,
+  "online32_p50_ms": 0.1,
+  "online32_p90_ms": 0.49,
+  "peak_rss_MB": 168.0,
+  "quality": [
+   {
+    "query": "Steve showed the new iPhone at the keynote in Cupertino",
+    "ranking": [
+     [
+      "Steve Jobs: American businessman, co-fou",
+      0.434
+     ],
+     [
+      "Steve Wozniak: American computer enginee",
+      0.405
+     ],
+     [
+      "Steve Martin: American actor and comedia",
+      0.291
+     ],
+     [
+      "Steve Nash: Canadian basketball player",
+      0.165
+     ]
+    ]
+   },
+   {
+    "query": "Apple shares rose on Wall Street",
+    "ranking": [
+     [
+      "apple: fruit of the apple tree",
+      0.445
+     ],
+     [
+      "Apple Inc.: American technology company",
+      0.422
+     ]
+    ]
+   },
+   {
+    "query": "JAPAN beat Syria 2-1 in the Asian Cup",
+    "ranking": [
+     [
+      "Japan: island country in East Asia",
+      0.54
+     ],
+     [
+      "Japan national football team: men's asso",
+      0.442
+     ]
+    ]
+   }
+  ]
+ },
+ "potion-retrieval-32M": {
+  "model": "potion-retrieval-32M",
+  "hf_id": "minishlab/potion-retrieval-32M",
+  "backend": "m2v",
+  "device": "cpu",
+  "params_M": 32.3,
+  "repo_cache_MB": null,
+  "dim": 512,
+  "offline_texts_per_s": 247262.3,
+  "offline_n": 20000,
+  "hours_4.8M": 0.01,
+  "online32_p50_ms": 0.14,
+  "online32_p90_ms": 1.12,
+  "peak_rss_MB": 490.0,
+  "quality": [
+   {
+    "query": "Steve showed the new iPhone at the keynote in Cupertino",
+    "ranking": [
+     [
+      "Steve Jobs: American businessman, co-fou",
+      0.516
+     ],
+     [
+      "Steve Wozniak: American computer enginee",
+      0.419
+     ],
+     [
+      "Steve Martin: American actor and comedia",
+      0.292
+     ],
+     [
+      "Steve Nash: Canadian basketball player",
+      0.219
+     ]
+    ]
+   },
+   {
+    "query": "Apple shares rose on Wall Street",
+    "ranking": [
+     [
+      "apple: fruit of the apple tree",
+      0.353
+     ],
+     [
+      "Apple Inc.: American technology company",
+      0.298
+     ]
+    ]
+   },
+   {
+    "query": "JAPAN beat Syria 2-1 in the Asian Cup",
+    "ranking": [
+     [
+      "Japan: island country in East Asia",
+      0.479
+     ],
+     [
+      "Japan national football team: men's asso",
+      0.374
+     ]
+    ]
+   }
+  ]
+ },
+ "bge-small-mps": {
+  "model": "bge-small-mps",
+  "hf_id": "BAAI/bge-small-en-v1.5",
+  "backend": "st",
+  "device": "mps",
+  "params_M": 33.4,
+  "repo_cache_MB": 134.5,
+  "dim": 384,
+  "offline_texts_per_s": 509.6,
+  "offline_n": 4096,
+  "hours_4.8M": 2.62,
+  "online32_p50_ms": 44.73,
+  "online32_p90_ms": 56.85,
+  "peak_rss_MB": 492.0,
+  "quality": [
+   {
+    "query": "Steve showed the new iPhone at the keynote in Cupertino",
+    "ranking": [
+     [
+      "Steve Wozniak: American computer enginee",
+      0.62
+     ],
+     [
+      "Steve Jobs: American businessman, co-fou",
+      0.591
+     ],
+     [
+      "Steve Martin: American actor and comedia",
+      0.532
+     ],
+     [
+      "Steve Nash: Canadian basketball player",
+      0.529
+     ]
+    ]
+   },
+   {
+    "query": "Apple shares rose on Wall Street",
+    "ranking": [
+     [
+      "Apple Inc.: American technology company",
+      0.656
+     ],
+     [
+      "apple: fruit of the apple tree",
+      0.562
+     ]
+    ]
+   },
+   {
+    "query": "JAPAN beat Syria 2-1 in the Asian Cup",
+    "ranking": [
+     [
+      "Japan national football team: men's asso",
+      0.779
+     ],
+     [
+      "Japan: island country in East Asia",
+      0.638
+     ]
+    ]
+   }
+  ]
+ },
+ "bge-small-cpu": {
+  "model": "bge-small-cpu",
+  "hf_id": "BAAI/bge-small-en-v1.5",
+  "backend": "st",
+  "device": "cpu",
+  "params_M": 33.4,
+  "repo_cache_MB": 134.5,
+  "dim": 384,
+  "offline_texts_per_s": 65.7,
+  "offline_n": 1024,
+  "hours_4.8M": 20.31,
+  "online32_p50_ms": 291.06,
+  "online32_p90_ms": 370.73,
+  "peak_rss_MB": 969.0,
+  "quality": [
+   {
+    "query": "Steve showed the new iPhone at the keynote in Cupertino",
+    "ranking": [
+     [
+      "Steve Wozniak: American computer enginee",
+      0.62
+     ],
+     [
+      "Steve Jobs: American businessman, co-fou",
+      0.591
+     ],
+     [
+      "Steve Martin: American actor and comedia",
+      0.532
+     ],
+     [
+      "Steve Nash: Canadian basketball player",
+      0.529
+     ]
+    ]
+   },
+   {
+    "query": "Apple shares rose on Wall Street",
+    "ranking": [
+     [
+      "Apple Inc.: American technology company",
+      0.656
+     ],
+     [
+      "apple: fruit of the apple tree",
+      0.562
+     ]
+    ]
+   },
+   {
+    "query": "JAPAN beat Syria 2-1 in the Asian Cup",
+    "ranking": [
+     [
+      "Japan national football team: men's asso",
+      0.779
+     ],
+     [
+      "Japan: island country in East Asia",
+      0.638
+     ]
+    ]
+   }
+  ]
+ },
+ "e5-small-mps": {
+  "model": "e5-small-mps",
+  "hf_id": "intfloat/e5-small-v2",
+  "backend": "st",
+  "device": "mps",
+  "params_M": 33.4,
+  "repo_cache_MB": 134.5,
+  "dim": 384,
+  "offline_texts_per_s": 679.7,
+  "offline_n": 4096,
+  "hours_4.8M": 1.96,
+  "online32_p50_ms": 36.37,
+  "online32_p90_ms": 45.87,
+  "peak_rss_MB": 421.0,
+  "quality": [
+   {
+    "query": "Steve showed the new iPhone at the keynote in Cupertino",
+    "ranking": [
+     [
+      "Steve Wozniak: American computer enginee",
+      0.791
+     ],
+     [
+      "Steve Jobs: American businessman, co-fou",
+      0.784
+     ],
+     [
+      "Steve Martin: American actor and comedia",
+      0.748
+     ],
+     [
+      "Steve Nash: Canadian basketball player",
+      0.712
+     ]
+    ]
+   },
+   {
+    "query": "Apple shares rose on Wall Street",
+    "ranking": [
+     [
+      "Apple Inc.: American technology company",
+      0.819
+     ],
+     [
+      "apple: fruit of the apple tree",
+      0.78
+     ]
+    ]
+   },
+   {
+    "query": "JAPAN beat Syria 2-1 in the Asian Cup",
+    "ranking": [
+     [
+      "Japan national football team: men's asso",
+      0.789
+     ],
+     [
+      "Japan: island country in East Asia",
+      0.785
+     ]
+    ]
+   }
+  ]
+ },
+ "e5-small-cpu": {
+  "model": "e5-small-cpu",
+  "hf_id": "intfloat/e5-small-v2",
+  "backend": "st",
+  "device": "cpu",
+  "params_M": 33.4,
+  "repo_cache_MB": 134.5,
+  "dim": 384,
+  "offline_texts_per_s": 95.5,
+  "offline_n": 1024,
+  "hours_4.8M": 13.96,
+  "online32_p50_ms": 194.14,
+  "online32_p90_ms": 337.38,
+  "peak_rss_MB": 932.0,
+  "quality": [
+   {
+    "query": "Steve showed the new iPhone at the keynote in Cupertino",
+    "ranking": [
+     [
+      "Steve Wozniak: American computer enginee",
+      0.791
+     ],
+     [
+      "Steve Jobs: American businessman, co-fou",
+      0.784
+     ],
+     [
+      "Steve Martin: American actor and comedia",
+      0.748
+     ],
+     [
+      "Steve Nash: Canadian basketball player",
+      0.712
+     ]
+    ]
+   },
+   {
+    "query": "Apple shares rose on Wall Street",
+    "ranking": [
+     [
+      "Apple Inc.: American technology company",
+      0.819
+     ],
+     [
+      "apple: fruit of the apple tree",
+      0.78
+     ]
+    ]
+   },
+   {
+    "query": "JAPAN beat Syria 2-1 in the Asian Cup",
+    "ranking": [
+     [
+      "Japan national football team: men's asso",
+      0.789
+     ],
+     [
+      "Japan: island country in East Asia",
+      0.785
+     ]
+    ]
+   }
+  ]
+ },
+ "minilm-mps": {
+  "model": "minilm-mps",
+  "hf_id": "sentence-transformers/all-MiniLM-L6-v2",
+  "backend": "st",
+  "device": "mps",
+  "params_M": 22.7,
+  "repo_cache_MB": 91.6,
+  "dim": 384,
+  "offline_texts_per_s": 1160.6,
+  "offline_n": 4096,
+  "hours_4.8M": 1.15,
+  "online32_p50_ms": 24.24,
+  "online32_p90_ms": 32.05,
+  "peak_rss_MB": 359.0,
+  "quality": [
+   {
+    "query": "Steve showed the new iPhone at the keynote in Cupertino",
+    "ranking": [
+     [
+      "Steve Jobs: American businessman, co-fou",
+      0.44
+     ],
+     [
+      "Steve Wozniak: American computer enginee",
+      0.439
+     ],
+     [
+      "Steve Martin: American actor and comedia",
+      0.25
+     ],
+     [
+      "Steve Nash: Canadian basketball player",
+      0.114
+     ]
+    ]
+   },
+   {
+    "query": "Apple shares rose on Wall Street",
+    "ranking": [
+     [
+      "Apple Inc.: American technology company",
+      0.475
+     ],
+     [
+      "apple: fruit of the apple tree",
+      0.294
+     ]
+    ]
+   },
+   {
+    "query": "JAPAN beat Syria 2-1 in the Asian Cup",
+    "ranking": [
+     [
+      "Japan national football team: men's asso",
+      0.467
+     ],
+     [
+      "Japan: island country in East Asia",
+      0.441
+     ]
+    ]
+   }
+  ]
+ },
+ "minilm-cpu": {
+  "model": "minilm-cpu",
+  "hf_id": "sentence-transformers/all-MiniLM-L6-v2",
+  "backend": "st",
+  "device": "cpu",
+  "params_M": 22.7,
+  "repo_cache_MB": 91.6,
+  "dim": 384,
+  "offline_texts_per_s": 225.7,
+  "offline_n": 2048,
+  "hours_4.8M": 5.91,
+  "online32_p50_ms": 91.7,
+  "online32_p90_ms": 177.8,
+  "peak_rss_MB": 949.0,
+  "quality": [
+   {
+    "query": "Steve showed the new iPhone at the keynote in Cupertino",
+    "ranking": [
+     [
+      "Steve Jobs: American businessman, co-fou",
+      0.44
+     ],
+     [
+      "Steve Wozniak: American computer enginee",
+      0.439
+     ],
+     [
+      "Steve Martin: American actor and comedia",
+      0.25
+     ],
+     [
+      "Steve Nash: Canadian basketball player",
+      0.114
+     ]
+    ]
+   },
+   {
+    "query": "Apple shares rose on Wall Street",
+    "ranking": [
+     [
+      "Apple Inc.: American technology company",
+      0.475
+     ],
+     [
+      "apple: fruit of the apple tree",
+      0.294
+     ]
+    ]
+   },
+   {
+    "query": "JAPAN beat Syria 2-1 in the Asian Cup",
+    "ranking": [
+     [
+      "Japan national football team: men's asso",
+      0.467
+     ],
+     [
+      "Japan: island country in East Asia",
+      0.441
+     ]
+    ]
+   }
+  ]
+ },
+ "bge-small-onnx": {
+  "model": "bge-small-onnx",
+  "hf_id": "BAAI/bge-small-en-v1.5",
+  "backend": "fe",
+  "device": "cpu",
+  "repo_cache_MB": 134.5,
+  "dim": 384,
+  "offline_texts_per_s": 39.7,
+  "offline_n": 1024,
+  "hours_4.8M": 33.56,
+  "online32_p50_ms": 171.81,
+  "online32_p90_ms": 548.82,
+  "peak_rss_MB": 1012.0,
+  "quality": [
+   {
+    "query": "Steve showed the new iPhone at the keynote in Cupertino",
+    "ranking": [
+     [
+      "Steve Wozniak: American computer enginee",
+      0.62
+     ],
+     [
+      "Steve Jobs: American businessman, co-fou",
+      0.591
+     ],
+     [
+      "Steve Martin: American actor and comedia",
+      0.532
+     ],
+     [
+      "Steve Nash: Canadian basketball player",
+      0.529
+     ]
+    ]
+   },
+   {
+    "query": "Apple shares rose on Wall Street",
+    "ranking": [
+     [
+      "Apple Inc.: American technology company",
+      0.656
+     ],
+     [
+      "apple: fruit of the apple tree",
+      0.561
+     ]
+    ]
+   },
+   {
+    "query": "JAPAN beat Syria 2-1 in the Asian Cup",
+    "ranking": [
+     [
+      "Japan national football team: men's asso",
+      0.779
+     ],
+     [
+      "Japan: island country in East Asia",
+      0.637
+     ]
+    ]
+   }
+  ]
+ },
+ "minilm-onnx": {
+  "model": "minilm-onnx",
+  "hf_id": "sentence-transformers/all-MiniLM-L6-v2",
+  "backend": "fe",
+  "device": "cpu",
+  "repo_cache_MB": 91.6,
+  "dim": 384,
+  "offline_texts_per_s": 405.5,
+  "offline_n": 2048,
+  "hours_4.8M": 3.29,
+  "online32_p50_ms": 40.17,
+  "online32_p90_ms": 44.01,
+  "peak_rss_MB": 1397.0,
+  "quality": [
+   {
+    "query": "Steve showed the new iPhone at the keynote in Cupertino",
+    "ranking": [
+     [
+      "Steve Jobs: American businessman, co-fou",
+      0.44
+     ],
+     [
+      "Steve Wozniak: American computer enginee",
+      0.439
+     ],
+     [
+      "Steve Martin: American actor and comedia",
+      0.25
+     ],
+     [
+      "Steve Nash: Canadian basketball player",
+      0.114
+     ]
+    ]
+   },
+   {
+    "query": "Apple shares rose on Wall Street",
+    "ranking": [
+     [
+      "Apple Inc.: American technology company",
+      0.475
+     ],
+     [
+      "apple: fruit of the apple tree",
+      0.294
+     ]
+    ]
+   },
+   {
+    "query": "JAPAN beat Syria 2-1 in the Asian Cup",
+    "ranking": [
+     [
+      "Japan national football team: men's asso",
+      0.467
+     ],
+     [
+      "Japan: island country in East Asia",
+      0.441
+     ]
+    ]
+   }
+  ]
+ }
+}

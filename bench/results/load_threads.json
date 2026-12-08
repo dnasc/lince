@@ -1,0 +1,35 @@
+{
+ "label": "threads",
+ "levels": [
+  {
+   "concurrency": 1,
+   "docs": 231,
+   "docs_per_s": 19.5,
+   "p50": 38.6,
+   "p90": 85.1,
+   "p99": 237.0,
+   "max": 406.6,
+   "same_answers_as_first_level": true
+  },
+  {
+   "concurrency": 4,
+   "docs": 231,
+   "docs_per_s": 30.7,
+   "p50": 102.9,
+   "p90": 253.7,
+   "p99": 497.2,
+   "max": 553.9,
+   "same_answers_as_first_level": true
+  },
+  {
+   "concurrency": 16,
+   "docs": 231,
+   "docs_per_s": 30.4,
+   "p50": 451.2,
+   "p90": 882.7,
+   "p99": 1851.5,
+   "max": 1949.3,
+   "same_answers_as_first_level": true
+  }
+ ]
+}
