@@ -1,6 +1,6 @@
 import numpy as np
 
-from lince.etypes import (
+from lince.artefacts.types import (
     MentionTyper,
     TypeIndex,
     ancestor_closure,

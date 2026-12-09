@@ -122,7 +122,7 @@ Notes:
 | `descriptions.parquet` | description predicate | text for dense vectors, cross-encoder candidates | truncated at ~400 characters |
 | `dense/` | descriptions + labels | `dense_sim`, `dense_rank`, `has_description` features: mention context vs "label: description" | static: one row per entity id |
 | `coarse` table (in the KB) | type facts + `coarse_types` mapping | `entity_coarse`, `type_match` against the mention's tag | optional; without it the features are "unknown" |
-| `types/` | type facts + subclass closure | multi-hot class index: `graph_extra: ["tc"]` type coherence, `etypes.TypeIndex` | not used by the default profiles |
+| `types/` | type facts + subclass closure | multi-hot class index: `graph_extra: ["tc"]` type coherence, `artefacts.types.TypeIndex` | not used by the default profiles |
 | `kge/` (FastRP) | the graph | `kge_coh*` features: similarity to other mentions' candidates when no short path links them | deterministic, no training; new entities get the mean of their neighbours (see section 7) |
 | `graph/` | the graph | global PageRank + reverse CSR for `graph_extra` (`pr`, `mw`, `ppr`) | optional, off in the default profiles |
 | `prior/` + `pem` table | aliases + corpus | p(e\|m): candidate generation (`prior_k`) and the strongest ranker feature | see section 6 |
@@ -153,8 +153,8 @@ warns and behaves like `fast`.
 From Python:
 
 ```python
-from lince.project import Project
-from lince.nif import Document
+from lince.project.project import Project
+from lince.corpus.nif import Document
 
 proj = Project.open("build/kg")
 kb = proj.kb()  # read-only, in-memory index loaded
@@ -192,7 +192,7 @@ mentions: list<struct<start: int32, end: int32, surface: string, tag: string, en
 `end`. JSONL to Parquet to JSONL is lossless.
 
 Everything that takes a corpus (`prior`, `train`, `evaluate`, `annotate`, `lince experiment`, the
-feature cache) goes through `lince.corpus.read_corpus` / `iter_corpus`, which pick the format from the
+feature cache) goes through `lince.corpus.format.read_corpus` / `iter_corpus`, which pick the format from the
 path: `x.jsonl`, `x.jsonl.gz`, `x.parquet`, or a directory (any Parquet files below it, in path order, e.g. a
 partitioned dataset or the output of `annotate`). The feature cache keys on the file contents (for a
 directory, on the names and contents of its files). Convert with
@@ -237,8 +237,8 @@ If your articles carry links or tags to entities (`<a href="/entidade/42">Santos
 output, a CMS table of `(article, span, entity id)`), the job is one conversion script:
 
 ```python
-from lince.corpus import write_jsonl
-from lince.nif import Document, Mention
+from lince.corpus.format import write_jsonl
+from lince.corpus.nif import Document, Mention
 
 
 def to_doc(article) -> Document:  # plain text + spans from your CMS
@@ -386,8 +386,8 @@ Wikipedia leads and its types from the Wikidata class graph. For your KG:
 
 * `scripts/build_pem.py` (ReFinED LMDB), `build_coarse_types.py` (Wikidata seed classes), `build_types.py`
   (LMDB subclass dump), `build_team_flags.py`, `train_typer.py`, `train_gnn.py` and the `--wikidata`
-  flag are Wikidata5M-specific. Project builds use the generic equivalents in `lince.build` and
-  `lince.prior`.
+  flag are Wikidata5M-specific. Project builds use the generic equivalents in `lince.artefacts.build` and
+  `lince.project.prior`.
 * The mention typer (`type_path`), team flags (`team_path`) and the GNN (`gnn_path`) are not part of the
   project workflow.
 * `bench/train_ranker.py` and `bench/evaluate.py` still read AIDA and Wikidata ids; use `train` / `evaluate`

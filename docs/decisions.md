@@ -5,6 +5,38 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-09: Packages by domain, absolute imports, no shims at the old paths
+
+Status: active
+
+The 40 flat modules of `src/lince` live in 13 packages by domain: `core`, `corpus`, `kb`,
+`graph`, `index`, `features`, `ranking`, `artefacts`, `engines`, `serving`, `project`,
+`experiments`, `cli` (#62; the layout of `docs/reviews/2026-12-09-codebase-map/report.md`,
+section 5, adapted to the modules split since). A module drops the prefix its package already
+says (`kb/schema.py`, not `kb/kbschema.py`; `features/cache.py`, not `featcache.py`). Package
+`__init__` files hold only a docstring: re-exporting from them would make every
+`import lince.x.y` load the whole stack and bring back the import cycles.
+
+Imports are absolute (`from lince.kb.store import KnowledgeBase`), enforced by ruff `TID252`
+with `ban-relative-imports = "all"`; on `origin/main` before the move that rule reported 344
+relative imports, all in `src`. An absolute import names the package it depends on, so the layer
+rule planned in the map can be read (and later tested) from the import lines, and moving a module
+cannot silently re-point a `from .x import`.
+
+No re-export shims at the old paths (the map proposed one per old module for a release). Every
+importer is in this repository (src, tests, scripts, bench, research, examples, docs) and was
+updated in the same PR, so a shim would only keep two names for one module and let new code use
+the old one. Nothing on disk names a module: the feature cache pickles `Table` by module path, but
+its key hashes the contents of `features.cache.SOURCE_FILES`, which changed, so no entry written
+before the move is ever read; model cards, manifests and the dense, FastRP, type and GNN
+artefacts are JSON and `.npy`; none of the 104 `.pkl` and `.pt` files in the owner's checkout
+(`data/`, `.tmp/`) contains a `lince.` module name. The Rust crate reads `core/corporationAffixes.txt` by
+relative path (`include_str!`).
+
+Reopen if: a third party imports `lince` (then deprecate old paths for a release instead of
+breaking them), or an on-disk format starts pickling `lince` classes outside the feature cache
+(then map the old path in an `Unpickler.find_class`, not a shim module).
+
 ## 2026-12-09: Team flags are not refreshed by a delta; ids past the file read as no flag
 
 Status: active
@@ -199,7 +231,7 @@ entities become current without a global recompute, and how do workers see them?
 - `apply_delta` records the touched entities per version (`delta_touched`, a sentinel row marks a
   version as logged) and the description literals (`descriptions`, NULL = removed); `versions.refreshed`
   holds what was refreshed for that version.
-- `src/lince/refresh.py` refreshes touched rows only: dense re-encoded (exact), coarse and fine types
+- `src/lince/artefacts/refresh.py` refreshes touched rows only: dense re-encoded (exact), coarse and fine types
   recomputed (exact; fine types keep the build-time vocabulary), FastRP and GNN z of new or isolated
   entities as the normalised mean of the neighbours' vectors, PageRank of new and touched nodes by one
   power-iteration step from their in-neighbours. Rows of old entities whose neighbourhood changed keep
@@ -342,18 +374,18 @@ Status: active
 `classic` ports AGDISTIS as written (the list is in `docs/architecture.md`, section 5) except:
 
 1. `Word2num` and the final Stanford-lemma + Lancaster-stem fallback are not ported
-   (`DEPARTURE` in `src/lince/text.py` and `Disambiguator._search_with_fallbacks`).
+   (`DEPARTURE` in `src/lince/core/text.py` and `Disambiguator._search_with_fallbacks`).
 2. HITS on a graph without edges gives 0, not NaN; ties go to the candidate found first, because
-   Java's order depends on `HashSet` iteration (`DEPARTURE` in `src/lince/graph.py`, HITS).
+   Java's order depends on `HashSet` iteration (`DEPARTURE` in `src/lince/graph/csr.py`, HITS).
 3. Heuristic expansion keeps insertion order and the shortest containing label wins, the stated
    intent of the Java comment, instead of a `HashSet`- and reference-equality-dependent tie-break
-   (`DEPARTURE` in `src/lince/text.py`).
+   (`DEPARTURE` in `src/lince/core/text.py`).
 4. Exact label lookup goes through a normalised key (a superset of what Java accepts), so there
    is no Lucene top-100 cut before the exact-match filter; when more than `search_limit` labels
    match, the most linked entities (in-degree) are kept, not an arbitrary 100 (comment in
    `Disambiguator._search`). With alias-rich KBs the arbitrary cut decided recall.
 5. The BFS keeps a visited set; Java re-queues seen nodes. The edge set is the same
-   (`src/lince/graph.py`, BFS; tested against a line-by-line replica of the Java code).
+   (`src/lince/graph/csr.py`, BFS; tested against a line-by-line replica of the Java code).
 6. Popularity, context and acronym search, off by default in AGDISTIS, are not ported to
    `classic`. The `fast` and `quality` profiles have their own prior, dense context and ranker.
 
@@ -373,7 +405,7 @@ with a QID, 22 kB; identifiers only, no text). It was made once by `scripts/map_
 through the enwiki API (commit `c777c67`), whose redirects and titles change over time, so a
 rerun can give a different mapping and move every KORE50 and Reuters-128 number. It is tracked
 through a `.gitignore` exception (`!data/corpus/gold_wikidata.tsv`); `bench/evaluate.py`
-(`--gold-map`) and the feature cache key (`src/lince/featcache.py`) read it. The rule in
+(`--gold-map`) and the feature cache key (`src/lince/features/cache.py`) read it. The rule in
 `AGENTS.md` ("never commit data") targets dumps, exports and corpora, which stay ignored.
 
 Reopen if: the file grows past a small mapping, a test needs it (then it moves to

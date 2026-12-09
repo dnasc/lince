@@ -27,7 +27,7 @@ import pyarrow.parquet as pq
 sys.path.insert(0, str(Path(__file__).parent))
 from prepare_typer_data import title_map
 
-from lince.etypes import TypeIndex
+from lince.artefacts.types import TypeIndex
 
 
 def main() -> None:

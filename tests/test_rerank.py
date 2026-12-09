@@ -1,4 +1,4 @@
-from lince.rerank import (
+from lince.ranking.rerank import (
     START,
     candidate_text,
     combine,

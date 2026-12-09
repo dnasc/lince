@@ -7,8 +7,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from lince.cli import main
-from lince.corpus import (
+from lince.cli.main import main
+from lince.corpus.format import (
     CORPUS_SCHEMA,
     CorpusError,
     corpus_fingerprint,
@@ -18,7 +18,7 @@ from lince.corpus import (
     write_jsonl,
     write_parquet,
 )
-from lince.featcache import file_hash, load_docs
+from lince.features.cache import file_hash, load_docs
 
 CORPUS = Path(__file__).parent.parent / "examples" / "toy_kg" / "corpus"
 

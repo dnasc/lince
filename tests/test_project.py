@@ -6,16 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from lince.corpus import CorpusError, parse_document, read_jsonl, write_jsonl
-from lince.nif import Document
-from lince.project import (
+from lince.corpus.format import CorpusError, parse_document, read_jsonl, write_jsonl
+from lince.corpus.nif import Document
+from lince.project.project import (
     ConfigError,
     Project,
     ProjectError,
     build_project,
     resolve_config,
 )
-from lince.training import build_prior, evaluate_project, train_project
+from lince.project.training import build_prior, evaluate_project, train_project
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
 CLUB = "http://example.org/kg/resource/clube_fortaleza_esporte_clube"
@@ -115,8 +115,8 @@ def test_club_vs_city_ambiguity_uses_context(trained):
 def test_api_smoke_and_cli_flags(trained, capsys):
     from fastapi.testclient import TestClient
 
-    from lince.api import create_app
-    from lince.cli import main
+    from lince.cli.main import main
+    from lince.serving.api import create_app
 
     kb = trained.kb()
     app = create_app(kb, writable=False, disambiguator=trained.disambiguator(kb, "fast"))
@@ -242,7 +242,7 @@ def test_config_validation():
 
 
 def test_legacy_kb_flags_still_work(tmp_path, capsys):
-    from lince.cli import main
+    from lince.cli.main import main
     from tests.test_kb import BASE, nt
 
     f = tmp_path / "base.nt"

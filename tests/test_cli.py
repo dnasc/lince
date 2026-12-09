@@ -12,7 +12,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from lince.cli import main
+from lince.cli.main import main
 from tests.test_kb import BASE, R, nt
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
@@ -41,7 +41,7 @@ def served(monkeypatch) -> list:
     calls: list = []
     monkeypatch.setattr("uvicorn.run", lambda app, **kw: calls.append((app, kw)))
     monkeypatch.setattr(os, "environ", dict(os.environ))
-    monkeypatch.setattr("lince.dense.set_mmap", lambda on: calls.append(("set_mmap", on)))
+    monkeypatch.setattr("lince.index.dense.set_mmap", lambda on: calls.append(("set_mmap", on)))
     return calls
 
 
@@ -136,7 +136,9 @@ def test_serve_kb_single_worker(kb_file, served):
 
 def test_serve_kb_mmap_prewarms(kb_file, served, monkeypatch):
     warmed = []
-    monkeypatch.setattr("lince.api.prewarm_mapped", lambda kb, s: warmed.append(s.algorithm))
+    monkeypatch.setattr(
+        "lince.serving.api.prewarm_mapped", lambda kb, s: warmed.append(s.algorithm)
+    )
     main(["--kb", kb_file, "serve", "--mmap", "--algorithm", "prior"])
     assert served[0] == ("set_mmap", True) and warmed == ["prior"]
     assert TestClient(served[1][0]).get("/kb/stats").json()["version"] == 0
@@ -147,7 +149,7 @@ def test_serve_kb_workers_hand_over_through_the_environment(kb_file, served):
     main([*argv, "--kge", "g", "--writable", "--threads-per-worker", "2"])
     assert served[0] == ("set_mmap", True)
     app, kw = served[1]
-    assert app == "lince.api:app_from_env"
+    assert app == "lince.serving.api:app_from_env"
     assert kw == {"factory": True, "workers": 3, "host": "127.0.0.1", "port": 8080}
     env = os.environ
     assert env["LINCE_KB"] == kb_file and env["LINCE_WIKIDATA"] == "0"
@@ -205,7 +207,7 @@ def test_project_serve_workers(built, served):
     argv = ["--project", str(built), "--profile", "classic", "serve", "--workers", "2"]
     main([*argv, "--dense", "d", "--dense-k", "4", "--kge", "g", "--max-depth", "1"])
     app, kw = served[-1]
-    assert app == "lince.api:app_from_env" and kw["workers"] == 2
+    assert app == "lince.serving.api:app_from_env" and kw["workers"] == 2
     assert os.environ["LINCE_PROJECT"] == str(built) and os.environ["LINCE_PROFILE"] == "classic"
     assert json.loads(os.environ["LINCE_SETTINGS"]) == {
         "max_depth": 1,
@@ -224,7 +226,9 @@ def test_project_serve_mmap_prewarms(built, tmp_path, served, monkeypatch):
     root = tmp_path / "p"  # a copy: the served KB stays open
     shutil.copytree(built, root)
     warmed = []
-    monkeypatch.setattr("lince.api.prewarm_mapped", lambda kb, s: warmed.append(s.algorithm))
+    monkeypatch.setattr(
+        "lince.serving.api.prewarm_mapped", lambda kb, s: warmed.append(s.algorithm)
+    )
     main(["--project", str(root), "--profile", "classic", "serve", "--mmap"])
     assert served[0] == ("set_mmap", True) and len(warmed) == 1
     assert TestClient(served[1][0]).get("/kb/stats").status_code == 200
@@ -243,7 +247,9 @@ def test_experiment_dry_run_and_run(tmp_path, capsys, monkeypatch):
     assert all("features, extraction group" in x for x in lines)
 
     calls = []
-    monkeypatch.setattr("lince.experiment.run_experiment", lambda e, **kw: calls.append((e, kw)))
+    monkeypatch.setattr(
+        "lince.experiments.runner.run_experiment", lambda e, **kw: calls.append((e, kw))
+    )
     main(["experiment", str(exp), "--seeds", "3,4", "--no-cache", "--select-only", "--out", "o"])
     [(e, kw)] = calls
     assert e.name == "t"

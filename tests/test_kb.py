@@ -2,9 +2,9 @@
 
 import pytest
 
-from lince.disambiguate import Disambiguator, Settings
-from lince.kb import KnowledgeBase
-from lince.nif import Document
+from lince.corpus.nif import Document
+from lince.kb.store import KnowledgeBase
+from lince.ranking.disambiguate import Disambiguator, Settings
 
 R = "http://dbpedia.org/resource/"
 O = "http://dbpedia.org/ontology/"

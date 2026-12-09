@@ -20,9 +20,9 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
-from lince.adapters import WIKIDATA
-from lince.etypes import GENERIC, ancestor_closure, build_vocab
-from lince.kb import KnowledgeBase
+from lince.artefacts.types import GENERIC, ancestor_closure, build_vocab
+from lince.kb.adapters import WIKIDATA
+from lince.kb.store import KnowledgeBase
 
 
 def read_parents(lmdb_path: str, classes: set[str], hops: int) -> dict[str, list[str]]:

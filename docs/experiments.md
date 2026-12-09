@@ -12,7 +12,7 @@ lince experiment experiments/ablation_d.yaml --select-only   # iterate without t
 Results land in `experiments/<name>/results.md` and `results.json` (versioned together with the YAML);
 finished runs and feature tables are cached under `.tmp/`, so re-running is cheap and a crashed run resumes.
 
-## Feature groups (`src/lince/features.py`)
+## Feature groups (`src/lince/features/registry.py`)
 
 Every ranker column belongs to exactly one **leaf group**; composites name unions. `Settings.drop_features`,
 the YAML variants and `bench/train_ranker.py --drop-features` all accept group names.
@@ -32,7 +32,7 @@ the YAML variants and `bench/train_ranker.py --drop-features` all accept group n
 | `types` | type_* | `type_path` |
 | `doc_context` | doc_sim, doc_sim_gap | `doc_context` (needs `dense`) |
 | `gnn_sim`, `gnn_coh` | gnn_sim/rank/gap; gnn_coh/coh_w/coh_gap | `gnn_path` |
-| `pagerank`, `mw`, `ppr`, `tc` | the `graphfeat.GROUPS` of the same name | `graph_extra` |
+| `pagerank`, `mw`, `ppr`, `tc` | the `graph.signals.GROUPS` of the same name | `graph_extra` |
 | `second_pass` | s1, s1_gap, p1, coh2, ... | stage `second` |
 
 Composites: `base` (prior, string, popularity, mention), `gnn` (gnn_sim, gnn_coh), `graph` (csr_coherence, hits,
@@ -46,7 +46,7 @@ the contract with model cards and the Rust engine and does not depend on how the
 `lince features --out features.json [--card MODEL.cbm]` writes the registry (groups, stages, settings,
 artefacts, composites, canonical order, and with `--card` the active groups of that model) for other engines.
 
-## Feature cache (`src/lince/featcache.py`)
+## Feature cache (`src/lince/features/cache.py`)
 
 Extraction (candidate generation, BFS, graph features) is the expensive part of an ablation; fitting is not.
 So the cache holds, per split, **one superset table** and every variant selects its columns:
@@ -54,8 +54,8 @@ So the cache holds, per split, **one superset table** and every variant selects 
 * key = hash of the *contents* of the source files that compute features, the split's corpus file (and the
   gold map), the Settings that shape the candidates or existing columns (`prior_k`, `max_out_degree`, dense/kge
   encoder cards, the pruning model's sha, ...), tag dropout, stage and the KB fingerprint (`kb.fingerprint()`).
-  Touching a file or renaming a model does not invalidate it; editing one of `featcache.SOURCE_FILES`
-  (`disambiguate.py`, `candidates.py`, `columns.py`, ...) does.
+  Touching a file or renaming a model does not invalidate it; editing one of `features.cache.SOURCE_FILES`
+  (`ranking/disambiguate.py`, `index/candidates.py`, `features/columns.py`, ...) does.
 * optional groups (`team_path`, `type_path`, `gnn_path`, `doc_context`, `graph_extra`) are **not** in the key:
   the entry records which groups it holds and the fingerprint (card hash) of each group's artefact. Asking for
   a group the entry lacks (or whose artefact changed) re-extracts the *union* once; everything else is a slice.
@@ -71,7 +71,7 @@ wikidata: true
 base:
   card: data/kb/ranker_combo_D_s0.cbm  # inherit Settings from a model card; or settings: {...}, or a project profile
   settings: {}                         # field overrides
-  artefacts: {gnn_path: data/kb/gnn/sign1}   # where "+gnn" finds its artefact (default locations in features.py)
+  artefacts: {gnn_path: data/kb/gnn/sign1}   # where "+gnn" finds its artefact (default locations in features/registry.py)
 variants:
   - -graph                             # drop a group (retrain on the remaining columns)
   - +gnn                               # switch a group on (sets gnn_path; extracts it once if not cached)

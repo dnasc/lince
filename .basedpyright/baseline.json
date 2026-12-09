@@ -1,6 +1,6 @@
 {
     "files": {
-        "./src/lince/annotate.py": [
+        "./src/lince/engines/annotate.py": [
             {
                 "code": "reportReturnType",
                 "range": {
@@ -10,7 +10,7 @@
                 }
             }
         ],
-        "./src/lince/build.py": [
+        "./src/lince/artefacts/build.py": [
             {
                 "code": "reportOptionalSubscript",
                 "range": {
@@ -20,7 +20,7 @@
                 }
             }
         ],
-        "./src/lince/columns.py": [
+        "./src/lince/features/columns.py": [
             {
                 "code": "reportArgumentType",
                 "range": {
@@ -38,7 +38,7 @@
                 }
             }
         ],
-        "./src/lince/corpus.py": [
+        "./src/lince/corpus/format.py": [
             {
                 "code": "reportArgumentType",
                 "range": {
@@ -56,7 +56,7 @@
                 }
             }
         ],
-        "./src/lince/dense.py": [
+        "./src/lince/index/dense.py": [
             {
                 "code": "reportOptionalMemberAccess",
                 "range": {
@@ -90,7 +90,7 @@
                 }
             }
         ],
-        "./src/lince/fastcoh.py": [
+        "./src/lince/graph/fastcoh.py": [
             {
                 "code": "reportOptionalSubscript",
                 "range": {
@@ -100,7 +100,7 @@
                 }
             }
         ],
-        "./src/lince/featcache.py": [
+        "./src/lince/features/cache.py": [
             {
                 "code": "reportReturnType",
                 "range": {
@@ -110,7 +110,7 @@
                 }
             }
         ],
-        "./src/lince/features.py": [
+        "./src/lince/features/registry.py": [
             {
                 "code": "reportArgumentType",
                 "range": {
@@ -128,7 +128,7 @@
                 }
             }
         ],
-        "./src/lince/gnn.py": [
+        "./src/lince/artefacts/gnn.py": [
             {
                 "code": "reportAttributeAccessIssue",
                 "range": {
@@ -194,7 +194,7 @@
                 }
             }
         ],
-        "./src/lince/graph.py": [
+        "./src/lince/graph/csr.py": [
             {
                 "code": "reportOptionalSubscript",
                 "range": {
@@ -276,7 +276,7 @@
                 }
             }
         ],
-        "./src/lince/graphfeat.py": [
+        "./src/lince/graph/signals.py": [
             {
                 "code": "reportOptionalSubscript",
                 "range": {
@@ -294,7 +294,7 @@
                 }
             }
         ],
-        "./src/lince/ingest.py": [
+        "./src/lince/kb/ingest.py": [
             {
                 "code": "reportGeneralTypeIssues",
                 "range": {
@@ -304,7 +304,7 @@
                 }
             }
         ],
-        "./src/lince/kb.py": [
+        "./src/lince/kb/store.py": [
             {
                 "code": "reportOptionalSubscript",
                 "range": {
@@ -346,7 +346,7 @@
                 }
             }
         ],
-        "./src/lince/memindex.py": [
+        "./src/lince/index/memindex.py": [
             {
                 "code": "reportOperatorIssue",
                 "range": {
@@ -356,7 +356,7 @@
                 }
             }
         ],
-        "./src/lince/modelcard.py": [
+        "./src/lince/ranking/modelcard.py": [
             {
                 "code": "reportArgumentType",
                 "range": {
@@ -374,7 +374,7 @@
                 }
             }
         ],
-        "./src/lince/prior.py": [
+        "./src/lince/project/prior.py": [
             {
                 "code": "reportArgumentType",
                 "range": {
@@ -392,7 +392,7 @@
                 }
             }
         ],
-        "./src/lince/project.py": [
+        "./src/lince/project/project.py": [
             {
                 "code": "reportArgumentType",
                 "range": {
@@ -410,7 +410,7 @@
                 }
             }
         ],
-        "./src/lince/prune.py": [
+        "./src/lince/ranking/prune.py": [
             {
                 "code": "reportArgumentType",
                 "range": {
@@ -428,7 +428,7 @@
                 }
             }
         ],
-        "./src/lince/rust_engine.py": [
+        "./src/lince/engines/rust.py": [
             {
                 "code": "reportAttributeAccessIssue",
                 "range": {
@@ -438,7 +438,7 @@
                 }
             }
         ],
-        "./src/lince/training.py": [
+        "./src/lince/project/training.py": [
             {
                 "code": "reportArgumentType",
                 "range": {
@@ -496,7 +496,7 @@
                 }
             }
         ],
-        "./src/lince/versions.py": [
+        "./src/lince/kb/versions.py": [
             {
                 "code": "reportOptionalSubscript",
                 "range": {

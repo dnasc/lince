@@ -23,8 +23,8 @@ import duckdb
 import numpy as np
 import pyarrow.parquet as pq
 
-from lince.dense import encoder
-from lince.etypes import TypeIndex, encode_mentions
+from lince.artefacts.types import TypeIndex, encode_mentions
+from lince.index.dense import encoder
 
 
 def title_map(kb: str, lmdb_path: str, prefix: str, keep: np.ndarray) -> dict[str, int]:

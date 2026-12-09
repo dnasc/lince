@@ -3,8 +3,8 @@ import math
 import numpy as np
 import scipy.sparse as sp
 
-from lince.graph import GraphVersion
-from lince.graphfeat import GraphAux, mw_relatedness, pagerank_global, ppr_mass
+from lince.graph.csr import GraphVersion
+from lince.graph.signals import GraphAux, mw_relatedness, pagerank_global, ppr_mass
 
 
 def aux_of(g: GraphVersion) -> GraphAux:
@@ -85,7 +85,7 @@ def test_pagerank_global():
 
 
 def test_type_coherence_shares_class_through_profile():
-    from lince.graphfeat import TypeProfile, type_coherence
+    from lince.graph.signals import TypeProfile, type_coherence
 
     # classes: 0 = "basketball team", 1 = "baseball team", 2 = "city"; entities 0 Bulls, 1 White Sox, 2 Lakers, 3 Chicago(city)
     rows = [[0], [1], [0], [2]]

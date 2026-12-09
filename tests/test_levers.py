@@ -3,9 +3,9 @@ import types
 
 import numpy as np
 
-from lince.disambiguate import Disambiguator, Settings, check_model_card
-from lince.graph import GraphVersion
-from lince.nif import Mention
+from lince.corpus.nif import Mention
+from lince.graph.csr import GraphVersion
+from lince.ranking.disambiguate import Disambiguator, Settings, check_model_card
 
 
 def m(surface, gold=None, start=0):

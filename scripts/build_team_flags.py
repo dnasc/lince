@@ -17,8 +17,8 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
-from lince.adapters import WIKIDATA
-from lince.kb import KnowledgeBase
+from lince.kb.adapters import WIKIDATA
+from lince.kb.store import KnowledgeBase
 
 SPORT = (
     "football|soccer|cricket|rugby|baseball|basketball|hockey|handball|volleyball|polo|futsal|"

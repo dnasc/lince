@@ -1,0 +1,217 @@
+"""Row patches of derived artefacts, published inside a delta record and replayed by every worker.
+
+A refresh after a delta changes a few rows of the per-entity artefacts (dense and FastRP
+vectors, coarse types, fine types, PageRank). The writer persists the new files, then puts the
+changed rows in the delta record (``rec["artefacts"]``). A worker that replays the record
+overlays them on the arrays it loaded (``PatchedRows``), so it serves the new rows without
+re-reading the files. Applying a patch twice is harmless: a worker that loaded the files after
+the writer wrote them replays rows it already has.
+"""
+
+from __future__ import annotations
+
+import base64
+import os
+import threading
+from pathlib import Path
+from typing import cast
+
+import numpy as np
+
+
+class PatchedRows:
+    """Read-only view of ``base`` with some rows replaced and the length extended to ``n``."""
+
+    def __init__(self, base, ids: np.ndarray, rows: np.ndarray, n: int):
+        ids = np.asarray(ids, dtype=np.int64)
+        rows = np.asarray(rows)
+        if isinstance(base, PatchedRows):  # flatten: one level of overlay however many patches
+            keep = ~np.isin(base.ids, ids)
+            ids = np.concatenate([base.ids[keep], ids])
+            rows = np.concatenate([base.rows[keep], rows.astype(base.rows.dtype)])
+            n = max(n, base.n)
+            base = base.base
+        order = np.argsort(ids, kind="stable")
+        self.base, self.ids, self.rows = base, ids[order], rows[order]
+        self.n = max(int(n), len(base))
+        self.dtype = base.dtype
+        self.shape = (self.n, *base.shape[1:])
+
+    def __len__(self) -> int:
+        return self.n
+
+    def __getitem__(self, idx):
+        scalar = np.ndim(idx) == 0
+        i = np.atleast_1d(np.asarray(idx, dtype=np.int64))
+        out = np.zeros((*i.shape, *self.shape[1:]), dtype=self.dtype)
+        inb = i < len(self.base)
+        if inb.any():
+            out[inb] = self.base[i[inb]]
+        if len(self.ids):
+            pos = np.minimum(np.searchsorted(self.ids, i), len(self.ids) - 1)
+            hit = self.ids[pos] == i
+            out[hit] = self.rows[pos[hit]]
+        return out[0] if scalar else out
+
+    def __array__(self, dtype=None, copy=None):
+        out = self.materialize()
+        return out if dtype is None else out.astype(dtype)
+
+    def materialize(self) -> np.ndarray:
+        """The patched array as one contiguous copy (a block copy of the base, then the rows)."""
+        out = np.empty(self.shape, dtype=self.dtype)
+        nb = len(self.base)
+        out[:nb] = self.base
+        out[nb:] = 0
+        out[self.ids] = self.rows
+        return out
+
+
+def _key(path: str | Path) -> str:
+    return str(Path(path).resolve())
+
+
+def pack_rows(ids: np.ndarray, vectors: np.ndarray, has: np.ndarray) -> dict:
+    v = np.ascontiguousarray(vectors, dtype=np.float16)
+    return {
+        "ids": [int(i) for i in ids],
+        "dim": int(v.shape[1]),
+        "data": base64.b64encode(v.tobytes()).decode(),
+        "has": [bool(h) for h in has],
+    }
+
+
+def unpack_rows(p: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    ids = np.asarray(p["ids"], dtype=np.int64)
+    v = np.frombuffer(base64.b64decode(p["data"]), dtype=np.float16).reshape(len(ids), p["dim"])
+    return ids, v, np.asarray(p["has"], dtype=bool)
+
+
+def write_array(path: Path, ids: np.ndarray, rows: np.ndarray, n: int) -> None:
+    """Set ``rows`` at ``ids`` in the ``.npy`` file at ``path``, growing it to ``n`` rows.
+
+    Without growth the file is updated in place (a worker that mapped it sees the same rows the
+    record carries); with growth a new file replaces it by rename, so mapped readers keep the
+    old inode."""
+    old = np.load(path, mmap_mode="r+") if path.exists() else None
+    if old is not None and len(old) >= n:
+        old[ids] = rows.astype(old.dtype)
+        old.flush()
+        return
+    dtype = rows.dtype if old is None else old.dtype
+    tail = rows.shape[1:] if old is None else old.shape[1:]
+    new = np.zeros((n, *tail), dtype=dtype)
+    if old is not None:
+        new[: len(old)] = old
+    new[ids] = rows.astype(dtype)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    with open(tmp, "wb") as f:
+        np.save(f, new)
+    tmp.replace(path)
+
+
+def patched(base, ids, rows, n) -> np.ndarray:
+    """``PatchedRows`` typed as the array it stands in for."""
+    return cast(np.ndarray, PatchedRows(base, ids, rows, n))
+
+
+_PAGERANK: dict[str, tuple[int, dict[int, float]]] = {}
+_LOCK = threading.Lock()
+_generation = 0
+
+
+def generation() -> int:
+    """Bumped by every ``apply_patch`` and ``reset``: a snapshot built before it lacks those rows."""
+    return _generation
+
+
+def _bump() -> None:
+    global _generation
+    with _LOCK:
+        _generation += 1
+
+
+def solid_dense(path: str | Path):
+    """``DenseIndex.load(path)`` with any row overlay folded into plain arrays, for the Rust engine.
+
+    The folded index replaces the cached one, so Python reads the same buffer the engine holds and
+    the overlay's base is freed once the previous engine is dropped: one copy per refresh delta, not
+    one per engine. A patch that lands meanwhile keeps its own entry (the caller rebuilds on the
+    bumped ``generation``)."""
+    from lince.index.dense import _INDEXES, DenseIndex
+
+    di = DenseIndex.load(path)
+    if not isinstance(di.vectors, PatchedRows) and not isinstance(di.has, PatchedRows):
+        return di
+    solid = DenseIndex(np.asarray(di.vectors), np.asarray(di.has), di.card)
+    with _LOCK:
+        for key, cur in list(_INDEXES.items()):
+            if cur is di:
+                _INDEXES[key] = solid
+    return solid
+
+
+def overlay_pagerank(base: np.ndarray, graph_dir: str | Path) -> np.ndarray:
+    """PageRank with the refreshed rows of ``graph_dir`` (``base`` as loaded when there are none)."""
+    got = _PAGERANK.get(_key(graph_dir))
+    if not got or not got[1]:
+        return base
+    n, rows = got
+    ids = np.fromiter(rows, dtype=np.int64, count=len(rows))
+    return patched(base, ids, np.asarray([rows[int(i)] for i in ids], dtype=base.dtype), n)
+
+
+def apply_patch(kb, patch: dict) -> None:
+    """Overlay a record's refreshed rows on this process's loaded artefacts."""
+    from lince.artefacts.gnn import GnnIndex
+    from lince.artefacts.types import TypeIndex
+    from lince.index.dense import _INDEXES, DenseIndex
+
+    n = int(patch["n"])
+    for d, p in patch.get("rows", {}).items():
+        ids, vec, has = unpack_rows(p)
+        want = _key(d)
+        with _LOCK:
+            for key, di in list(_INDEXES.items()):
+                if key.split("|")[0] == want:
+                    _INDEXES[key] = DenseIndex(
+                        patched(di.vectors, ids, vec, n + 1),
+                        patched(di.has, ids, has, n + 1),
+                        di.card,
+                    )
+        for key, gi in list(GnnIndex._cache.items()):
+            if _key(key) == want:
+                gi.vectors = patched(gi.vectors, ids, vec, n + 1)
+                gi.has = patched(gi.has, ids, has, n + 1)
+    c = patch.get("coarse")
+    if c is not None and getattr(kb, "_coarse", None) is not None:
+        arr = np.zeros(max(n + 1, len(kb._coarse)), dtype=np.int8)
+        arr[: len(kb._coarse)] = kb._coarse
+        arr[np.asarray(c["ids"], dtype=np.int64)] = np.asarray(c["codes"], dtype=np.int8)
+        kb._coarse = arr
+    for d, p in patch.get("pagerank", {}).items():
+        cur = _PAGERANK.setdefault(_key(d), (n, {}))
+        _PAGERANK[_key(d)] = (max(n, cur[0]), cur[1])
+        cur[1].update(zip(p["ids"], p["values"], strict=True))
+    for d, p in patch.get("types", {}).items():
+        ti = TypeIndex.shared_if_loaded(d)
+        if ti is not None:
+            ti.patch(p["ids"], p["rows"])
+    _bump()
+
+
+def reset(kb) -> None:
+    """Drop every in-process copy of the artefacts so that the next use reads the files again."""
+    from lince.artefacts.gnn import GnnIndex
+    from lince.artefacts.types import TypeIndex
+    from lince.index.dense import _INDEXES
+
+    _INDEXES.clear()
+    GnnIndex._cache.clear()
+    TypeIndex.forget_shared()
+    _PAGERANK.clear()
+    kb._coarse = None
+    _bump()
+    if kb._released:
+        kb.coarse_types()
+        kb.release_connection()
