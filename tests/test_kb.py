@@ -74,14 +74,22 @@ def run(kb, text, **kw):
 
 def test_minimal_example(kb):
     # AGDISTISTest.testMinimalExample
-    got, _ = run(kb, "<entity>Barack Obama</entity> visits <entity>Angela Merkel</entity> in <entity>Berlin</entity>.")
-    assert got == {"Barack Obama": R + "Barack_Obama", "Angela Merkel": R + "Angela_Merkel",
-                   "Berlin": R + "Berlin"}
+    got, _ = run(
+        kb,
+        "<entity>Barack Obama</entity> visits <entity>Angela Merkel</entity> in <entity>Berlin</entity>.",
+    )
+    assert got == {
+        "Barack Obama": R + "Barack_Obama",
+        "Angela Merkel": R + "Angela_Merkel",
+        "Berlin": R + "Berlin",
+    }
 
 
 def test_umlaute(kb):
     # AGDISTISTest.testUmlaute
-    got, _ = run(kb, "<entity>Emperor Taishō</entity> was the 123rd Emperor of <entity>Japan</entity>.")
+    got, _ = run(
+        kb, "<entity>Emperor Taishō</entity> was the 123rd Emperor of <entity>Japan</entity>."
+    )
     assert got == {"Emperor Taishō": R + "Emperor_Taishō", "Japan": R + "Japan"}
 
 
@@ -107,13 +115,18 @@ def test_delta_changes_answer_and_compaction_agrees(kb, tmp_path):
     rem = tmp_path / "rem.nt"
     add = tmp_path / "add.nt"
     rem.write_text(nt([(R + "Berlin", LABEL, "@Berlin")]), encoding="utf-8")
-    add.write_text(nt([
-        (R + "Berlin_Township", LABEL, "@Berlin Township"),
-        (R + "Berlin_Township", ALT, "@Berlin"),
-        (R + "Berlin_Township", TYPE, O + "Place"),
-        (R + "Berlin_Township", O + "country", R + "United_States"),
-        (R + "Berlin_Township", O + "partOf", R + "Berlin,_New_Hampshire"),
-    ]), encoding="utf-8")
+    add.write_text(
+        nt(
+            [
+                (R + "Berlin_Township", LABEL, "@Berlin Township"),
+                (R + "Berlin_Township", ALT, "@Berlin"),
+                (R + "Berlin_Township", TYPE, O + "Place"),
+                (R + "Berlin_Township", O + "country", R + "United_States"),
+                (R + "Berlin_Township", O + "partOf", R + "Berlin,_New_Hampshire"),
+            ]
+        ),
+        encoding="utf-8",
+    )
     info = kb.apply_delta(added=[add], removed=[rem], note="test")
     assert info["version"] == 1 and info["added_edges"] == 2
 

@@ -7,6 +7,7 @@ source. Edges come from the raw Wikidata5M triples (the KB CSR has no relation i
 ids by Q number. Writes x0.npy, hop{1,2}_<group>.npy, logdeg.npy (log1p group degree), ret.npy (2-hop
 return coefficient per group, to remove an entity's own description for inductive evaluation), pca.npz, card.json.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -44,16 +45,22 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(args.kb, read_only=True, config={"memory_limit": "2GB"})
-    ent = con.execute("select id, cast(substr(uri, length('http://www.wikidata.org/entity/') + 2) as bigint) q "
-                      "from entities where uri like 'http://www.wikidata.org/entity/Q%' order by q").fetchnumpy()
+    ent = con.execute(
+        "select id, cast(substr(uri, length('http://www.wikidata.org/entity/') + 2) as bigint) q "
+        "from entities where uri like 'http://www.wikidata.org/entity/Q%' order by q"
+    ).fetchnumpy()
     qs, ids = ent["q"], ent["id"].astype(np.int64)
     n = int(con.execute("select max(id) + 1 from entities").fetchone()[0])
-    n = max(n, np.load(Path(args.dense) / "vectors.npy", mmap_mode="r").shape[0])  # dense rows = ids + 1
+    n = max(
+        n, np.load(Path(args.dense) / "vectors.npy", mmap_mode="r").shape[0]
+    )  # dense rows = ids + 1
     con.close()
     con = duckdb.connect(config={"memory_limit": "2GB"})
-    tr = con.execute(f"select cast(substr(h, 2) as bigint) h, r, cast(substr(t, 2) as bigint) t "
-                     f"from read_csv('{args.triples}', delim='\t', header=false, columns={{'h':'VARCHAR','r':'VARCHAR','t':'VARCHAR'}}) "
-                     f"where h like 'Q%' and t like 'Q%'").fetchnumpy()
+    tr = con.execute(
+        f"select cast(substr(h, 2) as bigint) h, r, cast(substr(t, 2) as bigint) t "
+        f"from read_csv('{args.triples}', delim='\t', header=false, columns={{'h':'VARCHAR','r':'VARCHAR','t':'VARCHAR'}}) "
+        f"where h like 'Q%' and t like 'Q%'"
+    ).fetchnumpy()
     con.close()
 
     def to_id(q):
@@ -67,8 +74,10 @@ def main() -> None:
     ok = (h >= 0) & (t >= 0) & (h != t)
     h, t, g = h[ok].astype(np.int32), t[ok].astype(np.int32), g[ok]
     del tr, rinv
-    print(f"edges {len(h):,} of which per group {np.bincount(g, minlength=len(GROUPS)).tolist()} {time.time() - t0:.0f}s",
-          flush=True)
+    print(
+        f"edges {len(h):,} of which per group {np.bincount(g, minlength=len(GROUPS)).tolist()} {time.time() - t0:.0f}s",
+        flush=True,
+    )
     adj = build_group_adjacency(h, t, g, n)
     del h, t, g
     logdeg = np.stack([np.log1p(np.diff(a.indptr)) for a in adj], 1).astype(np.float16)
@@ -89,26 +98,36 @@ def main() -> None:
     np.savez(out / "pca.npz", mean=mean, comp=comp)
     x0 = np.lib.format.open_memmap(out / "x0.npy", "w+", np.float16, (n, HOP_DIM))
     for lo in range(0, n, args.chunk):
-        d = np.asarray(pv[lo:lo + args.chunk], dtype=np.float32)
-        hv = has[lo:lo + args.chunk]
+        d = np.asarray(pv[lo : lo + args.chunk], dtype=np.float32)
+        hv = has[lo : lo + args.chunk]
         p = unit((d - mean) @ comp) * hv[:, None]
         f = np.zeros((len(d), 32), dtype=np.float32)
-        fc = np.asarray(fr[lo:lo + args.chunk, :32], dtype=np.float32)  # fastrp has one row fewer
-        f[:len(fc)] = unit(fc)
-        x0[lo:lo + args.chunk] = np.hstack([p, f]).astype(np.float16)
+        fc = np.asarray(fr[lo : lo + args.chunk, :32], dtype=np.float32)  # fastrp has one row fewer
+        f[: len(fc)] = unit(fc)
+        x0[lo : lo + args.chunk] = np.hstack([p, f]).astype(np.float16)
     x0.flush()
     print(f"x0 {time.time() - t0:.0f}s", flush=True)
     for k, name in enumerate(GROUPS):
         prev = x0
         for hop in (1, 2):
-            o = np.lib.format.open_memmap(out / f"hop{hop}_{name}.npy", "w+", np.float16, (n, HOP_DIM))
+            o = np.lib.format.open_memmap(
+                out / f"hop{hop}_{name}.npy", "w+", np.float16, (n, HOP_DIM)
+            )
             propagate(adj[k], prev, o, args.chunk)
             o.flush()
             prev = o
         print(f"group {name}: {time.time() - t0:.0f}s", flush=True)
-    card = {"method": "SIGN inputs", "groups": GROUPS, "hops": 2, "hop_dim": HOP_DIM, "rows": n,
-            "x0": "PCA64(potion unit) | FastRP64[:32] unit", "normalisation": "row-normalised, undirected",
-            "seconds": round(time.time() - t0, 1), "created": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    card = {
+        "method": "SIGN inputs",
+        "groups": GROUPS,
+        "hops": 2,
+        "hop_dim": HOP_DIM,
+        "rows": n,
+        "x0": "PCA64(potion unit) | FastRP64[:32] unit",
+        "normalisation": "row-normalised, undirected",
+        "seconds": round(time.time() - t0, 1),
+        "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
     (out / "inputs.json").write_text(json.dumps(card, indent=1))
 
 

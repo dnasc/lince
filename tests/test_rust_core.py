@@ -1,4 +1,5 @@
 """Equivalence of the optional Rust kernels with the Python implementations (synthetic data)."""
+
 import numpy as np
 import pytest
 
@@ -32,7 +33,9 @@ def test_postings_and():
     ent = np.array([10, 11, 12, 0, 0, 12, 14, 0, 0, 15], dtype=np.int32)
     got = rc.postings_and(ptr, lid, [0, 1], kind, -1, ent)
     assert got.tolist() == [11, 12]
-    assert rc.postings_and(ptr, lid, [0, 1], kind, 0, ent).tolist() == [12]  # lids {1,2,5}, kind 0 -> lids 2,5 -> entity 12
+    assert rc.postings_and(ptr, lid, [0, 1], kind, 0, ent).tolist() == [
+        12
+    ]  # lids {1,2,5}, kind 0 -> lids 2,5 -> entity 12
     assert rc.postings_and(ptr, lid, [0, -1], kind, -1, ent).tolist() == []
 
 

@@ -66,8 +66,12 @@ def read_nif(path: str | Path) -> list[Document]:
         doc = docs[ctx]
         b, e = int(begin), int(end)
         docs[ctx].mentions.append(
-            Mention(b, e, str(anchor) if anchor is not None else doc.text[b:e],
-                    str(gold) if gold is not None else None)
+            Mention(
+                b,
+                e,
+                str(anchor) if anchor is not None else doc.text[b:e],
+                str(gold) if gold is not None else None,
+            )
         )
     for d in docs.values():
         d.mentions.sort(key=lambda m: m.start)

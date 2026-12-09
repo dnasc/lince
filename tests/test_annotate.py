@@ -25,13 +25,24 @@ def toy_project(root: Path, no_dense: bool) -> Project:
     cfg = TOY / "config.yaml"
     root.mkdir(parents=True, exist_ok=True)
     if no_dense:  # the Rust engine needs a local model2vec encoder for the dense stage; the toy has the hash encoder
-        text = cfg.read_text().replace("[kg/toy.ttl]", f"[{TOY / 'kg' / 'toy.ttl'}]").replace("\ntrain:", "\ntrain:\n  use: [kge]")
+        text = (
+            cfg.read_text()
+            .replace("[kg/toy.ttl]", f"[{TOY / 'kg' / 'toy.ttl'}]")
+            .replace("\ntrain:", "\ntrain:\n  use: [kge]")
+        )
         cfg = root / "config.yaml"
         cfg.write_text(text)
     proj, _ = build_project(cfg, root / "project", log=quiet)
     build_prior(proj, [TOY / "corpus" / "train.jsonl"])
-    train_project(proj, TOY / "corpus" / "train.jsonl", TOY / "corpus" / "dev.jsonl", log=quiet,
-                  iterations=60, prior_folds=2, threads=2)
+    train_project(
+        proj,
+        TOY / "corpus" / "train.jsonl",
+        TOY / "corpus" / "dev.jsonl",
+        log=quiet,
+        iterations=60,
+        prior_folds=2,
+        threads=2,
+    )
     return Project.open(proj.root)
 
 
@@ -45,7 +56,11 @@ def predictions(out) -> list[dict]:
 
 
 def flat(rows: list[dict]) -> list[tuple]:
-    return [(r["id"], m["start"], m["end"], m["uri"], round(m["score"], 6)) for r in rows for m in r["mentions"]]
+    return [
+        (r["id"], m["start"], m["end"], m["uri"], round(m["score"], 6))
+        for r in rows
+        for m in r["mentions"]
+    ]
 
 
 def test_annotate_jsonl_and_parquet_inputs_agree(project, tmp_path):
@@ -54,8 +69,14 @@ def test_annotate_jsonl_and_parquet_inputs_agree(project, tmp_path):
     write_parquet(docs[:25], tmp_path / "indir" / "a.parquet")
     write_parquet(docs[25:], tmp_path / "indir" / "b.parquet")
     runs = {}
-    for name, src in (("jsonl", TEST), ("parquet", tmp_path / "in.parquet"), ("dir", tmp_path / "indir")):
-        res = annotate_corpus(project, src, tmp_path / name, "fast", batch_size=7, threads=2, log=quiet)
+    for name, src in (
+        ("jsonl", TEST),
+        ("parquet", tmp_path / "in.parquet"),
+        ("dir", tmp_path / "indir"),
+    ):
+        res = annotate_corpus(
+            project, src, tmp_path / name, "fast", batch_size=7, threads=2, log=quiet
+        )
         assert res["docs"] == 50 and res["engine"] == "python" and res["docs_per_s"] > 0
         runs[name] = predictions(tmp_path / name)
     assert flat(runs["jsonl"]) == flat(runs["parquet"]) == flat(runs["dir"])
@@ -63,13 +84,20 @@ def test_annotate_jsonl_and_parquet_inputs_agree(project, tmp_path):
     assert [r["id"] for r in rows] == [d.id for d in docs]  # order kept
     for r, d in zip(rows, docs, strict=True):
         assert r["text"] == d.text
-        assert [(m["start"], m["end"], m["surface"], m["tag"], m["entity"]) for m in r["mentions"]] == \
-               [(m.start, m.end, m.surface, m.tag, m.gold) for m in d.mentions]
+        assert [
+            (m["start"], m["end"], m["surface"], m["tag"], m["entity"]) for m in r["mentions"]
+        ] == [(m.start, m.end, m.surface, m.tag, m.gold) for m in d.mentions]
     ments = [m for r in rows for m in r["mentions"]]
     assert all(m["n_candidates"] is not None for m in ments)
     linked = [m for m in ments if m["entity"]]
-    assert sum(m["uri"] == m["entity"] for m in linked) / len(linked) > 0.6  # the trained ranker works
-    assert pq.read_schema(tmp_path / "jsonl" / "part-00000.parquet").remove_metadata().equals(output_schema())
+    assert (
+        sum(m["uri"] == m["entity"] for m in linked) / len(linked) > 0.6
+    )  # the trained ranker works
+    assert (
+        pq.read_schema(tmp_path / "jsonl" / "part-00000.parquet")
+        .remove_metadata()
+        .equals(output_schema())
+    )
 
 
 def test_partitioning_resume_and_options(project, tmp_path):
@@ -107,14 +135,32 @@ def test_partitioning_resume_and_options(project, tmp_path):
 def test_unlabelled_input_and_cli(project, tmp_path, capsys):
     """Gold is optional: mentions without entity / tag still get predictions; the CLI prints throughput."""
     docs = read_corpus(TEST)[:10]
-    bare = [Document(d.id, d.text, [Mention(m.start, m.end, m.surface) for m in d.mentions]) for d in docs]
+    bare = [
+        Document(d.id, d.text, [Mention(m.start, m.end, m.surface) for m in d.mentions])
+        for d in docs
+    ]
     write_corpus(bare, tmp_path / "bare.parquet")
-    main(["--project", str(project.root), "annotate", str(tmp_path / "bare.parquet"), str(tmp_path / "o"),
-          "--batch-size", "4", "--threads", "2", "--partition-rows", "6"])
+    main(
+        [
+            "--project",
+            str(project.root),
+            "annotate",
+            str(tmp_path / "bare.parquet"),
+            str(tmp_path / "o"),
+            "--batch-size",
+            "4",
+            "--threads",
+            "2",
+            "--partition-rows",
+            "6",
+        ]
+    )
     cap = capsys.readouterr()
     assert "docs/s (python engine)" in cap.out and "part-00001.parquet" in cap.err
     rows = predictions(tmp_path / "o")
-    assert len(rows) == 10 and all(m["entity"] is None and m["tag"] is None for r in rows for m in r["mentions"])
+    assert len(rows) == 10 and all(
+        m["entity"] is None and m["tag"] is None for r in rows for m in r["mentions"]
+    )
     assert any(m["uri"] for r in rows for m in r["mentions"])
 
 
@@ -123,8 +169,15 @@ def test_rust_engine_matches_python(tmp_path_factory):
     proj = toy_project(tmp_path_factory.mktemp("annot_nd"), no_dense=True)
     out = {}
     for engine in ("rust", "python"):
-        res = annotate_corpus(proj, TEST, tmp_path_factory.mktemp(engine), engine=engine, batch_size=16,
-                              threads=2, log=quiet)
+        res = annotate_corpus(
+            proj,
+            TEST,
+            tmp_path_factory.mktemp(engine),
+            engine=engine,
+            batch_size=16,
+            threads=2,
+            log=quiet,
+        )
         assert res["engine"] == engine
         out[engine] = res["output"]
     rust, py = predictions(out["rust"]), predictions(out["python"])
@@ -133,7 +186,9 @@ def test_rust_engine_matches_python(tmp_path_factory):
     # a KB delta overlay in the loaded index makes the engine refuse: auto falls back to Python
     kb = proj.kb(read_only=False)
     kb.apply_delta([str(TOY / "kg" / "delta.nt")], [], "test")
-    proj.refresh(kb, log=quiet)  # static artefacts cover the new entities (else the Python path refuses too)
+    proj.refresh(
+        kb, log=quiet
+    )  # static artefacts cover the new entities (else the Python path refuses too)
     logs = []
     eng = open_engine(proj, kb, "fast", 2, "auto", log=logs.append)
     assert eng.name == "python" and any("overlay" in m for m in logs)

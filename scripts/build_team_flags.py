@@ -20,10 +20,14 @@ import numpy as np
 from lince.adapters import WIKIDATA
 from lince.kb import KnowledgeBase
 
-SPORT = ("football|soccer|cricket|rugby|baseball|basketball|hockey|handball|volleyball|polo|futsal|"
-         "lacrosse|netball|hurling|gaelic|curling")
-PATTERN = (rf"(({SPORT})[a-z ,\-]{{0,40}}(team|club|franchise|squad))|"
-           r"((national|professional|amateur)[a-z ,\-]{0,30}(team|franchise))|(sports? (team|club))")
+SPORT = (
+    "football|soccer|cricket|rugby|baseball|basketball|hockey|handball|volleyball|polo|futsal|"
+    "lacrosse|netball|hurling|gaelic|curling"
+)
+PATTERN = (
+    rf"(({SPORT})[a-z ,\-]{{0,40}}(team|club|franchise|squad))|"
+    r"((national|professional|amateur)[a-z ,\-]{0,30}(team|franchise))|(sports? (team|club))"
+)
 
 
 def main() -> None:
@@ -38,18 +42,28 @@ def main() -> None:
     kb.close()
     con = duckdb.connect()
     con.execute(f"ATTACH '{args.kb}' AS kb (READ_ONLY)")
-    ids = con.sql(f"""
+    ids = (
+        con.sql(f"""
         SELECT e.id FROM read_parquet('{args.descriptions}') d
         JOIN kb.entities e ON e.uri = '{WIKIDATA.node_type}' || d.qid
-        WHERE regexp_matches(lower(left(d.text, 200)), '{PATTERN}')""").to_arrow_table()["id"].to_numpy()
+        WHERE regexp_matches(lower(left(d.text, 200)), '{PATTERN}')""")
+        .to_arrow_table()["id"]
+        .to_numpy()
+    )
     flags = np.zeros(n + 1, dtype=np.uint8)
     flags[ids] = 1
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     np.save(out / "flags.npy", flags)
-    card = {"rule": PATTERN, "text": "lower(first 200 chars of description)", "teams": int(flags.sum()),
-            "rows": n + 1, "kb": {"path": args.kb, "fingerprint": fp},
-            "seconds": round(time.time() - t0, 1), "created": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    card = {
+        "rule": PATTERN,
+        "text": "lower(first 200 chars of description)",
+        "teams": int(flags.sum()),
+        "rows": n + 1,
+        "kb": {"path": args.kb, "fingerprint": fp},
+        "seconds": round(time.time() - t0, 1),
+        "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
     (out / "card.json").write_text(json.dumps(card, indent=1))
     print(json.dumps(card, indent=1))
 

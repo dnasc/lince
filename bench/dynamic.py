@@ -30,7 +30,10 @@ def lat(dis, docs, graph=None):
         t = time.perf_counter()
         dis.run(d, graph)
         out.append((time.perf_counter() - t) * 1e3)
-    return {"p50": round(float(np.percentile(out, 50)), 1), "p90": round(float(np.percentile(out, 90)), 1)}
+    return {
+        "p50": round(float(np.percentile(out, 50)), 1),
+        "p90": round(float(np.percentile(out, 90)), 1),
+    }
 
 
 def bfs_ms(dis, docs, graph):
@@ -98,8 +101,12 @@ def main() -> None:
     res["edges_table_after"] = still
     res["graph_edges_after"] = g1.n_edges()
     removed_gone = sum(
-        not g1.has_edge(ids[s], ids[o]) for s, _, o in rem_rows[:200]
-        if not kb.con.execute("SELECT 1 FROM edges WHERE src=? AND dst=?", [ids[s], ids[o]]).fetchone())
+        not g1.has_edge(ids[s], ids[o])
+        for s, _, o in rem_rows[:200]
+        if not kb.con.execute(
+            "SELECT 1 FROM edges WHERE src=? AND dst=?", [ids[s], ids[o]]
+        ).fetchone()
+    )
     res["removed_edges_checked_gone"] = removed_gone
     res["new_entity_found"] = kb.search_exact(["Novel Entity 3"], LABEL)[0] != []
     res["old_snapshot_unchanged"] = g0.n_edges() == res["base_edges"]

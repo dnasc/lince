@@ -155,9 +155,10 @@ From Python:
 ```python
 from lince.project import Project
 from lince.nif import Document
+
 proj = Project.open("build/kg")
-kb = proj.kb()                                   # read-only, in-memory index loaded
-dis = proj.disambiguator(kb, "fast")             # or "classic" / "quality"
+kb = proj.kb()  # read-only, in-memory index loaded
+dis = proj.disambiguator(kb, "fast")  # or "classic" / "quality"
 results, trace = dis.run(Document.from_annotated("O <entity>Santos</entity> venceu."))
 # HTTP: create_app(kb, writable=False, disambiguator=dis)
 ```
@@ -239,12 +240,23 @@ output, a CMS table of `(article, span, entity id)`), the job is one conversion 
 from lince.corpus import write_jsonl
 from lince.nif import Document, Mention
 
-def to_doc(article) -> Document:                 # plain text + spans from your CMS
-    return Document(article.id, article.text, [
-        Mention(s.start, s.end, article.text[s.start:s.end],
+
+def to_doc(article) -> Document:  # plain text + spans from your CMS
+    return Document(
+        article.id,
+        article.text,
+        [
+            Mention(
+                s.start,
+                s.end,
+                article.text[s.start : s.end],
                 f"http://example.org/kg/resource/{s.entity_slug}" if s.entity_slug else None,
-                s.kind)                           # "PER"/"ORG"/"LOC"/"MISC" or None
-        for s in article.spans])
+                s.kind,
+            )  # "PER"/"ORG"/"LOC"/"MISC" or None
+            for s in article.spans
+        ],
+    )
+
 
 write_jsonl(map(to_doc, articles), "editorial.jsonl")
 ```

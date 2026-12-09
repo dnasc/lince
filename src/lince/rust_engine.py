@@ -22,8 +22,10 @@ def _arrow_utf8(arr: pa.Array) -> tuple[np.ndarray, np.ndarray]:
     else:
         raise TypeError(f"expected a string array, got {arr.type}")
     _, off, data = arr.buffers()
-    offsets = np.frombuffer(off, dtype=odt)[arr.offset:arr.offset + len(arr) + 1]
-    return offsets, (np.frombuffer(data, dtype=np.uint8) if data is not None else np.empty(0, np.uint8))
+    offsets = np.frombuffer(off, dtype=odt)[arr.offset : arr.offset + len(arr) + 1]
+    return offsets, (
+        np.frombuffer(data, dtype=np.uint8) if data is not None else np.empty(0, np.uint8)
+    )
 
 
 def model_json(model_path: str) -> str:
@@ -43,10 +45,17 @@ def model_json(model_path: str) -> str:
     return str(out)
 
 
-def make_engine(kb: KnowledgeBase, dense_path: str | None = None, model_dir: str | None = None,
-                kge_path: str | None = None, model_path: str | None = None,
-                prune_model_path: str | None = None, team_path: str | None = None,
-                doc_context: bool | None = None, **settings):
+def make_engine(
+    kb: KnowledgeBase,
+    dense_path: str | None = None,
+    model_dir: str | None = None,
+    kge_path: str | None = None,
+    model_path: str | None = None,
+    prune_model_path: str | None = None,
+    team_path: str | None = None,
+    doc_context: bool | None = None,
+    **settings,
+):
     """Build an ``lince_core.Engine`` over the base snapshot of ``kb.index``.
 
     Keyword settings go to the engine (prior_k, common_entities, heuristic_expansion,
@@ -69,14 +78,28 @@ def make_engine(kb: KnowledgeBase, dense_path: str | None = None, model_dir: str
         raise ValueError("load the index first (kb.load_index())")
     ov = idx.overlay
     if ov.labels or ov.removed or ov.facts or ov.uris:
-        raise ValueError("MemIndex overlay is not empty: the Rust engine handles the base snapshot only")
+        raise ValueError(
+            "MemIndex overlay is not empty: the Rust engine handles the base snapshot only"
+        )
     dtypes = {
-        "key_hash": np.uint64, "key_lid": np.int32, "l_entity": np.int32, "l_kind": np.int8, "l_len": np.int32,
-        "tok_hash": np.uint64, "tok_ptr": np.int64, "tok_lid": np.int32, "redirect_to": np.int32,
-        "is_disamb": np.bool_, "type_flag": np.int8, "pem_hash": np.uint64, "pem_entity": np.int32,
+        "key_hash": np.uint64,
+        "key_lid": np.int32,
+        "l_entity": np.int32,
+        "l_kind": np.int8,
+        "l_len": np.int32,
+        "tok_hash": np.uint64,
+        "tok_ptr": np.int64,
+        "tok_lid": np.int32,
+        "redirect_to": np.int32,
+        "is_disamb": np.bool_,
+        "type_flag": np.int8,
+        "pem_hash": np.uint64,
+        "pem_entity": np.int32,
         "pem_p": np.float64,
     }
-    arrays = {name: np.ascontiguousarray(getattr(idx, name), dtype=dt) for name, dt in dtypes.items()}
+    arrays = {
+        name: np.ascontiguousarray(getattr(idx, name), dtype=dt) for name, dt in dtypes.items()
+    }
     for name in ("l_text", "uri"):
         arrays[f"{name}_offsets"], arrays[f"{name}_data"] = _arrow_utf8(getattr(idx, name))
     arrays["in_degree"] = np.ascontiguousarray(kb.in_degree(), dtype=np.int64)
@@ -117,7 +140,9 @@ def make_engine(kb: KnowledgeBase, dense_path: str | None = None, model_dir: str
         if kge_path is not None:
             from .dense import DenseIndex
 
-            arrays["kge_vectors"] = np.ascontiguousarray(DenseIndex.load(kge_path).vectors, dtype=np.float16)
+            arrays["kge_vectors"] = np.ascontiguousarray(
+                DenseIndex.load(kge_path).vectors, dtype=np.float16
+            )
         settings["ranker_json"] = model_json(model_path)
         if prune_model_path is not None:
             settings["prune_json"] = model_json(prune_model_path)

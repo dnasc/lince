@@ -9,7 +9,10 @@ from lince.rerank import (
     rerank_choice,
 )
 
-TEXT = "SOCCER - JAPAN GET LUCKY WIN . Japan began the defence of their Asian Cup title with a win. " * 5
+TEXT = (
+    "SOCCER - JAPAN GET LUCKY WIN . Japan began the defence of their Asian Cup title with a win. "
+    * 5
+)
 
 
 def test_title_stops_at_sentence():
@@ -45,7 +48,10 @@ def test_candidate_text():
 
 
 def test_pick_label():
-    assert pick_label(["Russia", "Russian Federation", "ru"], "Russia (Russian: ...) is a country") == "Russia"
+    assert (
+        pick_label(["Russia", "Russian Federation", "ru"], "Russia (Russian: ...) is a country")
+        == "Russia"
+    )
     assert pick_label(["foo"], "bar") == ""
 
 

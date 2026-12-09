@@ -65,10 +65,14 @@ def parse_document(obj: dict, where: str = "") -> Document:
         except (KeyError, TypeError, ValueError) as exc:
             raise CorpusError(f"{where} mention {k}: needs integer start and end") from exc
         if not 0 <= s < e <= len(text):
-            raise CorpusError(f"{where} mention {k}: span ({s}, {e}) outside text of length {len(text)}")
+            raise CorpusError(
+                f"{where} mention {k}: span ({s}, {e}) outside text of length {len(text)}"
+            )
         surface = m.get("surface")
         if surface is not None and surface != text[s:e]:
-            raise CorpusError(f"{where} mention {k}: surface {surface!r} != text[{s}:{e}] = {text[s:e]!r}")
+            raise CorpusError(
+                f"{where} mention {k}: surface {surface!r} != text[{s}:{e}] = {text[s:e]!r}"
+            )
         gold = m.get("entity", m.get("gold"))
         mentions.append(Mention(s, e, text[s:e], gold or None, m.get("tag") or None))
     mentions.sort(key=lambda x: (x.start, x.end))
@@ -104,9 +108,20 @@ def read_jsonl(path: str | Path) -> list[Document]:
 
 
 def to_record(doc: Document) -> dict:
-    return {"id": doc.id, "text": doc.text,
-            "mentions": [{"start": m.start, "end": m.end, "surface": m.surface,
-                          **({"tag": m.tag} if m.tag else {}), "entity": m.gold} for m in doc.mentions]}
+    return {
+        "id": doc.id,
+        "text": doc.text,
+        "mentions": [
+            {
+                "start": m.start,
+                "end": m.end,
+                "surface": m.surface,
+                **({"tag": m.tag} if m.tag else {}),
+                "entity": m.gold,
+            }
+            for m in doc.mentions
+        ],
+    }
 
 
 def write_jsonl(docs: Iterable[Document], path: str | Path) -> int:
@@ -120,9 +135,18 @@ def write_jsonl(docs: Iterable[Document], path: str | Path) -> int:
 
 
 # ----- Parquet ------------------------------------------------------------------------------------
-MENTION_TYPE = pa.struct([("start", pa.int32()), ("end", pa.int32()), ("surface", pa.string()),
-                          ("tag", pa.string()), ("entity", pa.string())])
-CORPUS_SCHEMA = pa.schema([("id", pa.string()), ("text", pa.string()), ("mentions", pa.list_(MENTION_TYPE))])
+MENTION_TYPE = pa.struct(
+    [
+        ("start", pa.int32()),
+        ("end", pa.int32()),
+        ("surface", pa.string()),
+        ("tag", pa.string()),
+        ("entity", pa.string()),
+    ]
+)
+CORPUS_SCHEMA = pa.schema(
+    [("id", pa.string()), ("text", pa.string()), ("mentions", pa.list_(MENTION_TYPE))]
+)
 _COLUMNS = ["id", "text", "mentions"]
 
 
@@ -133,7 +157,9 @@ def docs_to_table(docs: Iterable[Document]) -> pa.Table:
 def table_to_docs(table: pa.Table | pa.RecordBatch, where: str = "") -> list[Document]:
     """Rows of a (possibly partial) corpus table -> validated documents. ``tag`` / ``entity`` / ``surface``
     columns may be missing from the mention struct (pre-marked inputs), ``gold`` is read as ``entity``."""
-    return [parse_document(r, f"{where}[{k}]") for k, r in enumerate(table.select(_COLUMNS).to_pylist())]
+    return [
+        parse_document(r, f"{where}[{k}]") for k, r in enumerate(table.select(_COLUMNS).to_pylist())
+    ]
 
 
 def write_parquet(docs: Iterable[Document], path: str | Path, rows_per_group: int = 2000) -> int:
@@ -154,7 +180,11 @@ def write_parquet(docs: Iterable[Document], path: str | Path, rows_per_group: in
 
 def parquet_files(path: str | Path) -> list[Path]:
     p = Path(path)
-    return [p] if p.is_file() else sorted(q for q in p.rglob("*.parquet") if not q.name.startswith((".", "_")))
+    return (
+        [p]
+        if p.is_file()
+        else sorted(q for q in p.rglob("*.parquet") if not q.name.startswith((".", "_")))
+    )
 
 
 def iter_parquet(path: str | Path, batch_rows: int = 1000) -> Iterator[Document]:
@@ -232,9 +262,14 @@ def corpus_fingerprint(path: str | Path) -> str:
 
 def stats(docs: list[Document]) -> dict:
     ms = [m for d in docs for m in d.mentions]
-    return {"docs": len(docs), "mentions": len(ms), "linked": sum(m.gold is not None for m in ms),
-            "nil": sum(m.gold is None for m in ms), "tagged": sum(m.tag is not None for m in ms),
-            "distinct_entities": len({m.gold for m in ms if m.gold})}
+    return {
+        "docs": len(docs),
+        "mentions": len(ms),
+        "linked": sum(m.gold is not None for m in ms),
+        "nil": sum(m.gold is None for m in ms),
+        "tagged": sum(m.tag is not None for m in ms),
+        "distinct_entities": len({m.gold for m in ms if m.gold}),
+    }
 
 
 # ----- converters ---------------------------------------------------------------------------------
@@ -242,12 +277,14 @@ def aida_to_jsonl(split: str, out: str | Path, root: str = "data/corpus/aida") -
     """AIDA-CoNLL (Hugging Face parquet, Wikidata QIDs) -> JSONL or Parquet (by ``out``'s extension);
     gold = ``…/entity/Q<id>`` URIs."""
     from .aida import read_aida
+
     return write_corpus(read_aida(split, root), out)
 
 
 def nif_to_jsonl(path: str | Path, out: str | Path) -> int:
     """A NIF Turtle file (KORE50, Reuters-128, ...) -> JSONL or Parquet (by ``out``'s extension)."""
     from .nif import read_nif
+
     return write_corpus(read_nif(path), out)
 
 

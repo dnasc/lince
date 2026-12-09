@@ -41,11 +41,28 @@ def test_round_trip_jsonl_parquet_jsonl(tmp_path):
 
 
 def test_round_trip_edge_cases(tmp_path):
-    rows = [{"id": "a", "text": "Olá São Paulo 🙂 e Santos", "mentions": [
-                {"start": 4, "end": 13, "surface": "São Paulo", "tag": "LOC", "entity": "http://x/sp"},
-                {"start": 18, "end": 24, "surface": "Santos", "entity": None}]},
-            {"id": "b", "text": "sem menções", "mentions": []},
-            {"id": "c", "text": "x", "mentions": [{"start": 0, "end": 1, "surface": "x", "entity": None}]}]
+    rows = [
+        {
+            "id": "a",
+            "text": "Olá São Paulo 🙂 e Santos",
+            "mentions": [
+                {
+                    "start": 4,
+                    "end": 13,
+                    "surface": "São Paulo",
+                    "tag": "LOC",
+                    "entity": "http://x/sp",
+                },
+                {"start": 18, "end": 24, "surface": "Santos", "entity": None},
+            ],
+        },
+        {"id": "b", "text": "sem menções", "mentions": []},
+        {
+            "id": "c",
+            "text": "x",
+            "mentions": [{"start": 0, "end": 1, "surface": "x", "entity": None}],
+        },
+    ]
     src = tmp_path / "e.jsonl"
     src.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
     docs = read_corpus(src)
@@ -53,7 +70,9 @@ def test_round_trip_edge_cases(tmp_path):
         write_corpus(docs, tmp_path / f"x.{ext}")
         assert read_corpus(tmp_path / f"x.{ext}") == docs
     write_corpus(read_corpus(tmp_path / "x.parquet"), tmp_path / "again.jsonl")
-    assert logical(tmp_path / "again.jsonl") == rows  # lossless: null gold and empty mentions included
+    assert (
+        logical(tmp_path / "again.jsonl") == rows
+    )  # lossless: null gold and empty mentions included
 
 
 def test_reader_dispatch_directory_and_gz(tmp_path):
@@ -63,7 +82,9 @@ def test_reader_dispatch_directory_and_gz(tmp_path):
     assert read_corpus(tmp_path / "t.jsonl.gz") == docs
     d = tmp_path / "ds"
     write_parquet(docs[:20], d / "part-0.parquet")
-    write_parquet(docs[20:], d / "sub" / "part-1.parquet")  # nested dirs: partitioned dataset layout
+    write_parquet(
+        docs[20:], d / "sub" / "part-1.parquet"
+    )  # nested dirs: partitioned dataset layout
     assert read_corpus(d) == docs
     assert list(iter_corpus(d)) == docs  # streaming reader, same order
     with pytest.raises(CorpusError, match="no such file"):
@@ -76,14 +97,24 @@ def test_reader_dispatch_directory_and_gz(tmp_path):
 def test_parquet_input_variants(tmp_path):
     """Pre-marked inputs: no tag / entity / surface in the struct, or ``gold`` instead of ``entity``."""
     st = pa.struct([("start", pa.int32()), ("end", pa.int32())])
-    t = pa.table({"id": ["a"], "text": ["O Santos venceu"],
-                  "mentions": pa.array([[{"start": 2, "end": 8}]], pa.list_(st))})
+    t = pa.table(
+        {
+            "id": ["a"],
+            "text": ["O Santos venceu"],
+            "mentions": pa.array([[{"start": 2, "end": 8}]], pa.list_(st)),
+        }
+    )
     pq.write_table(t, tmp_path / "bare.parquet")
     (m,) = read_corpus(tmp_path / "bare.parquet")[0].mentions
     assert (m.surface, m.gold, m.tag) == ("Santos", None, None)
     st = pa.struct([("start", pa.int32()), ("end", pa.int32()), ("gold", pa.string())])
-    t = pa.table({"id": ["a"], "text": ["O Santos venceu"],
-                  "mentions": pa.array([[{"start": 2, "end": 8, "gold": "http://x/s"}]], pa.list_(st))})
+    t = pa.table(
+        {
+            "id": ["a"],
+            "text": ["O Santos venceu"],
+            "mentions": pa.array([[{"start": 2, "end": 8, "gold": "http://x/s"}]], pa.list_(st)),
+        }
+    )
     pq.write_table(t, tmp_path / "gold.parquet")
     assert read_corpus(tmp_path / "gold.parquet")[0].mentions[0].gold == "http://x/s"
     pq.write_table(pa.table({"id": ["a"]}), tmp_path / "bad.parquet")
@@ -96,8 +127,13 @@ def test_parquet_input_variants(tmp_path):
 
 def test_validation_applies_to_parquet(tmp_path):
     st = pa.struct([("start", pa.int32()), ("end", pa.int32()), ("surface", pa.string())])
-    t = pa.table({"id": ["a"], "text": ["abc"],
-                  "mentions": pa.array([[{"start": 0, "end": 2, "surface": "zz"}]], pa.list_(st))})
+    t = pa.table(
+        {
+            "id": ["a"],
+            "text": ["abc"],
+            "mentions": pa.array([[{"start": 0, "end": 2, "surface": "zz"}]], pa.list_(st)),
+        }
+    )
     pq.write_table(t, tmp_path / "v.parquet")
     with pytest.raises(CorpusError, match="surface"):
         read_corpus(tmp_path / "v.parquet")

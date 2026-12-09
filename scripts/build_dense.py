@@ -28,11 +28,23 @@ def main() -> None:
     ap.add_argument("--device", default=None)
     ap.add_argument("--max-seq", type=int, default=128, help="token cap (sentence-transformers)")
     ap.add_argument("--fp16", action="store_true", help="half precision for offline encoding")
-    ap.add_argument("--key", choices=["qid", "uri"], default="qid", help="id column of the descriptions parquet")
+    ap.add_argument(
+        "--key", choices=["qid", "uri"], default="qid", help="id column of the descriptions parquet"
+    )
     args = ap.parse_args()
     kb = KnowledgeBase(args.kb, WIKIDATA if args.key == "qid" else Config(), read_only=True)
-    card = build_dense(kb, args.descriptions, args.out, args.model, args.key, args.batch, args.device,
-                       args.max_seq, args.fp16, log=lambda m: print(m, flush=True))
+    card = build_dense(
+        kb,
+        args.descriptions,
+        args.out,
+        args.model,
+        args.key,
+        args.batch,
+        args.device,
+        args.max_seq,
+        args.fp16,
+        log=lambda m: print(m, flush=True),
+    )
     kb.close()
     print(json.dumps(card, indent=1))
 

@@ -24,15 +24,77 @@ import scipy.sparse as sp
 GROUPS = ("type", "geo", "org", "sport", "other")
 REL_GROUP = {
     **dict.fromkeys(("P31", "P279"), 0),
-    **dict.fromkeys(("P17", "P131", "P495", "P19", "P20", "P47", "P276", "P159", "P150", "P27", "P190",
-                     "P30", "P36", "P1376", "P937", "P740", "P291", "P610", "P206", "P205", "P421"), 1),
-    **dict.fromkeys(("P54", "P118", "P463", "P102", "P69", "P108", "P127", "P749", "P355", "P1923", "P286",
-                     "P488", "P859", "P1830", "P1448", "P112", "P169", "P3320", "P39", "P241", "P264"), 2),
-    **dict.fromkeys(("P641", "P1344", "P413", "P2094", "P1532", "P1346", "P1350", "P1351", "P1352",
-                     "P2522", "P3373"), 3),
+    **dict.fromkeys(
+        (
+            "P17",
+            "P131",
+            "P495",
+            "P19",
+            "P20",
+            "P47",
+            "P276",
+            "P159",
+            "P150",
+            "P27",
+            "P190",
+            "P30",
+            "P36",
+            "P1376",
+            "P937",
+            "P740",
+            "P291",
+            "P610",
+            "P206",
+            "P205",
+            "P421",
+        ),
+        1,
+    ),
+    **dict.fromkeys(
+        (
+            "P54",
+            "P118",
+            "P463",
+            "P102",
+            "P69",
+            "P108",
+            "P127",
+            "P749",
+            "P355",
+            "P1923",
+            "P286",
+            "P488",
+            "P859",
+            "P1830",
+            "P1448",
+            "P112",
+            "P169",
+            "P3320",
+            "P39",
+            "P241",
+            "P264",
+        ),
+        2,
+    ),
+    **dict.fromkeys(
+        (
+            "P641",
+            "P1344",
+            "P413",
+            "P2094",
+            "P1532",
+            "P1346",
+            "P1350",
+            "P1351",
+            "P1352",
+            "P2522",
+            "P3373",
+        ),
+        3,
+    ),
 }
 OTHER = len(GROUPS) - 1
-HOP_DIM = 96          # per-entity feature width used in hop blocks: 64 PCA(description) + 32 FastRP
+HOP_DIM = 96  # per-entity feature width used in hop blocks: 64 PCA(description) + 32 FastRP
 SELF_DIM = 256 + 64 + len(GROUPS)  # raw potion + FastRP64 + log-degree per group
 
 
@@ -40,8 +102,9 @@ def rel_group(rel: str) -> int:
     return REL_GROUP.get(rel, OTHER)
 
 
-def build_group_adjacency(h: np.ndarray, t: np.ndarray, g: np.ndarray, n: int,
-                          groups: int = len(GROUPS)) -> list[sp.csr_matrix]:
+def build_group_adjacency(
+    h: np.ndarray, t: np.ndarray, g: np.ndarray, n: int, groups: int = len(GROUPS)
+) -> list[sp.csr_matrix]:
     """Row-normalised (mean aggregator) symmetric adjacency per group from directed edge arrays."""
     out = []
     for k in range(groups):
@@ -60,14 +123,16 @@ def propagate(a: sp.csr_matrix, x, out, chunk: int = 200_000) -> None:
     """out[:] = a @ x chunk by chunk. ``x`` / ``out`` may be float16 memmaps (gathers only the needed rows)."""
     n = a.shape[0]
     for lo in range(0, n, chunk):
-        sub = a[lo:lo + chunk]
+        sub = a[lo : lo + chunk]
         cols, inv = np.unique(sub.indices, return_inverse=True)
         if len(cols) == 0:
-            out[lo:lo + chunk] = 0
+            out[lo : lo + chunk] = 0
             continue
         xc = np.asarray(x[cols], dtype=np.float32)
-        sub = sp.csr_matrix((sub.data, inv.astype(np.int32), sub.indptr), shape=(sub.shape[0], len(cols)))
-        out[lo:lo + chunk] = (sub @ xc).astype(out.dtype)
+        sub = sp.csr_matrix(
+            (sub.data, inv.astype(np.int32), sub.indptr), shape=(sub.shape[0], len(cols))
+        )
+        out[lo : lo + chunk] = (sub @ xc).astype(out.dtype)
 
 
 def return_coefficient(a: sp.csr_matrix) -> np.ndarray:
@@ -82,8 +147,18 @@ def block_layout(groups: int = len(GROUPS), hops: int = 2) -> list[tuple[str, in
 
 # ----- model (torch; imported lazily so serving needs only numpy) ---------------------------------------
 
-def make_model(n_types: int, head_sizes: dict[str, int], width: int = 128, hidden: int = 512,
-               dim: int = 128, ctx_in: int = 1024, dropout: float = 0.1, groups: int = len(GROUPS), hops: int = 2):
+
+def make_model(
+    n_types: int,
+    head_sizes: dict[str, int],
+    width: int = 128,
+    hidden: int = 512,
+    dim: int = 128,
+    ctx_in: int = 1024,
+    dropout: float = 0.1,
+    groups: int = len(GROUPS),
+    hops: int = 2,
+):
     import torch
     from torch import nn
 
@@ -95,12 +170,21 @@ def make_model(n_types: int, head_sizes: dict[str, int], width: int = 128, hidde
             self.groups, self.hops, self.dim = groups, hops, dim
             self.proj_self = nn.Linear(SELF_DIM, width)
             self.proj = nn.ModuleList(nn.Linear(HOP_DIM, width) for _ in range(groups * hops))
-            self.mlp = nn.Sequential(nn.LayerNorm(width * (1 + groups * hops)),
-                                     nn.Linear(width * (1 + groups * hops), hidden), nn.GELU(approximate="tanh"), nn.Dropout(dropout),
-                                     nn.Linear(hidden, dim))
+            self.mlp = nn.Sequential(
+                nn.LayerNorm(width * (1 + groups * hops)),
+                nn.Linear(width * (1 + groups * hops), hidden),
+                nn.GELU(approximate="tanh"),
+                nn.Dropout(dropout),
+                nn.Linear(hidden, dim),
+            )
             self.type_head = nn.Linear(dim, n_types)
             self.heads = nn.ModuleDict({k: nn.Linear(dim, v) for k, v in head_sizes.items()})
-            self.ctx = nn.Sequential(nn.Linear(ctx_in, hidden), nn.GELU(approximate="tanh"), nn.Dropout(dropout), nn.Linear(hidden, dim))
+            self.ctx = nn.Sequential(
+                nn.Linear(ctx_in, hidden),
+                nn.GELU(approximate="tanh"),
+                nn.Dropout(dropout),
+                nn.Linear(hidden, dim),
+            )
             self.log_tau = nn.Parameter(torch.tensor(float(np.log(1 / 0.05))))
 
         def raw(self, xs, hops_x, gmask):
@@ -108,7 +192,7 @@ def make_model(n_types: int, head_sizes: dict[str, int], width: int = 128, hidde
             parts = [self.proj_self(xs)]
             keep = gmask.repeat_interleave(self.hops, dim=1)
             for i, p in enumerate(self.proj):
-                parts.append(p(hops_x[:, i]) * keep[:, i:i + 1])
+                parts.append(p(hops_x[:, i]) * keep[:, i : i + 1])
             return self.mlp(torch.cat(parts, 1))
 
         def embed(self, xs, hops_x, gmask):
@@ -124,18 +208,26 @@ def make_model(n_types: int, head_sizes: dict[str, int], width: int = 128, hidde
 def export_context_tower(model, path: Path) -> None:
     w1, b1 = model.ctx[0].weight, model.ctx[0].bias
     w2, b2 = model.ctx[3].weight, model.ctx[3].bias
-    np.savez(path, w1=w1.detach().cpu().numpy().T, b1=b1.detach().cpu().numpy(),
-             w2=w2.detach().cpu().numpy().T, b2=b2.detach().cpu().numpy())
+    np.savez(
+        path,
+        w1=w1.detach().cpu().numpy().T,
+        b1=b1.detach().cpu().numpy(),
+        w2=w2.detach().cpu().numpy().T,
+        b2=b2.detach().cpu().numpy(),
+    )
 
 
 # ----- serving ---------------------------------------------------------------------------------------
+
 
 class GnnIndex:
     """z vectors (row = KB entity id, float16, zero row = no embedding) and the numpy context tower."""
 
     _cache: ClassVar[dict[str, GnnIndex]] = {}
 
-    def __init__(self, vectors: np.ndarray, has: np.ndarray, tower: dict[str, np.ndarray], card: dict):
+    def __init__(
+        self, vectors: np.ndarray, has: np.ndarray, tower: dict[str, np.ndarray], card: dict
+    ):
         self.vectors, self.has, self.tower, self.card = vectors, has, tower, card
 
     @classmethod
@@ -144,21 +236,31 @@ class GnnIndex:
         if key not in cls._cache:
             p = Path(path)
             z = np.load(p / "tower.npz")
-            cls._cache[key] = cls(np.load(p / "vectors.npy", mmap_mode="r" if mmap else None),
-                                  np.load(p / "has.npy"), {k: z[k].astype(np.float32) for k in z.files},
-                                  json.loads((p / "card.json").read_text()))
+            cls._cache[key] = cls(
+                np.load(p / "vectors.npy", mmap_mode="r" if mmap else None),
+                np.load(p / "has.npy"),
+                {k: z[k].astype(np.float32) for k in z.files},
+                json.loads((p / "card.json").read_text()),
+            )
         return cls._cache[key]
 
     def context_vectors(self, x: np.ndarray) -> np.ndarray:
         """(n, 1024) mention features (etypes.encode_mentions) -> (n, dim) L2-normalised."""
         h = x @ self.tower["w1"] + self.tower["b1"]
-        h = 0.5 * h * (1.0 + np.tanh(0.7978845608 * (h + 0.044715 * h ** 3)))  # gelu (tanh form)
+        h = 0.5 * h * (1.0 + np.tanh(0.7978845608 * (h + 0.044715 * h**3)))  # gelu (tanh form)
         v = h @ self.tower["w2"] + self.tower["b2"]
         return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-12)
 
 
-def gnn_columns(index: GnnIndex, ctx: np.ndarray, cm: np.ndarray, ent: np.ndarray, pv: np.ndarray,
-                groups, n_mentions: int) -> dict[str, np.ndarray]:
+def gnn_columns(
+    index: GnnIndex,
+    ctx: np.ndarray,
+    cm: np.ndarray,
+    ent: np.ndarray,
+    pv: np.ndarray,
+    groups,
+    n_mentions: int,
+) -> dict[str, np.ndarray]:
     """Ranker features for candidate pairs.
 
     ``ctx`` (n_mentions, dim) context-tower vectors; ``cm`` / ``ent`` the pairs' mention and entity;
@@ -197,8 +299,14 @@ def gnn_columns(index: GnnIndex, ctx: np.ndarray, cm: np.ndarray, ent: np.ndarra
         coh_w = np.where(mask, best_w, 0).sum(1) / cnt
         for lo, hi in groups:
             coh_gap[lo:hi] = coh[lo:hi].max() - coh[lo:hi]
-    return {"gnn_sim": sim, "gnn_rank": rank, "gnn_gap": gap, "gnn_coh": coh, "gnn_coh_w": coh_w,
-            "gnn_coh_gap": coh_gap}
+    return {
+        "gnn_sim": sim,
+        "gnn_rank": rank,
+        "gnn_gap": gap,
+        "gnn_coh": coh,
+        "gnn_coh_w": coh_w,
+        "gnn_coh_gap": coh_gap,
+    }
 
 
 GNN_FEATURES = ("gnn_sim", "gnn_rank", "gnn_gap", "gnn_coh", "gnn_coh_w", "gnn_coh_gap")

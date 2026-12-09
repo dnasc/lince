@@ -13,7 +13,7 @@ def test_offsets_and_nil():
     d = to_document(7, text, ents)
     assert d.id == "7"
     assert [m.surface for m in d.mentions] == ["Japan", "Syria", "Zzyzx"]
-    assert all(d.text[m.start:m.end] == m.surface for m in d.mentions)
+    assert all(d.text[m.start : m.end] == m.surface for m in d.mentions)
     assert d.mentions[0].gold == "http://www.wikidata.org/entity/Q17"
     assert d.mentions[2].gold is None
 

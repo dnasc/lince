@@ -7,6 +7,7 @@ bench/train_ranker.py) and writes data/spike/{split}.pkl = (X, y, groups, keys, 
 Train features are reused from the main checkout's cache (identical build); testa / testb are rebuilt
 WITHOUT tag dropout (as at serving), plus testa with dropout 0.3 as a consistency check.
 """
+
 from __future__ import annotations
 
 import json
@@ -37,7 +38,13 @@ def count_inkb(kb, docs) -> int:
 def main() -> None:
     d = json.loads(Path(CARD).read_text())["settings"]
     d = {k: (tuple(v) if isinstance(v, list) else v) for k, v in d.items()}
-    d.update(algorithm="hits", model_path=None, doc_context=True, graph_extra=tuple(GROUPS), drop_features=())
+    d.update(
+        algorithm="hits",
+        model_path=None,
+        doc_context=True,
+        graph_extra=tuple(GROUPS),
+        drop_features=(),
+    )
     kb = KnowledgeBase("data/kb/wd5m.duckdb", WIKIDATA, read_only=True)
     kb.load_index()
     dis = Disambiguator(kb, Settings(**d))
@@ -48,8 +55,11 @@ def main() -> None:
     (out / "feature_names.json").write_text(json.dumps(names))
     chk = pickle.loads(Path(CACHE + "testa_98edaf14d865c22b.pkl").read_bytes())
     mine = build(dis, kb, "testa", 0.3, "full", cache=False)
-    print("testa dropout-0.3 matches cache:", chk[0].shape == mine[0].shape and np.allclose(chk[0], mine[0], atol=1e-4, equal_nan=True),
-          flush=True)
+    print(
+        "testa dropout-0.3 matches cache:",
+        chk[0].shape == mine[0].shape and np.allclose(chk[0], mine[0], atol=1e-4, equal_nan=True),
+        flush=True,
+    )
     for split in ("testa", "testb", "train"):
         if split == "train":
             continue  # train comes from the cache

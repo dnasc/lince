@@ -13,10 +13,39 @@ if not hasattr(core, "duck_hash"):
     pytest.skip("lince_core built without text module", allow_module_level=True)
 
 CASES = [
-    "", " ", "Barack Obama", "BARACK OBAMA", "barack obama", "BarackObama", "Müller-Lüdenscheidt", "São Paulo",
-    "Ångström_unit", "U.S.A.", "#hashtag, ok", "İstanbul", "ΣΊΣΥΦΟΣ", "Straße", "Ⅷ ½ 9ª", "x y\x1fz",
-    "Apple Inc.", "Siemens AG", "Foo Corp", "foo corp", "O'Brien's", "한국어 스카프", "日本語 テスト", "école",
-    "Ǆ ǅ ǆ", "ﬁne ﬂuor", "a_b-c", "Z", "ab", "abcd", "ABCDE", "abcde", "McDonald",
+    "",
+    " ",
+    "Barack Obama",
+    "BARACK OBAMA",
+    "barack obama",
+    "BarackObama",
+    "Müller-Lüdenscheidt",
+    "São Paulo",
+    "Ångström_unit",
+    "U.S.A.",
+    "#hashtag, ok",
+    "İstanbul",
+    "ΣΊΣΥΦΟΣ",
+    "Straße",
+    "Ⅷ ½ 9ª",
+    "x y\x1fz",
+    "Apple Inc.",
+    "Siemens AG",
+    "Foo Corp",
+    "foo corp",
+    "O'Brien's",
+    "한국어 스카프",
+    "日本語 テスト",
+    "école",
+    "Ǆ ǅ ǆ",
+    "ﬁne ﬂuor",
+    "a_b-c",
+    "Z",
+    "ab",
+    "abcd",
+    "ABCDE",
+    "abcde",
+    "McDonald",
 ]
 
 
@@ -34,10 +63,18 @@ def _labels(n=3000):
     con = _db()
     if con is None:
         return []
-    ascii_ = [r[0] for r in con.execute(f"SELECT label FROM labels USING SAMPLE {n} ROWS (reservoir, 1)").fetchall()]
-    uni = [r[0] for r in con.execute(
-        f"SELECT label FROM labels WHERE regexp_matches(label, '[^\\x00-\\x7F]') USING SAMPLE {n} ROWS (reservoir, 2)"
-    ).fetchall()]
+    ascii_ = [
+        r[0]
+        for r in con.execute(
+            f"SELECT label FROM labels USING SAMPLE {n} ROWS (reservoir, 1)"
+        ).fetchall()
+    ]
+    uni = [
+        r[0]
+        for r in con.execute(
+            f"SELECT label FROM labels WHERE regexp_matches(label, '[^\\x00-\\x7F]') USING SAMPLE {n} ROWS (reservoir, 2)"
+        ).fetchall()
+    ]
     return ascii_ + uni
 
 
@@ -64,7 +101,16 @@ def test_ngram_similarity_matches_python(strings):
 
 def test_heuristic_expansion_matches_python():
     rnd = random.Random(1)
-    pool = ["Obama", "Barack Obama", "Barack Hussein Obama", "Merkel", "Angela Merkel", "Obama", "Bush", "Bush"]
+    pool = [
+        "Obama",
+        "Barack Obama",
+        "Barack Hussein Obama",
+        "Merkel",
+        "Angela Merkel",
+        "Obama",
+        "Bush",
+        "Bush",
+    ]
     for _ in range(200):
         ms = [rnd.choice(pool) for _ in range(6)]
         s1, s2 = [], []

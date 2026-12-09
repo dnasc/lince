@@ -10,7 +10,9 @@ from lince.graphfeat import GraphAux, mw_relatedness, pagerank_global, ppr_mass
 def aux_of(g: GraphVersion) -> GraphAux:
     rev = g.base.T.tocsr()
     rev.sort_indices()
-    return GraphAux(np.zeros(g.n, np.float32), rev.indptr.astype(np.int64), rev.indices.astype(np.int32), {})
+    return GraphAux(
+        np.zeros(g.n, np.float32), rev.indptr.astype(np.int64), rev.indices.astype(np.int32), {}
+    )
 
 
 def tiny():
@@ -34,7 +36,9 @@ def test_milne_witten_hub_path_matches_sparse_path():
     aux = aux_of(tiny())
     ents = np.array([0, 4, 6, 3])
     a = mw_relatedness(aux, ents, ents, hub_cap=100)
-    b = mw_relatedness(aux, ents, ents, hub_cap=2)  # entity 0 (in-degree 3) goes through the binary search
+    b = mw_relatedness(
+        aux, ents, ents, hub_cap=2
+    )  # entity 0 (in-degree 3) goes through the binary search
     c = mw_relatedness(aux, ents, ents, hub_cap=1)  # everything with in-degree >= 2 is a hub
     np.testing.assert_allclose(a, b)
     np.testing.assert_allclose(a, c)
@@ -66,7 +70,9 @@ def test_ppr_hub_cap_blocks_expansion():
     aux = aux_of(g)
     restart = np.array([[1.0], [0.0]])
     assert ppr_mass(g, aux, np.array([1, 2]), restart, max_out_degree=None)[1, 0] > 0
-    assert ppr_mass(g, aux, np.array([1, 2]), restart, max_out_degree=2)[1, 0] == 0  # hub not expanded
+    assert (
+        ppr_mass(g, aux, np.array([1, 2]), restart, max_out_degree=2)[1, 0] == 0
+    )  # hub not expanded
 
 
 def test_pagerank_global():
@@ -80,6 +86,7 @@ def test_pagerank_global():
 
 def test_type_coherence_shares_class_through_profile():
     from lince.graphfeat import TypeProfile, type_coherence
+
     # classes: 0 = "basketball team", 1 = "baseball team", 2 = "city"; entities 0 Bulls, 1 White Sox, 2 Lakers, 3 Chicago(city)
     rows = [[0], [1], [0], [2]]
     indptr = np.cumsum([0] + [len(r) for r in rows])
@@ -93,4 +100,6 @@ def test_type_coherence_shares_class_through_profile():
     coh, top = type_coherence(tp, ent, cm, w, 2, [(0, 3), (3, 4)])
     assert coh[0] > 0.99 and coh[1] == 0 and coh[2] == 0  # only the basketball team matches Lakers
     assert top[0] > 0.99 and top[1] == 0
-    assert 0 < coh[3] < 0.5 and top[3] > 0.99  # soft profile of mention 0 is diluted, its top-1 (Bulls) matches
+    assert (
+        0 < coh[3] < 0.5 and top[3] > 0.99
+    )  # soft profile of mention 0 is diluted, its top-1 (Bulls) matches

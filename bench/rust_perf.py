@@ -28,10 +28,23 @@ from lince.rust_engine import annotate_args, make_engine
 
 
 def build(kb, **extra):
-    return make_engine(kb, dense_path="data/kb/dense/potion-base-8M", model_dir="data/raw/models/potion-base-8M",
-                       kge_path="data/kb/kge/fastrp64", model_path="data/kb/ranker_team_yeti.cbm",
-                       prune_model_path="data/kb/prune_potion.cbm", prior_k=30, dense_k=10, dense_pool=5000,
-                       dense_pop=0.05, dense_gate=0.9, context_chars=150, prune_k=10, max_out_degree=200, **extra)
+    return make_engine(
+        kb,
+        dense_path="data/kb/dense/potion-base-8M",
+        model_dir="data/raw/models/potion-base-8M",
+        kge_path="data/kb/kge/fastrp64",
+        model_path="data/kb/ranker_team_yeti.cbm",
+        prune_model_path="data/kb/prune_potion.cbm",
+        prior_k=30,
+        dense_k=10,
+        dense_pool=5000,
+        dense_pop=0.05,
+        dense_gate=0.9,
+        context_chars=150,
+        prune_k=10,
+        max_out_degree=200,
+        **extra,
+    )
 
 
 def trace(eng, work):
@@ -87,8 +100,14 @@ def prefix_check(core, eng, res):
             n += len(ments)
             nd += int((diff > 1e-6).sum())
         c = core.counters(True)
-        out[sp] = {"docs": len(docs), "windows": n, "max_abs_diff": mx, "windows_over_1e-6": nd,
-                   "prefix_windows": c["prefix_windows"], "fallback_windows": c["prefix_fallback"]}
+        out[sp] = {
+            "docs": len(docs),
+            "windows": n,
+            "max_abs_diff": mx,
+            "windows_over_1e-6": nd,
+            "prefix_windows": c["prefix_windows"],
+            "fallback_windows": c["prefix_fallback"],
+        }
         print("prefix check", sp, json.dumps(out[sp]), flush=True)
     res["prefix_check"] = out
 
@@ -97,17 +116,23 @@ def batch_check(core, eng, work, args, res):
     out = []
     ref = [eng.annotate(*w) for w in work]
     for nt in [int(x) for x in args.threads.split(",")]:
+
         def pool():
             with ThreadPoolExecutor(nt) as ex:
                 return list(ex.map(lambda w: eng.annotate(*w), work))
+
         r = {"threads": nt}
         for cache in (False, True):
             core.set_opts(cache=cache)
             eng.clear_cache()
             if cache:
                 pool()  # warm
-            r[f"pool_{'warm' if cache else 'nocache'}_docs_s"] = round(len(work) / timeit(pool, args.repeats), 1)
-            r[f"batch_{'warm' if cache else 'nocache'}_docs_s"] = round(len(work) / timeit(lambda: eng.annotate_batch(work, nt), args.repeats), 1)
+            r[f"pool_{'warm' if cache else 'nocache'}_docs_s"] = round(
+                len(work) / timeit(pool, args.repeats), 1
+            )
+            r[f"batch_{'warm' if cache else 'nocache'}_docs_s"] = round(
+                len(work) / timeit(lambda: eng.annotate_batch(work, nt), args.repeats), 1
+            )
         assert eng.annotate_batch(work, nt) == ref
         r["batch_equals_annotate"] = True
         out.append(r)
@@ -117,7 +142,16 @@ def batch_check(core, eng, work, args, res):
 
 
 STEPS = [  # name, switches (cumulative)
-    ("legacy", {"prefix_encode": False, "block_gbdt": False, "prune_skip": False, "prune_early_exit": False, "cache": False}),
+    (
+        "legacy",
+        {
+            "prefix_encode": False,
+            "block_gbdt": False,
+            "prune_skip": False,
+            "prune_early_exit": False,
+            "cache": False,
+        },
+    ),
     ("+block_gbdt", {"block_gbdt": True}),
     ("+prune_skip", {"prune_skip": True}),
     ("+prune_early_exit", {"prune_early_exit": True}),
@@ -143,9 +177,11 @@ def ab(core, eng, work, args, res):
             row["parity"] = {"same": same, **{k: float(f"{v:.3g}") for k, v in mx.items()}}
             row["counters"] = core.counters(True)
         for nt in threads:
+
             def run_pool():
                 with ThreadPoolExecutor(nt) as ex:
                     list(ex.map(lambda w: eng.annotate(*w), work))
+
             best_cold = float("inf")
             for _ in range(args.repeats):
                 eng.clear_cache()
@@ -170,7 +206,9 @@ def ab(core, eng, work, args, res):
                     eng.annotate(*w)
                 core.profile_enable(False)
                 p = core.profile_take()
-                row[f"profile_{mode}_ms_doc"] = {k: round(v * 1e3 / len(work), 3) for k, v in p.items()}
+                row[f"profile_{mode}_ms_doc"] = {
+                    k: round(v * 1e3 / len(work), 3) for k, v in p.items()
+                }
         res["ab"].append(row)
         print(json.dumps(row), flush=True)
 
@@ -189,9 +227,17 @@ def main() -> None:
     ap.add_argument("--batch", action="store_true")
     ap.add_argument("--stream", action="store_true")
     ap.add_argument("--no-cache", action="store_true")
-    ap.add_argument("--ab", action="store_true", help="cumulative A/B of the runtime switches in one process")
-    ap.add_argument("--prefix-check", action="store_true", help="prefix-sum vs exact context vectors on all AIDA splits")
-    ap.add_argument("--batch-check", action="store_true", help="annotate_batch vs ThreadPoolExecutor scaling")
+    ap.add_argument(
+        "--ab", action="store_true", help="cumulative A/B of the runtime switches in one process"
+    )
+    ap.add_argument(
+        "--prefix-check",
+        action="store_true",
+        help="prefix-sum vs exact context vectors on all AIDA splits",
+    )
+    ap.add_argument(
+        "--batch-check", action="store_true", help="annotate_batch vs ThreadPoolExecutor scaling"
+    )
     ap.add_argument("--json", default=None)
     args = ap.parse_args()
     print("core:", core.__file__, "load:", [round(x, 1) for x in os.getloadavg()], flush=True)
@@ -251,8 +297,12 @@ def main() -> None:
         if args.batch and hasattr(eng, "annotate_batch"):
             if hasattr(eng, "clear_cache"):
                 eng.clear_cache()
-            row["batch_cold_docs_s"] = round(len(work) / timeit(lambda: eng.annotate_batch(work, nt), 1), 1)
-            row["batch_docs_s"] = round(len(work) / timeit(lambda: eng.annotate_batch(work, nt), args.repeats), 1)
+            row["batch_cold_docs_s"] = round(
+                len(work) / timeit(lambda: eng.annotate_batch(work, nt), 1), 1
+            )
+            row["batch_docs_s"] = round(
+                len(work) / timeit(lambda: eng.annotate_batch(work, nt), args.repeats), 1
+            )
         res["levels"].append(row)
         print(json.dumps(row), flush=True)
     if args.profile and prof:
@@ -268,9 +318,17 @@ def main() -> None:
             core.profile_enable(False)
             p = core.profile_take()
             tot = sum(p.values())
-            res["profile_cold_1thread"] = {"wall_s": round(wall, 3), "stages_ms_per_doc":
-                                           {k: round(v * 1e3 / len(work), 3) for k, v in p.items()}}
-            print("profile (cold cache, 1 thread), ms/doc:", json.dumps(res["profile_cold_1thread"]), "sum", round(tot / len(work) * 1e3, 2), flush=True)
+            res["profile_cold_1thread"] = {
+                "wall_s": round(wall, 3),
+                "stages_ms_per_doc": {k: round(v * 1e3 / len(work), 3) for k, v in p.items()},
+            }
+            print(
+                "profile (cold cache, 1 thread), ms/doc:",
+                json.dumps(res["profile_cold_1thread"]),
+                "sum",
+                round(tot / len(work) * 1e3, 2),
+                flush=True,
+            )
             # warm cache
             core.profile_enable(True)
             core.profile_take()
@@ -280,9 +338,15 @@ def main() -> None:
             wall = time.perf_counter() - t
             core.profile_enable(False)
             p = core.profile_take()
-            res["profile_warm_1thread"] = {"wall_s": round(wall, 3), "stages_ms_per_doc":
-                                           {k: round(v * 1e3 / len(work), 3) for k, v in p.items()}}
-            print("profile (warm cache, 1 thread), ms/doc:", json.dumps(res["profile_warm_1thread"]), flush=True)
+            res["profile_warm_1thread"] = {
+                "wall_s": round(wall, 3),
+                "stages_ms_per_doc": {k: round(v * 1e3 / len(work), 3) for k, v in p.items()},
+            }
+            print(
+                "profile (warm cache, 1 thread), ms/doc:",
+                json.dumps(res["profile_warm_1thread"]),
+                flush=True,
+            )
     if args.stream and hasattr(eng, "cache_stats"):
         sdocs = [annotate_args(d) for sp in ("validation", "test", "train") for d in read_aida(sp)]
         eng.clear_cache()
@@ -293,7 +357,11 @@ def main() -> None:
             with ThreadPoolExecutor(4) as ex:
                 list(ex.map(lambda w: eng.annotate(*w), sdocs))
             dt = time.perf_counter() - t
-            out[f"round{rnd}"] = {"docs": len(sdocs), "docs_s": round(len(sdocs) / dt, 1), "cache": eng.cache_stats(True)}
+            out[f"round{rnd}"] = {
+                "docs": len(sdocs),
+                "docs_s": round(len(sdocs) / dt, 1),
+                "cache": eng.cache_stats(True),
+            }
             print("stream", rnd, json.dumps(out[f"round{rnd}"]), flush=True)
         res["stream"] = out
     res["load_after"] = [round(x, 1) for x in os.getloadavg()]

@@ -42,11 +42,14 @@ def preprocess(label: str) -> str:
 # strip_accents = utf8proc STABLE|COMPOSE|STRIPMARK: NFD, drop Mn/Mc/Me, NFC.
 # lower = per code point simple lowercase (first char of Python's full mapping).
 
+
 def _strip_accents(s: str) -> str:
     if s.isascii():
         return s
     d = unicodedata.normalize("NFD", s)
-    return unicodedata.normalize("NFC", "".join(c for c in d if unicodedata.category(c) not in ("Mn", "Mc", "Me")))
+    return unicodedata.normalize(
+        "NFC", "".join(c for c in d if unicodedata.category(c) not in ("Mn", "Mc", "Me"))
+    )
 
 
 def _lower(s: str) -> str:

@@ -30,9 +30,13 @@ from lince.etypes import TypeIndex, encode_mentions
 def title_map(kb: str, lmdb_path: str, prefix: str, keep: np.ndarray) -> dict[str, int]:
     """Wikipedia title -> KB entity id for entities flagged in ``keep``."""
     import lmdb
+
     con = duckdb.connect(kb, read_only=True)
-    ids = {u[len(prefix):]: i for i, u in con.execute("select id, uri from entities").fetchall()
-           if i < len(keep) and keep[i]}
+    ids = {
+        u[len(prefix) :]: i
+        for i, u in con.execute("select id, uri from entities").fetchall()
+        if i < len(keep) and keep[i]
+    }
     out: dict[str, int] = {}
     env = lmdb.open(lmdb_path, readonly=True, lock=False, subdir=False)
     with env.begin() as txn:
@@ -94,8 +98,15 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     np.save(out / "X.npy", np.concatenate(xs))
     np.save(out / "ent.npy", np.concatenate(ents))
-    meta = {"rows_read": n_rows, "kept": n_hit, "distinct_entities": len(seen), "encoder": args.encoder,
-            "files": args.parquet, "max_per_entity": args.max_per_entity, "seconds": round(time.time() - t0, 1)}
+    meta = {
+        "rows_read": n_rows,
+        "kept": n_hit,
+        "distinct_entities": len(seen),
+        "encoder": args.encoder,
+        "files": args.parquet,
+        "max_per_entity": args.max_per_entity,
+        "seconds": round(time.time() - t0, 1),
+    }
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
     print(json.dumps(meta, indent=1))
 

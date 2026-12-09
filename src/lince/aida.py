@@ -14,8 +14,11 @@ from lince.nif import Document, Mention
 
 WIKIDATA_ENTITY = "http://www.wikidata.org/entity/"
 SPLIT_FILES = {
-    "train": "train", "testa": "validation", "validation": "validation",
-    "testb": "test", "test": "test",
+    "train": "train",
+    "testa": "validation",
+    "validation": "validation",
+    "testb": "test",
+    "test": "test",
 }
 
 
@@ -25,8 +28,15 @@ def to_document(doc_id, text: str, entities: list[dict] | None) -> Document:
     for e in entities or []:
         s, t = int(e["start"]), int(e["end"])
         qid = e.get("qid")
-        mentions.append(Mention(s, t, text[s:t], None if qid is None else f"{WIKIDATA_ENTITY}Q{int(qid)}",
-                                e.get("tag")))
+        mentions.append(
+            Mention(
+                s,
+                t,
+                text[s:t],
+                None if qid is None else f"{WIKIDATA_ENTITY}Q{int(qid)}",
+                e.get("tag"),
+            )
+        )
     mentions.sort(key=lambda m: (m.start, m.end))
     return Document(str(doc_id), text, mentions)
 

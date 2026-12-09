@@ -22,15 +22,27 @@ from pathlib import Path
 import numpy as np
 
 # classes that say nothing about what a mention is (entity, abstract object, ...)
-GENERIC = frozenset({"Q35120", "Q488383", "Q4406616", "Q16686448", "Q7184903", "Q151885", "Q24229398"})
+GENERIC = frozenset(
+    {"Q35120", "Q488383", "Q4406616", "Q16686448", "Q7184903", "Q151885", "Q24229398"}
+)
 
-TYPE_FEATURES = ("type_n", "type_sum", "type_mean", "type_cos", "type_ll", "type_max",
-                 "type_ll_gap", "type_cos_gap")
+TYPE_FEATURES = (
+    "type_n",
+    "type_sum",
+    "type_mean",
+    "type_cos",
+    "type_ll",
+    "type_max",
+    "type_ll_gap",
+    "type_cos_gap",
+)
 
 _WS = re.compile(r"\s+")
 
 
-def ancestor_closure(parents: dict[str, list[str]], classes: Iterable[str], hops: int = 4) -> dict[str, frozenset[str]]:
+def ancestor_closure(
+    parents: dict[str, list[str]], classes: Iterable[str], hops: int = 4
+) -> dict[str, frozenset[str]]:
     """class -> itself plus all P279 ancestors within ``hops`` steps (cycle safe)."""
     out: dict[str, frozenset[str]] = {}
     for c in classes:
@@ -50,9 +62,15 @@ def ancestor_closure(parents: dict[str, list[str]], classes: Iterable[str], hops
     return out
 
 
-def build_vocab(entity_classes: Iterable[tuple[int, str]], closure: dict[str, frozenset[str]], n_entities: int,
-                size: int = 1500, min_count: int = 200, max_frac: float = 0.35,
-                generic: frozenset[str] = GENERIC) -> tuple[list[str], np.ndarray, np.ndarray]:
+def build_vocab(
+    entity_classes: Iterable[tuple[int, str]],
+    closure: dict[str, frozenset[str]],
+    n_entities: int,
+    size: int = 1500,
+    min_count: int = 200,
+    max_frac: float = 0.35,
+    generic: frozenset[str] = GENERIC,
+) -> tuple[list[str], np.ndarray, np.ndarray]:
     """(vocab, indptr, indices): CSR multi-hot per entity id (rows 0..n_entities) over the vocabulary.
 
     ``entity_classes`` are (entity id, P31 class) pairs. An entity's types are its classes plus their
@@ -73,8 +91,10 @@ def build_vocab(entity_classes: Iterable[tuple[int, str]], closure: dict[str, fr
         for c in s:
             count[c] = count.get(c, 0) + 1
     typed = max(1, len(full))
-    keep = sorted((c for c, n in count.items() if n >= min_count and n <= max_frac * typed),
-                  key=lambda c: (-count[c], c))[:size]
+    keep = sorted(
+        (c for c, n in count.items() if n >= min_count and n <= max_frac * typed),
+        key=lambda c: (-count[c], c),
+    )[:size]
     ix = {c: i for i, c in enumerate(keep)}
     indptr = np.zeros(n_entities + 2, dtype=np.int64)
     rows: list[list[int]] = [[] for _ in range(n_entities + 1)]
@@ -83,8 +103,11 @@ def build_vocab(entity_classes: Iterable[tuple[int, str]], closure: dict[str, fr
             rows[e] = sorted(ix[c] for c in s if c in ix)
     for e, r in enumerate(rows):
         indptr[e + 1] = indptr[e] + len(r)
-    indices = np.fromiter((i for r in rows for i in r), dtype=np.int16 if len(keep) < 32768 else np.int32,
-                          count=int(indptr[n_entities + 1]))
+    indices = np.fromiter(
+        (i for r in rows for i in r),
+        dtype=np.int16 if len(keep) < 32768 else np.int32,
+        count=int(indptr[n_entities + 1]),
+    )
     return keep, indptr, indices
 
 
@@ -98,11 +121,14 @@ class TypeIndex:
     @classmethod
     def load(cls, path: str | Path) -> TypeIndex:
         p = Path(path)
-        return cls(json.loads((p / "vocab.json").read_text()), np.load(p / "indptr.npy"),
-                   np.load(p / "indices.npy"))
+        return cls(
+            json.loads((p / "vocab.json").read_text()),
+            np.load(p / "indptr.npy"),
+            np.load(p / "indices.npy"),
+        )
 
     def types(self, e: int) -> np.ndarray:
-        return self.indices[self.indptr[e]:self.indptr[e + 1]]
+        return self.indices[self.indptr[e] : self.indptr[e + 1]]
 
     def dense(self, ents: np.ndarray) -> np.ndarray:
         """(len(ents), K) float32 multi-hot."""
@@ -112,13 +138,15 @@ class TypeIndex:
         return out
 
 
-def mention_texts(text: str, start: int, end: int, window: int = 150, near: int = 6) -> tuple[str, str, str, str]:
+def mention_texts(
+    text: str, start: int, end: int, window: int = 150, near: int = 6
+) -> tuple[str, str, str, str]:
     """Strings the typer embeds: window around the mention, the surface, nearest left / right words."""
-    left, right = text[max(0, start - window):start], text[end:end + window]
+    left, right = text[max(0, start - window) : start], text[end : end + window]
     if start - window > 0 and " " in left:
-        left = left[left.index(" ") + 1:]
+        left = left[left.index(" ") + 1 :]
     if end + window < len(text) and " " in right:
-        right = right[:right.rindex(" ")]
+        right = right[: right.rindex(" ")]
     surface = text[start:end]
     win = _WS.sub(" ", f"{left}{surface}{right}").strip()
     lw = _WS.sub(" ", left).split()
@@ -154,8 +182,9 @@ class MentionTyper:
         return 1.0 / (1.0 + np.exp(-np.clip(z, -30, 30)))
 
 
-def type_columns(prob: np.ndarray, cm: np.ndarray, ent: np.ndarray, index: TypeIndex,
-                 groups) -> dict[str, np.ndarray]:
+def type_columns(
+    prob: np.ndarray, cm: np.ndarray, ent: np.ndarray, index: TypeIndex, groups
+) -> dict[str, np.ndarray]:
     """Ranker features for candidate pairs.
 
     ``prob`` is (n_mentions, K) p(type | mention, context); ``cm``/``ent`` give each pair's mention
@@ -171,9 +200,9 @@ def type_columns(prob: np.ndarray, cm: np.ndarray, ent: np.ndarray, index: TypeI
     cols["type_n"] = np.zeros(m)
     eps = 1e-4
     p = np.clip(prob, eps, 1 - eps)
-    logit = np.log(p) - np.log1p(-p)                 # (M, K)
-    base = np.log1p(-p).sum(1)                       # all-types-absent log-likelihood per mention
-    pnorm = np.sqrt((prob ** 2).sum(1)) + 1e-9
+    logit = np.log(p) - np.log1p(-p)  # (M, K)
+    base = np.log1p(-p).sum(1)  # all-types-absent log-likelihood per mention
+    pnorm = np.sqrt((prob**2).sum(1)) + 1e-9
     for r in range(m):
         t = index.types(int(ent[r]))
         if len(t) == 0:
