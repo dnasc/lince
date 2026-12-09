@@ -102,7 +102,7 @@ struct Prefix {
 
 #[pyclass(frozen)]
 pub struct Engine {
-    _keep: Vec<PyObject>,
+    _keep: Vec<Py<PyAny>>,
     uri: Utf8,
     a: Arrays,
     cfg: Cfg,
@@ -139,11 +139,11 @@ fn get_arr<'py>(d: &Bound<'py, PyDict>, name: &str) -> PyResult<Bound<'py, PyAny
 fn view<T: Element>(
     d: &Bound<'_, PyDict>,
     name: &str,
-    keep: &mut Vec<PyObject>,
+    keep: &mut Vec<Py<PyAny>>,
 ) -> PyResult<&'static [T]> {
     let obj = get_arr(d, name)?;
     let arr = obj
-        .downcast::<PyArray1<T>>()
+        .cast::<PyArray1<T>>()
         .map_err(|e| PyValueError::new_err(format!("array '{name}': {e}")))?;
     let ro = arr
         .try_readonly()
@@ -160,11 +160,11 @@ fn view<T: Element>(
 fn view2<T: Element>(
     d: &Bound<'_, PyDict>,
     name: &str,
-    keep: &mut Vec<PyObject>,
+    keep: &mut Vec<Py<PyAny>>,
 ) -> PyResult<(&'static [T], usize, usize)> {
     let obj = get_arr(d, name)?;
     let arr = obj
-        .downcast::<PyArray2<T>>()
+        .cast::<PyArray2<T>>()
         .map_err(|e| PyValueError::new_err(format!("array '{name}': {e}")))?;
     let ro = arr
         .try_readonly()
@@ -179,7 +179,7 @@ fn view2<T: Element>(
     Ok((s, r, c))
 }
 
-fn utf8(d: &Bound<'_, PyDict>, name: &str, keep: &mut Vec<PyObject>) -> PyResult<Utf8> {
+fn utf8(d: &Bound<'_, PyDict>, name: &str, keep: &mut Vec<Py<PyAny>>) -> PyResult<Utf8> {
     let offs_name = format!("{name}_offsets");
     let off = match view::<i32>(d, &offs_name, keep) {
         Ok(o) => Offs::I32(o),
@@ -935,7 +935,7 @@ impl Engine {
         prune_features: Option<Vec<String>>,
         doc_context: bool,
     ) -> PyResult<Self> {
-        let mut k: Vec<PyObject> = Vec::new();
+        let mut k: Vec<Py<PyAny>> = Vec::new();
         let a = Arrays {
             key_hash: view(arrays, "key_hash", &mut k)?,
             key_lid: view(arrays, "key_lid", &mut k)?,
@@ -1087,7 +1087,7 @@ impl Engine {
         }
         let spans: Vec<(usize, usize)> = mentions.iter().map(|m| (m.0, m.1)).collect();
         let tags = tag_codes(&mentions);
-        let (best, _) = py.allow_threads(|| self.annotate_impl(doc_text, &spans, &tags, false));
+        let (best, _) = py.detach(|| self.annotate_impl(doc_text, &spans, &tags, false));
         Ok(best.into_iter().map(|(e, s)| (e as i64, s)).collect())
     }
 
@@ -1127,7 +1127,7 @@ impl Engine {
         }
         let spans: Vec<(usize, usize)> = mentions.iter().map(|m| (m.0, m.1)).collect();
         let tags = tag_codes(&mentions);
-        let (_, tr) = py.allow_threads(|| self.annotate_impl(doc_text, &spans, &tags, true));
+        let (_, tr) = py.detach(|| self.annotate_impl(doc_text, &spans, &tags, true));
         let tr = tr.unwrap();
         let d = PyDict::new(py);
         let mat = |v: Vec<f64>, c: usize| -> PyResult<Bound<'py, PyArray2<f64>>> {
@@ -1226,7 +1226,7 @@ impl Engine {
                 }
             }
         };
-        let out = py.allow_threads(|| {
+        let out = py.detach(|| {
             pool.install(|| {
                 docs.par_iter()
                     .map(|(text, ments)| {
@@ -1277,7 +1277,7 @@ impl Engine {
         Vec<(usize, i32, u8, f64)>,
         Option<Bound<'py, PyArray2<f32>>>,
     )> {
-        let ((per, seeds, priors, meta), qv) = py.allow_threads(|| {
+        let ((per, seeds, priors, meta), qv) = py.detach(|| {
             let spans = char_spans(doc_text, &mentions);
             let qv = self
                 .dense

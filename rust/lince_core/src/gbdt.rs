@@ -419,7 +419,7 @@ impl Gbdt {
         let xs = x
             .as_slice()
             .map_err(|e| PyValueError::new_err(format!("array must be C-contiguous: {e}")))?;
-        let out: Vec<f64> = py.allow_threads(|| {
+        let out: Vec<f64> = py.detach(|| {
             xs.chunks_exact(nf.max(1))
                 .map(|r| self.predict_row(r))
                 .collect()
@@ -444,7 +444,7 @@ impl Gbdt {
         let xs = x
             .as_slice()
             .map_err(|e| PyValueError::new_err(format!("array must be C-contiguous: {e}")))?;
-        let out = py.allow_threads(|| {
+        let out = py.detach(|| {
             let colv: Vec<Vec<f64>> = (0..self.n_features)
                 .map(|f| (0..m).map(|r| xs[r * nf + f]).collect())
                 .collect();

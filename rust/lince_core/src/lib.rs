@@ -38,7 +38,7 @@ fn bfs_subgraph<'py>(
 )> {
     let (ip, ix, sd) = (sl(&indptr)?, sl(&indices)?, sl(&seeds)?);
     let nb = ip.len() as i64 - 1;
-    let out: BfsOut = py.allow_threads(|| {
+    let out: BfsOut = py.detach(|| {
         let mut nodes: Vec<i64> = Vec::with_capacity(sd.len() * 64);
         let mut level: Vec<i8> = Vec::new();
         let mut local: HashMap<i64, i32> = HashMap::with_capacity(sd.len() * 64);
@@ -110,7 +110,7 @@ fn postings_and<'py>(
     l_entity: PyReadonlyArray1<'py, i32>,
 ) -> PyResult<Bound<'py, PyArray1<i64>>> {
     let (ptr, lid, lk, le) = (sl(&tok_ptr)?, sl(&tok_lid)?, sl(&l_kind)?, sl(&l_entity)?);
-    let res: Vec<i64> = py.allow_threads(|| {
+    let res: Vec<i64> = py.detach(|| {
         if token_slots.is_empty() || token_slots.iter().any(|&s| s < 0) {
             return Vec::new();
         }
@@ -165,7 +165,7 @@ fn dense_topk<'py>(
     if ids.iter().any(|&i| i < 0 || i as usize >= n) {
         return Err(PyValueError::new_err("id out of range"));
     }
-    let (oi, os) = py.allow_threads(|| {
+    let (oi, os) = py.detach(|| {
         let mut sc: Vec<f32> = ids
             .iter()
             .map(|&i| {
