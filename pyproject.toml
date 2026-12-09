@@ -72,8 +72,9 @@ ignore = [
 ]
 
 [tool.ruff.lint.mccabe]
-# Ratchet: only goes down. 22 functions are above 10 today, the worst at 23.
-max-complexity = 23
+# Ratchet: only goes down. 17 functions are above 10 today (10 in src); the worst are
+# bench/rust_perf.py:main at 22 and Disambiguator.run at 19.
+max-complexity = 22
 
 [tool.ruff.lint.pylint]
 # Ratchet (2026-12-09): the functions above 50 statements carry `# noqa: PLR0915` in src and a
