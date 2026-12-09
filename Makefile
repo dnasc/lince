@@ -1,4 +1,4 @@
-.PHONY: help sync lint format typecheck deadcode test process-test secrets audit hooks hooks-installed check rust-lint
+.PHONY: help sync lint format typecheck deadcode test diffcov process-test secrets audit hooks hooks-installed check rust-lint
 
 help:  ## List targets
 	@grep -E '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /: /'
@@ -27,8 +27,17 @@ typecheck:  ## basedpyright
 deadcode:  ## vulture on the package
 	uv run vulture src --min-confidence 80
 
-test:  ## pytest with the coverage ratchet
-	uv run pytest --cov --cov-report=term-missing
+test:  ## pytest with the coverage ratchet, random order and a timeout (writes coverage.xml)
+	uv run pytest --cov --cov-report=term-missing --cov-report=xml
+
+# diff-cover diffs against the merge base (three dots), so a stale origin/main only widens the
+# diff: stricter, never looser. `git fetch origin` first, or pass DIFF_BASE=<commit>.
+DIFF_BASE ?= origin/main
+
+diffcov:  ## Coverage of the lines changed since DIFF_BASE (default origin/main), from coverage.xml
+	@git rev-parse --verify --quiet $(DIFF_BASE) >/dev/null \
+	  || { echo "diffcov: $(DIFF_BASE) not found: git fetch origin, or set DIFF_BASE" >&2; exit 1; }
+	uv run diff-cover coverage.xml --compare-branch=$(DIFF_BASE) --fail-under=90
 
 # `gitleaks git`, not `gitleaks dir`: dir mode ignores .gitignore and would walk data/ (the 5 GB
 # KB) and .venv. Staged changes are scanned by the pre-commit hook.
@@ -56,4 +65,4 @@ hooks-installed:
 	@python3 -c 'import os,subprocess as s,sys; g=lambda *a: s.run(["git",*a],capture_output=True,text=True).stdout.strip(); p=os.path.realpath; r=g("rev-parse","--show-toplevel"); m=os.path.dirname(p(os.path.join(r,g("rev-parse","--git-common-dir")))); h=g("config","core.hooksPath"); sys.exit(0 if h and p(os.path.join(r,h)) in {p(os.path.join(r,".githooks")),p(os.path.join(m,".githooks"))} else 1)' \
 	  || { echo "hooks not installed: run make hooks" >&2; exit 1; }
 
-check: hooks-installed lint secrets rust-lint typecheck deadcode test  ## The gate: green before any PR
+check: hooks-installed lint secrets rust-lint typecheck deadcode test diffcov  ## The gate: green before any PR

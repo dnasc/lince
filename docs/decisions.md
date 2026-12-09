@@ -5,6 +5,36 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-09: Changed lines need 90% coverage; tests run in random order with a timeout
+
+Status: active
+
+The total `fail_under = 80` ratchet (entry "The dev-kit gate is adopted...") lets new code ride on
+old coverage, and the refactors queued after it (splitting `disambiguate.py` and the other files
+over 600 lines) move code without adding tests. `make diffcov`, in `make check` after `make test`,
+runs `diff-cover` on the `coverage.xml` that `make test` writes and fails below 90% of the changed
+lines in `src/lince`: new and moved code meets the template's 90% while the total ratchets up.
+The diff is `origin/main...HEAD` plus staged and unstaged changes, so on `main` itself, or on a
+branch without Python changes, it reports "No lines with coverage information" and passes. A stale
+`origin/main` only widens the diff (stricter): `git fetch origin` first, or pass
+`DIFF_BASE=<commit>`. Seen failing: a commit adding an untested function to `src/lince/text.py`
+gave `Missing lines 217-219`, `Coverage: 25%`, `Failure. Coverage is below 90%` (the commit was
+dropped).
+
+pytest-randomly shuffles test order and reseeds `random` and numpy per test. Its first runs
+failed `test_project.py::test_profiles_require_artefacts` with seeds 1, 12345, 987654 and 42: the
+module-scoped `trained` fixture trained into the `project` fixture's directory. It now trains a
+copy; seeds 1, 12345, 987654, 42 and 2024 pass. `tests/conftest.py` prints the seed in the
+summary (`-q` hides randomly's header). Replay: `uv run pytest --randomly-seed=N` (`-p
+no:randomly` restores file order).
+
+pytest-timeout fails any test after 300 s (`--timeout=300` in `addopts`); the slowest test
+without the KB takes 2.2 s and the suite about 20 s. The KB-dependent parity tests in
+`tests/test_rust_engine.py` skip without `data/kb` and were not timed under the limit.
+
+Reopen if: a KB-dependent test hits the timeout (mark it `@pytest.mark.timeout(N)` with the
+measured time), or diff coverage blocks a pure move of code that was already untested.
+
 ## 2026-12-09: main is guarded locally; PRs merge only after ci-local passes
 
 Status: active

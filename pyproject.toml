@@ -37,6 +37,9 @@ dev = [
     "httpx>=0.27",
     "lince-core",
     "inline-snapshot>=0.37.1",
+    "diff-cover>=12.0.0",
+    "pytest-randomly>=5.1.0",
+    "pytest-timeout>=2.4.0",
 ]
 
 [tool.uv.sources]
@@ -82,7 +85,7 @@ known-first-party = ["lince"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q --strict-markers --strict-config"
+addopts = "-q --strict-markers --strict-config --timeout=300"
 
 [tool.coverage.run]
 source = ["src/lince"]
