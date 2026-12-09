@@ -303,8 +303,9 @@ def _main(argv: list[str] | None = None) -> None:
     p.add_argument(
         "--writable",
         action="store_true",
-        help="open the KB read-write and enable /kb/delta and /kb/compact "
-        "(locks the DuckDB file for other processes)",
+        help="enable /kb/delta (and /kb/compact with one worker). One worker holds the "
+        "DuckDB file read-write; with --workers > 1 each delta opens it briefly and every "
+        "worker follows the new version",
     )
 
     args = ap.parse_args(argv)
@@ -397,8 +398,8 @@ def _main(argv: list[str] | None = None) -> None:
 
             set_mmap(True)
         if args.workers > 1:
-            if args.writable or args.serialize or args.no_index:
-                raise SystemExit("--workers > 1 is read-only with the in-memory index")
+            if args.serialize or args.no_index:
+                raise SystemExit("--workers > 1 needs the in-memory index")
             t = str(args.threads_per_worker or 1)
             # children inherit these before importing numpy/catboost/model2vec
             os.environ.update(
@@ -413,6 +414,7 @@ def _main(argv: list[str] | None = None) -> None:
                 LINCE_KB=args.kb,
                 LINCE_WIKIDATA="1" if args.wikidata else "0",
                 LINCE_MMAP="1" if mmap else "0",
+                LINCE_WRITABLE="1" if args.writable else "0",
                 LINCE_SETTINGS=json.dumps(dataclasses.asdict(settings)),
             )
             uvicorn.run(
@@ -478,8 +480,8 @@ def _serve_project(args, mmap: bool) -> None:
         over["kge_path"] = args.kge
     proj = Project.open(args.project)
     if args.workers > 1:
-        if args.writable or args.serialize or args.no_index:
-            raise SystemExit("--workers > 1 is read-only with the in-memory index")
+        if args.serialize or args.no_index:
+            raise SystemExit("--workers > 1 needs the in-memory index")
         proj.settings(args.profile, **over)  # fail early with a readable message
         t = str(args.threads_per_worker or 1)
         os.environ.update(
@@ -492,6 +494,7 @@ def _serve_project(args, mmap: bool) -> None:
             LINCE_PROJECT=str(proj.root),
             LINCE_PROFILE=args.profile,
             LINCE_MMAP="1" if mmap else "0",
+            LINCE_WRITABLE="1" if args.writable else "0",
             LINCE_SETTINGS=json.dumps(over),
         )
         uvicorn.run(

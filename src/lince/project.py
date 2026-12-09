@@ -258,9 +258,15 @@ class Project:
         return Config(node_type=kb["entity_namespace"], edge_type=kb["relation_namespace"])
 
     def kb(
-        self, read_only: bool = True, load_index: bool = True, mmap: bool = False
+        self,
+        read_only: bool = True,
+        load_index: bool = True,
+        mmap: bool = False,
+        lock_timeout: float = 0.0,
     ) -> KnowledgeBase:
-        kb = KnowledgeBase(self.kb_path, self.kb_config(), read_only=read_only)
+        kb = KnowledgeBase(
+            self.kb_path, self.kb_config(), read_only=read_only, lock_timeout=lock_timeout
+        )
         if load_index:
             kb.load_index(mmap=mmap)
         return kb

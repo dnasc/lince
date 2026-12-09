@@ -89,7 +89,8 @@ uv run lince --kb wd.duckdb --wikidata disambiguate \
 uv run lince --kb kb.duckdb delta --add added.nt --remove removed.nt --note "weekly diff"
 uv run lince --kb kb.duckdb compact
 uv run lince --kb kb.duckdb serve --port 8080   # POST /disambiguate, POST /AGDISTIS (form, legacy)
-uv run lince --kb kb.duckdb serve --writable    # also POST /kb/delta, /kb/compact
+uv run lince --kb kb.duckdb serve --writable    # also POST /kb/delta (async job), GET /kb/jobs/{id}, /kb/compact
+uv run lince --kb kb.duckdb serve --workers 4 --writable   # every worker follows new versions
 uv run lince --kb kb.duckdb --wikidata pem data/kb/pem.parquet     # load p(e|m)
 uv run lince --kb kb.duckdb --wikidata serve --algorithm ranker --prior-k 30 \
     --max-out-degree 200 --model data/kb/ranker.cbm                     # best configuration
@@ -304,9 +305,10 @@ base + delta. The old snapshot is unchanged. Global PageRank: 62 iterations cold
 
 ## Known limits and next steps
 
-- `serve` opens the KB read-only; `serve --writable` enables `/kb/delta` and `/kb/compact` but
-  locks the DuckDB file for other processes. Requests are serialised per process (one lock);
-  concurrency was not measured. Next: a writer process that publishes snapshots to readers.
+- `serve --writable` takes inline N-Triples or JSON ops at `POST /kb/delta` (async job, idempotent
+  `batch_id`); with `--workers N` the workers follow new versions through a delta log beside the
+  KB. Requests are serialised per process (one lock); concurrency was not measured. See
+  [docs/own-kg.md](docs/own-kg.md#delta-api).
 - Index build (75–80 s on Wikidata5M) runs once per KB fingerprint; deltas do not rebuild it.
 - `token_df` is approximate after deltas (it only chooses which posting list to read).
 - Ingestion is DuckDB SQL over text. For multi-GB `.bz2`/Turtle dumps, a streaming Rust parser

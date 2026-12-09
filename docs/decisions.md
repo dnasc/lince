@@ -79,3 +79,35 @@ New experiments use `lince experiment`; moving old results would break the paths
 model cards and reports.
 
 Reopen if: a second results layout appears, or the experiment runner is changed anyway.
+
+## 2026-12-09: A delta is replayed by every worker from a log beside the KB, not re-read from DuckDB
+
+Status: active
+
+Question: after `POST /kb/delta`, how do all `serve --workers N` processes serve the new version?
+DuckDB gives one read-write process or many read-only ones, never both, so workers that keep a
+connection block the writer, and a worker cannot watch the file. Chosen:
+
+- Workers load graph and index, then release the DuckDB connection (`KnowledgeBase.follow`). They
+  keep serving from memory.
+- Any worker (or `lince delta`) writes: it takes an exclusive `flock` on `<kb>.deltas/write.lock`,
+  opens the file read-write for the length of one delta, commits one transaction (batch id in the
+  `versions` row), then writes `v<N>.json` (CSR edge changes and the index overlay arguments, the
+  same data the writer uses to update its own snapshot) and moves `HEAD` by atomic rename.
+- Each request starts with `kb.refresh()`: one read of `HEAD`; if it is ahead, replay the missing
+  records in order and publish the new graph and index by reference swap. A missing record (the
+  last 50 are kept, or a crash between commit and publish) makes the worker reload from DuckDB.
+- Jobs are JSON files in `<kb>.duckdb.deltas/jobs/`, so any worker answers `GET /kb/jobs/{id}`; one
+  thread per process runs them in order and the file lock orders them across processes.
+- `versions` gained a nullable `batch_id` column, added by `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
+  when a file is opened read-write; old files keep working and read-only opens do not need it.
+
+Evidence: `tests/test_kb_delta.py` runs two separate processes and a `serve --workers 3` server;
+each reports version 1 and links the new entity after a delta, and all three tests fail when
+`refresh()` is disabled (`uv run pytest tests/test_kb_delta.py`). The poll costs one small file read
+per request (not measured against request latency). Rejected: a per-worker read-only connection
+(blocks the writer); a dedicated writer process (a second deployment unit, and workers still need
+a way to learn the version).
+
+Reopen if: the per-request read shows up in latency (move to a timed poll), deltas grow so large that
+replaying JSON is slower than reloading, or the Rust engine (issue 13) needs the delta in another form.

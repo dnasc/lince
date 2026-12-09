@@ -1,0 +1,347 @@
+"""Inline deltas, batch ids, jobs, and followers in other processes (issue #3)."""
+
+import socket
+import subprocess
+import sys
+import textwrap
+import time
+
+import duckdb
+import pytest
+from fastapi.testclient import TestClient
+
+from lince.api import create_app
+from lince.deltas import spec_from_ops
+from lince.kb import KnowledgeBase
+from tests.test_kb import ALT, BASE, LABEL, O, R, nt
+
+
+def make_kb(tmp_path, index=True) -> KnowledgeBase:
+    f = tmp_path / "base.nt"
+    f.write_text(nt(BASE), encoding="utf-8")
+    kb = KnowledgeBase(tmp_path / "kb.duckdb")
+    kb.ingest([f])
+    if index:
+        kb.load_index()
+    return kb
+
+
+def wait_job(client, job_id, timeout=20.0) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        rec = client.get(f"/kb/jobs/{job_id}").json()
+        if rec["status"] in ("done", "failed"):
+            return rec
+        time.sleep(0.02)
+    raise AssertionError("job did not finish")
+
+
+def link(client, text) -> dict:
+    r = client.post("/disambiguate", json={"text": text}).json()
+    return {e["namedEntity"]: e["disambiguatedURL"] for e in r["entities"]}
+
+
+NEW = R + "Hamburg"
+NEW_NT = f'<{NEW}> <{LABEL}> "Hamburg"@en .\n<{NEW}> <{O}country> <{R}Germany> .\n'
+
+
+@pytest.fixture
+def client(tmp_path):
+    kb = make_kb(tmp_path)
+    with TestClient(create_app(kb)) as c:
+        c.kb = kb  # type: ignore[attr-defined]
+        yield c
+    kb.close()
+
+
+def test_inline_ntriples_is_a_202_job(client):
+    assert link(client, "<entity>Hamburg</entity>") == {"Hamburg": None}
+    r = client.post(
+        "/kb/delta?batch_id=b1&note=hh", content=NEW_NT, headers={"content-type": "text/plain"}
+    )
+    assert r.status_code == 202 and r.headers["location"] == f"/kb/jobs/{r.json()['job_id']}"
+    rec = wait_job(client, r.json()["job_id"])
+    assert rec["status"] == "done" and rec["result"]["version"] == 1
+    assert rec["result"]["added_edges"] == 1 and rec["batch_id"] == "b1"
+    assert link(client, "<entity>Hamburg</entity>") == {"Hamburg": NEW}
+    assert client.get("/kb/stats").json()["version"] == 1
+
+
+def test_json_ops_add_remove_delete_entity(client):
+    ops = [
+        {"op": "add", "s": NEW, "p": LABEL, "literal": "Hamburg", "lang": "en"},
+        {"op": "add", "s": NEW, "p": ALT, "literal": 'Hansestadt "Hamburg"'},
+        {"op": "add", "s": NEW, "p": O + "country", "o": R + "Germany"},
+    ]
+    r = client.post("/kb/delta", json={"ops": ops, "batch_id": "a"})
+    assert r.status_code == 202
+    assert wait_job(client, r.json()["job_id"])["status"] == "done"
+    assert link(client, '<entity>Hansestadt "Hamburg"</entity>') == {'Hansestadt "Hamburg"': NEW}
+
+    r = client.post(
+        "/kb/delta",
+        json={"ops": [{"op": "remove", "s": NEW, "p": ALT, "literal": 'Hansestadt "Hamburg"'}]},
+    )
+    assert wait_job(client, r.json()["job_id"])["status"] == "done"
+    assert link(client, '<entity>Hansestadt "Hamburg"</entity>') == {'Hansestadt "Hamburg"': None}
+
+    # Berlin is the object of Merkel's residence, the subject of its country and label rows,
+    # and the target of a redirect-like disambiguation page
+    g0 = client.kb.graph  # type: ignore[attr-defined]
+    r = client.post("/kb/delta", json={"ops": [{"op": "delete_entity", "entity": R + "Berlin"}]})
+    rec = wait_job(client, r.json()["job_id"])
+    assert rec["status"] == "done", rec.get("error")
+    assert rec["result"]["removed_edges"] >= 2
+    con = client.kb.con  # type: ignore[attr-defined]
+    ids = client.kb.ids([R + "Berlin"])  # type: ignore[attr-defined]
+    b = ids[R + "Berlin"]
+    for sql in (
+        "SELECT count(*) FROM edges WHERE src = ? OR dst = ?",
+        "SELECT count(*) FROM labels WHERE entity = ? OR entity = ?",
+        "SELECT count(*) FROM types WHERE entity = ? OR entity = ?",
+        "SELECT count(*) FROM disamb WHERE entity = ? OR target = ?",
+    ):
+        assert con.execute(sql, [b, b]).fetchone()[0] == 0, sql
+    assert link(client, "<entity>Berlin</entity>")["Berlin"] != R + "Berlin"
+    assert g0.version < client.kb.graph.version  # type: ignore[attr-defined]
+
+
+def test_batch_id_is_idempotent_and_logged(client):
+    body = {
+        "ops": [{"op": "add", "s": NEW, "p": LABEL, "literal": "Hamburg", "lang": "en"}],
+        "batch_id": "once",
+    }
+    first = wait_job(client, client.post("/kb/delta", json=body).json()["job_id"])
+    again = wait_job(client, client.post("/kb/delta", json=body).json()["job_id"])
+    assert first["result"]["version"] == again["result"]["version"] == 1
+    assert first["result"]["duplicate"] is False and again["result"]["duplicate"] is True
+    assert client.get("/kb/stats").json()["version"] == 1
+    rows = client.kb.con.execute(
+        "SELECT version, batch_id FROM versions ORDER BY version"
+    ).fetchall()  # type: ignore[attr-defined]
+    assert rows == [(0, None), (1, "once")]
+
+
+def test_job_failure_and_validation(client):
+    r = client.post("/kb/delta", json={"added": ["/no/such/file.nt"], "async": True})
+    assert r.status_code == 202
+    rec = wait_job(client, r.json()["job_id"])
+    assert rec["status"] == "failed" and "no/such/file.nt" in rec["error"]
+    assert client.get("/kb/stats").json()["version"] == 0  # rolled back, nothing published
+    assert client.get("/kb/jobs/0123456789abcdef").status_code == 404
+    assert client.get("/kb/jobs/..%2Fx").status_code == 404
+    for bad in (
+        {"ops": [{"op": "frob"}]},
+        {"ops": [{"op": "add", "s": NEW, "p": LABEL}]},
+        {"ops": [{"op": "delete_entity", "entity": "has space"}]},
+        {"ops": "nope"},
+    ):
+        assert client.post("/kb/delta", json=bad).status_code == 400, bad
+    assert (
+        client.post(
+            "/kb/delta", content=b"\xff", headers={"content-type": "text/plain"}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/kb/delta?mode=zap", content="x", headers={"content-type": "text/plain"}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/kb/delta", content="[]", headers={"content-type": "application/json"}
+        ).status_code
+        == 400
+    )
+
+
+def test_path_form_is_still_synchronous(client, tmp_path):
+    f = tmp_path / "add.nt"
+    f.write_text(NEW_NT, encoding="utf-8")
+    r = client.post("/kb/delta", json={"added": [str(f)], "note": "paths"})
+    assert r.status_code == 200 and r.json()["version"] == 1
+    assert client.post("/kb/delta", json={"added": ["/no/such.nt"]}).status_code == 500
+    r = client.post(
+        "/kb/delta?mode=remove", content=NEW_NT, headers={"content-type": "application/n-triples"}
+    )
+    assert wait_job(client, r.json()["job_id"])["status"] == "done"
+    assert link(client, "<entity>Hamburg</entity>") == {"Hamburg": None}
+
+
+def test_old_kb_file_gets_the_batch_id_column(tmp_path):
+    path = tmp_path / "old.duckdb"
+    con = duckdb.connect(str(path))
+    con.execute(
+        "CREATE TABLE versions (version INTEGER, created TIMESTAMP, added BIGINT, removed BIGINT, note VARCHAR)"
+    )
+    con.execute("INSERT INTO versions VALUES (0, now(), 1, 0, 'old')")
+    con.close()
+    kb = KnowledgeBase(path)
+    cols = [r[0] for r in kb.con.execute("DESCRIBE versions").fetchall()]
+    assert cols[-1] == "batch_id"
+    assert kb.con.execute("SELECT batch_id FROM versions").fetchall() == [(None,)]
+    kb.close()
+    KnowledgeBase(path, read_only=True).close()  # idempotent, and read-only opens still work
+
+
+def test_spec_from_ops_orders_nothing_but_collects():
+    spec = spec_from_ops(
+        {
+            "ops": [
+                {"op": "delete_entity", "entity": NEW},
+                {"op": "add", "s": NEW, "p": LABEL, "literal": "é\n"},
+            ]
+        }
+    )
+    assert spec.delete_entities == [NEW] and '"é\\n"' in spec.added_nt
+
+
+def test_follower_replays_delta_and_refuses_compaction(tmp_path):
+    kb = make_kb(tmp_path)
+    kb.close()
+    kb = KnowledgeBase(tmp_path / "kb.duckdb", read_only=True)
+    kb.load_index()
+    app = create_app(kb, writable=True)
+    kb.follow()
+    with TestClient(app) as c:
+        assert c.get("/kb/stats").json()["version"] == 0
+        r = c.post("/kb/delta", content=NEW_NT, headers={"content-type": "text/plain"})
+        assert wait_job(c, r.json()["job_id"])["status"] == "done"
+        assert c.get("/kb/stats").json()["version"] == 1
+        assert link(c, "<entity>Hamburg</entity>") == {"Hamburg": NEW}
+        assert c.post("/kb/compact").status_code == 409
+        # a record pruned or lost: the follower reloads from DuckDB instead of diverging
+        kb2 = KnowledgeBase(tmp_path / "kb.duckdb")
+        kb2.apply_delta(
+            removed=[], added=[_nt_file(tmp_path, f'<{R}Kiel> <{LABEL}> "Kiel"@en .\n')]
+        )
+        kb2.close()
+        (tmp_path / "kb.duckdb.deltas" / "v00000002.json").unlink()
+        assert c.get("/kb/stats").json()["version"] == 2
+        assert link(c, "<entity>Kiel</entity>") == {"Kiel": R + "Kiel"}
+    kb.close()
+
+
+def _nt_file(tmp_path, text):
+    f = tmp_path / f"extra{time.monotonic_ns()}.nt"
+    f.write_text(text, encoding="utf-8")
+    return f
+
+
+FOLLOWER = textwrap.dedent(
+    """
+    import sys
+    from lince.disambiguate import Disambiguator, Settings
+    from lince.kb import KnowledgeBase
+    from lince.nif import Document
+
+    kb = KnowledgeBase(sys.argv[1], read_only=True)
+    kb.load_index()
+    d = Disambiguator(kb, Settings())
+    kb.follow()
+    print("ready", kb.version, flush=True)
+    sys.stdin.readline()
+    kb.refresh()
+    res, _ = d.run(Document.from_annotated("<entity>Hamburg</entity>"))
+    print("seen", kb.version, res[0].uri, flush=True)
+    """
+)
+
+
+def test_other_process_sees_the_new_version(tmp_path):
+    make_kb(tmp_path).close()
+    path = str(tmp_path / "kb.duckdb")
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", FOLLOWER, path],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(2)
+    ]
+    try:
+        for p in procs:
+            assert p.stdout is not None
+            assert p.stdout.readline().split() == ["ready", "0"]
+        # both readers are up and hold no DuckDB lock, so a writer can open the file
+        w = KnowledgeBase(path, lock_timeout=5)
+        w.apply_delta(added=[_nt_file(tmp_path, NEW_NT)], batch_id="x")
+        w.close()
+        for p in procs:
+            out, _ = p.communicate("go\n", timeout=60)
+            assert out.split() == ["seen", "1", NEW]
+    finally:
+        for p in procs:
+            p.kill()
+            p.wait()
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_multi_worker_server_serves_new_version_from_every_worker(tmp_path):
+    make_kb(tmp_path, index=False).close()
+    port = free_port()
+    server = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "lince.cli",
+            "--kb",
+            str(tmp_path / "kb.duckdb"),
+            "serve",
+            "--workers",
+            "3",
+            "--writable",
+            "--port",
+            str(port),
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    base = f"http://127.0.0.1:{port}"
+    import httpx
+
+    try:
+        deadline = time.monotonic() + 90
+        while True:
+            try:
+                if httpx.get(f"{base}/kb/stats", timeout=2).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                pass
+            assert time.monotonic() < deadline and server.poll() is None, "server did not start"
+            time.sleep(0.2)
+        r = httpx.post(
+            f"{base}/kb/delta?batch_id=mw", content=NEW_NT, headers={"content-type": "text/plain"}
+        )
+        assert r.status_code == 202
+        job = r.json()["job_id"]
+        rec: dict = {}
+        for _ in range(200):
+            rec = httpx.get(f"{base}/kb/jobs/{job}").json()
+            if rec["status"] in ("done", "failed"):
+                break
+            time.sleep(0.1)
+        assert rec["status"] == "done", rec
+        # fresh connections spread over the workers; every one must answer with version 1
+        for _ in range(30):
+            with httpx.Client() as c:
+                assert c.get(f"{base}/kb/stats").json()["version"] == 1
+                out = c.post(
+                    f"{base}/disambiguate", json={"text": "<entity>Hamburg</entity>"}
+                ).json()
+                assert out["entities"][0]["disambiguatedURL"] == NEW and out["kb_version"] == 1
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait()
