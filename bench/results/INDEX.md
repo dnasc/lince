@@ -1,0 +1,76 @@
+# bench/results index
+
+What each result file in this folder answers, when it was written and where it is written up.
+These folders stay where they are (`docs/decisions.md`, 2026-12-09, "Existing result folders
+stay where they are"); new experiments go through `lince experiment` into `experiments/<name>/`.
+Dates and commits come from `git log --diff-filter=A -- bench/results`. Single files are named
+`<corpus>_<kb>_<config>.json` and written by `bench/evaluate.py --json` unless noted.
+
+Accuracy on AIDA testb in any file here is superseded by config D, 90.11 ± 0.35
+(`experiments/ablation_d/results.md`).
+
+## Folders
+
+| folder | question | date (commit) | written up |
+|---|---|---|---|
+| `combo/` | which combination of feature groups is the stage-2 ranker (config D), and what a reranker adds on top | 2026-12-09 (`293368b`) | `combo/summary.md` |
+| `graph/` | ablation of graph features (coherence, FastRP, in-degree) and the optional PageRank, PPR, Milne-Witten and type-coherence groups, per corpus | 2026-12-09 (`01dc62e`) | commit message `01dc62e` only |
+| `gnn/` | relational-SIGN GNN features in the ranker (with, without, GNN only, seeds) | 2026-12-09 (`01dc62e`) | commit message `01dc62e` only |
+| `lev/` | accuracy levers: team flags, YetiRank, document context, second pass, coref, fine types; two Rust throughput runs (`rust_*.json`) | 2026-12-08 (`cc7e30d`, `757e8ec`, `70552c8`) | commit messages only; superseded by `combo/summary.md` |
+| `neural/` | neural scorer and collective attention vs the GBDT (`runs.jsonl`) | 2026-12-09 (`438a9e1`) | `docs/spikes/2026-12-09-neural-scorer.md` |
+
+## Files
+
+| file | question | date (commit) | written up |
+|---|---|---|---|
+| `aida_testb_wd5m_hits_k0.json` | Java-equivalent HITS on AIDA testb | 2026-12-08 (`bf1650a`) | `docs/spikes/2026-12-08-aida-prior-ranker.md` |
+| `aida_testb_wd5m_pagerank_k0.json` | PageRank on AIDA testb | 2026-12-08 (`bf1650a`) | same |
+| `aida_testb_wd5m_coherence_k0.json` | coherence on AIDA testb | 2026-12-08 (`bf1650a`) | same |
+| `aida_testb_wd5m_prior_p30.json` | rank by prior p(e\|m), top 30 | 2026-12-08 (`bf1650a`) | same |
+| `aida_testb_wd5m_hybrid_p30.json` | log prior + 2·coherence | 2026-12-08 (`bf1650a`) | same |
+| `aida_testb_wd5m_ranker_p30.json` | CatBoost ranker with prior, hub cap 200 | 2026-12-08 (`bf1650a`) | same |
+| `kore50_wd5m_ranker_p30.json` | that ranker out of domain, KORE50 | 2026-12-08 (`14f2e14`) | same |
+| `reuters128_wd5m_ranker_p30.json` | that ranker out of domain, Reuters-128 | 2026-12-08 (`14f2e14`) | same |
+| `aida_testb_wd5m_ranker_types.json` | + coarse type vs NER tag | 2026-12-08 (`980a7ae`) | `docs/spikes/2026-12-08-context-types-fastrp.md` |
+| `aida_testb_wd5m_ranker_potion.json` | + dense context, potion-base-8M | 2026-12-08 (`980a7ae`) | same |
+| `aida_testb_wd5m_ranker_potion_kge.json` | + FastRP coherence, AIDA testb | 2026-12-08 (`980a7ae`) | same |
+| `kore50_wd5m_ranker_potion_kge.json` | same model, KORE50 | 2026-12-08 (`980a7ae`) | same |
+| `reuters128_wd5m_ranker_potion_kge.json` | same model, Reuters-128 | 2026-12-08 (`980a7ae`) | same |
+| `aida_testb_wd5m_ranker_minilm_kge.json` | all-MiniLM-L6-v2 instead of potion, AIDA testb | 2026-12-08 (`980a7ae`) | same |
+| `kore50_wd5m_ranker_minilm_kge.json` | same, KORE50 | 2026-12-08 (`980a7ae`) | same |
+| `reuters128_wd5m_ranker_minilm_kge.json` | same, Reuters-128 | 2026-12-08 (`980a7ae`) | same |
+| `aida_testb_wd5m_ranker_p10_bfs.json` | two-stage ranking (prune to 10) with BFS coherence | 2026-12-08 (`2597ddf`) | commit message `2597ddf` only |
+| `aida_testb_wd5m_ranker_p10_fast.json` | two-stage ranking with candidate-only coherence (no BFS) | 2026-12-08 (`2597ddf`) | `docs/reviews/2026-12-09-aida-testb-errors/report.md` (the model it analyses) |
+| `embed_bench.json` | speed, memory and sample quality of candidate text encoders (`bench/embed_bench.py`) | 2026-12-08 (`980a7ae`) | not written up |
+| `load_serialized.json` | HTTP load test with the old global lock (`bench/load_test.py`) | 2026-12-08 (`980a7ae`) | `docs/spikes/2026-12-08-http-concurrency.md` |
+| `load_threads.json` | load test, one process with threads; overwritten in `b4d8dab` | 2026-12-08 (`980a7ae`, `b4d8dab`) | `docs/spikes/2026-12-08-http-concurrency.md` (version at `980a7ae`), `docs/spikes/2026-12-08-multiprocess-serving.md` (current) |
+| `load_workers2.json` | load test, 2 workers; overwritten in `b4d8dab` | 2026-12-08 (`980a7ae`, `b4d8dab`) | same two spikes |
+| `load_workers4.json` | load test, 4 workers, shared mmap | 2026-12-08 (`b4d8dab`) | `docs/spikes/2026-12-08-multiprocess-serving.md` |
+| `load_workers6.json` | load test, 6 workers, shared mmap | 2026-12-08 (`b4d8dab`) | same |
+| `rust_spike.json` | Rust vs Python for BFS, posting-list AND and dense top-k (`bench/rust_spike.py`) | 2026-12-08 (`2597ddf`) | commit message `2597ddf` only |
+| `compare_systems.json` | ReFinED (and DBpedia Spotlight, not run) against Lince on AIDA testb | 2026-12-08 (`5984679`) | commit message `5984679` only |
+| `rerank_minilm6b.json` | gated cross-encoder reranker on AIDA (window, weight, threshold sweeps) | 2026-12-08 (`70552c8`) | commit message `70552c8` only |
+| `rerank_speed.json` | reranker accuracy, latency and throughput after the speed work | 2026-12-09 (`01dc62e`) | cited by `combo/summary.md` |
+| `tantivy_spike.json` | tantivy vs the numpy MemIndex for candidate lookup (`bench/tantivy_spike.py`) | 2026-12-08 (`c777c67`) | `docs/spikes/2026-12-08-tantivy-vs-memindex.md` |
+| `dynamic_wd5m.json` | a delta on the full Wikidata5M KB (`bench/dynamic.py`) | 2026-12-08 (`c777c67`) | `docs/spikes/2026-12-08-dynamic-kb.md` |
+| `kore50_wd5m_hits_k0_mem.json` | Java-equivalent HITS, KORE50, in-memory index | 2026-12-08 (`c777c67`) | `docs/spikes/2026-12-08-java-equivalent-accuracy.md`, `docs/spikes/2026-12-08-memindex-latency.md` |
+| `kore50_wd5m_pagerank_k0_mem.json` | PageRank, KORE50, in-memory index | 2026-12-08 (`c777c67`) | `docs/spikes/2026-12-08-memindex-latency.md` |
+| `reuters128_wd5m_hits_k0_mem.json` | Java-equivalent HITS, Reuters-128, in-memory index | 2026-12-08 (`c777c67`) | same |
+| `kore50_wd5m_hits.json` | HITS, KORE50, SQL lookups (an early latency step) | 2026-12-08 (`c777c67`) | same |
+| `kore50_wd5m_hits_k0.json` | HITS, KORE50, SQL lookups | 2026-12-08 (`c777c67`) | `docs/spikes/2026-12-08-aida-prior-ranker.md` (OOD baseline), latency spike |
+| `kore50_wd5m_pagerank_k0.json` | PageRank, KORE50, SQL lookups | 2026-12-08 (`c777c67`) | not written up |
+| `kore50_wd5m_coherence_k0.json` | coherence, KORE50 | 2026-12-08 (`c777c67`) | not written up |
+| `kore50_wd5m_coherence_k10.json` | partial names k=10 + coherence, KORE50 | 2026-12-08 (`c777c67`) | not written up |
+| `kore50_wd5m_coherence_k30.json` | partial names k=30 + coherence, KORE50 | 2026-12-08 (`c777c67`) | `docs/spikes/2026-12-08-java-equivalent-accuracy.md` |
+| `kore50_wd5m_hits_k10.json` | partial names k=10 + HITS, KORE50 | 2026-12-08 (`c777c67`) | same |
+| `kore50_wd5m_hits_partial10.json` | partial names k=10 + HITS, KORE50 (earlier run, same accuracy) | 2026-12-08 (`c777c67`) | not written up |
+| `kore50_wd5m_hits_partial30.json` | partial names k=30 + HITS, KORE50 | 2026-12-08 (`c777c67`) | not written up |
+| `reuters128_wd5m_hits_k0.json` | Java-equivalent HITS, Reuters-128, SQL lookups | 2026-12-08 (`c777c67`) | `docs/spikes/2026-12-08-java-equivalent-accuracy.md`, AIDA prior spike (OOD baseline) |
+| `reuters128_wd5m_hits_k10.json` | partial names k=10 + HITS, Reuters-128 | 2026-12-08 (`c777c67`) | `docs/spikes/2026-12-08-java-equivalent-accuracy.md` |
+| `reuters128_wd5m_pagerank_k0.json` | PageRank, Reuters-128 | 2026-12-08 (`c777c67`) | not written up |
+| `reuters128_wd5m_coherence_k0.json` | coherence, Reuters-128 | 2026-12-08 (`c777c67`) | not written up |
+| `reuters128_wd5m_coherence_k10.json` | partial names k=10 + coherence, Reuters-128 | 2026-12-08 (`c777c67`) | not written up |
+| `reuters128_wd5m_coherence_k30.json` | partial names k=30 + coherence, Reuters-128 | 2026-12-08 (`c777c67`) | not written up |
+| `kore50_dbpedia_hits_k0.json` | Java-equivalent HITS on the DBpedia SPARQL subset | 2026-12-08 (`c777c67`) | `docs/spikes/2026-12-08-java-equivalent-accuracy.md` |
+| `kore50_dbpedia_pagerank_k0.json` | PageRank on the DBpedia subset | 2026-12-08 (`c777c67`) | same |
+| `kore50_dbpedia_coherence_k0.json` | coherence on the DBpedia subset | 2026-12-08 (`c777c67`) | not written up |

@@ -1,6 +1,7 @@
-# Architecture (2026-12-09)
+# Architecture
 
-Three views: the big picture, the per-document inference pipeline, and the offline build and training.
+Three views (the big picture, the per-document inference pipeline, the offline build and
+training), then the storage and versioned graph, and fidelity to the Java AGDISTIS code.
 
 Legend: grey = inputs, blue = storage and artefacts, green = models, orange = Rust engine, purple = serving.
 
@@ -115,9 +116,72 @@ flowchart LR
   TRAIN --> M[("stage-1 prune + stage-2 ranker<br/>CatBoost → JSON · model cards")]:::model
 ```
 
+## 4. Storage and the versioned graph
+
+The `classic` read path, and the storage under every profile:
+
+```
+N-Triples / Wikidata5M / any (s,p,o) source
+        │  adapters (SQL)            ← seam for a faster external parser (e.g. Rust → Parquet)
+        ▼
+DuckDB  entities · labels(key) · label_tokens · token_df · redirects · disamb · types · edges · versions
+        │  source of truth, ETL, transactional deltas, version log
+        ├──────────────────────────────┐
+        ▼                              ▼
+GraphVersion (CSR)                MemIndex (numpy + Arrow)
+ base − tombstones + additions     key-hash → labels, token postings (CSR), facts arrays, URIs
+ cached in <db>.csr/               base + overlay; cached in <db>.index/
+        └──────────────┬───────────────┘
+                       ▼
+Disambiguator: candidates → BFS (CSR row slices) → HITS / PageRank / coherence → argmax
+```
+
+DuckDB is not on the request path: serving reads two immutable, derived snapshots (both rebuilt
+on `compact()`), and deltas are applied as small overlays on top of them. The SQL lookups remain
+as the reference implementation; tests require identical answers from both.
+
+`A_eff = A_base − A_del + A_add`, with `A_del ⊆ A_base` and `A_add ∩ A_base = ∅` enforced on
+write, so the effective matrix stays binary and the identity holds term by term. Entity ids are
+append-only. Readers pin a `GraphVersion` for the whole document; writers publish a new one.
+Global PageRank runs on `base − del + add` mat-vecs and can warm-start from the previous
+version's vector. `token_df` is approximate after deltas; it only chooses which posting list to
+read. The index is built once per KB fingerprint; deltas do not rebuild it.
+
+| AGDISTIS (Java) | Lince |
+|---|---|
+| One Lucene index for everything; every BFS step, redirect and type check is an index query | DuckDB for labels and facts, CSR for the graph: BFS never touches storage |
+| JUNG graph objects, per-node loops for HITS/PageRank | `scipy.sparse` mat-vecs (`a = Aᵀh`, `h = Aa`) |
+| Static index; adding triples means rebuilding it | `apply_delta(added.nt, removed.nt)` → new version in one transaction; `compact()` folds the delta |
+| Config in properties + env vars read in constructors | `Settings` / `Config` dataclasses |
+| No tests against the algorithm's semantics | BFS and HITS tested against line-by-line replicas of the Java code; delta tested against rebuilds |
+
+## 5. Fidelity to the Java code (`classic` profile)
+
+Ported as written: label preprocessing (`PreprocessingNLP`), corporation-affix cleaning,
+heuristic expansion, Lucene's `NGramDistance` (n=3), exact match for `rdfs:label` and ≥ 0.87 for
+surface forms, the "'s"/"s" retries, single-redirect following, disambiguation-page and
+type-whitelist filters, BFS to `maxDepth` over `edgeType` edges, and HITS (20 iterations, L1)
+and PageRank (0.85, 50 iterations, threshold 0.1).
+
+The deliberate departures (marked `DEPARTURE` in the code where they live) are a decision:
+`docs/decisions.md`, 2026-12-09, "The `classic` profile departs from the Java AGDISTIS code in
+six places".
+
+Optional improvements, off by default: `partial_names_k` (add the k most linked entities whose
+label contains every mention token, e.g. "Steve" → "Steve Jobs"), `algorithm="coherence"` (count
+of other mentions reachable within 2 hops, computed as `(U + U²)` on candidates), and
+`max_out_degree` (hub cap in BFS). The `fast` and `quality` profiles go further (prior, dense
+context, learned ranker); they are not ports.
+
 ## Notes
 
-- The Python `Disambiguator` and the Rust `Engine` produce identical predictions (parity tests on AIDA testb). Rust serves the base snapshot and refuses when a delta overlay is present; Python handles that case.
-- Every optional signal is behind a setting that defaults off. Model cards pin the feature list and the artefact fingerprints, so a model never runs with features it was not trained on.
-- Not yet in the Rust engine: the GNN, PageRank/PPR and fine-type features of `ranker_best` (queued).
-- Throughput (Rust, team_yeti, AIDA testb, loaded laptop): ~360 docs/s on 1 thread, ~1.7–2.3k on 8.
+- The Python `Disambiguator` and the Rust `Engine` produce identical predictions (parity tests on
+  AIDA testb). For a KB with a delta, Python folds the overlay into flat arrays and the Rust engine
+  is rebuilt per KB version (`rust_engine.VersionedEngine`; `docs/decisions.md`, 2026-12-09, "The
+  Rust engine serves a delta by rebuilding its snapshot").
+- Every optional signal is behind a setting that defaults off. Model cards pin the feature list
+  and the artefact fingerprints, so a model never runs with features it was not trained on.
+- The Rust engine does not compute the GNN, global PageRank/PPR or fine-type columns, so it
+  refuses a card that lists them (config D does); `lince annotate --engine auto` then runs Python.
+- Rust throughput per thread and its profile: `docs/spikes/2026-12-08-rust-engine-performance.md`
+  (unverified numbers, no result file).

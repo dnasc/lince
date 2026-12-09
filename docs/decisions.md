@@ -182,3 +182,47 @@ tens of milliseconds); it would also make every query pay for the delta forever.
 Reopen if: the rebuild at Wikidata5M scale (about 13 M labels, 21 M edges, not measured; the copies scale
 linearly) is too slow for the delta rate, or two engine snapshots at once do not fit in memory (the merged
 arrays are copies, about the size of the key, posting and text arrays while the old engine is in use).
+
+## 2026-12-09: The `classic` profile departs from the Java AGDISTIS code in six places
+
+Status: active
+
+`classic` ports AGDISTIS as written (the list is in `docs/architecture.md`, section 5) except:
+
+1. `Word2num` and the final Stanford-lemma + Lancaster-stem fallback are not ported
+   (`DEPARTURE` in `src/lince/text.py` and `Disambiguator._search_with_fallbacks`).
+2. HITS on a graph without edges gives 0, not NaN; ties go to the candidate found first, because
+   Java's order depends on `HashSet` iteration (`DEPARTURE` in `src/lince/graph.py`, HITS).
+3. Heuristic expansion keeps insertion order and the shortest containing label wins, the stated
+   intent of the Java comment, instead of a `HashSet`- and reference-equality-dependent tie-break
+   (`DEPARTURE` in `src/lince/text.py`).
+4. Exact label lookup goes through a normalised key (a superset of what Java accepts), so there
+   is no Lucene top-100 cut before the exact-match filter; when more than `search_limit` labels
+   match, the most linked entities (in-degree) are kept, not an arbitrary 100 (comment in
+   `Disambiguator._search`). With alias-rich KBs the arbitrary cut decided recall.
+5. The BFS keeps a visited set; Java re-queues seen nodes. The edge set is the same
+   (`src/lince/graph.py`, BFS; tested against a line-by-line replica of the Java code).
+6. Popularity, context and acronym search, off by default in AGDISTIS, are not ported to
+   `classic`. The `fast` and `quality` profiles have their own prior, dense context and ranker.
+
+Evidence: `uv run pytest tests/test_graph.py -k java` (`test_bfs_matches_java_semantics`,
+`test_hits_matches_java_loop`, against line-by-line replicas of the Java code) and the `DEPARTURE` marks (`grep -rn DEPARTURE src`). Accuracy of `classic` on
+KORE50 and Reuters-128 is in `docs/spikes/2026-12-08-java-equivalent-accuracy.md`.
+
+Reopen if: a comparison against the Java service on the same KB needs exact output parity, or an
+AGDISTIS user needs `Word2num` or the lemma fallback.
+
+## 2026-12-09: `data/corpus/gold_wikidata.tsv` is tracked despite the no-data rule
+
+Status: active
+
+The file maps the DBpedia gold URIs of KORE50 and Reuters-128 to Wikidata QIDs (420 rows, 415
+with a QID, 22 kB; identifiers only, no text). It was made once by `scripts/map_gold_wikidata.py`
+through the enwiki API (commit `c777c67`), whose redirects and titles change over time, so a
+rerun can give a different mapping and move every KORE50 and Reuters-128 number. It is tracked
+through a `.gitignore` exception (`!data/corpus/gold_wikidata.tsv`); `bench/evaluate.py`
+(`--gold-map`) and the feature cache key (`src/lince/featcache.py`) read it. The rule in
+`AGENTS.md` ("never commit data") targets dumps, exports and corpora, which stay ignored.
+
+Reopen if: the file grows past a small mapping, a test needs it (then it moves to
+`tests/fixtures/`), or the corpora get Wikidata gold upstream.
