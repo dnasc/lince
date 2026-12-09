@@ -47,7 +47,7 @@ from pathlib import Path
 import numpy as np
 
 from .featcache import DEFAULT_ROOT, IGNORED_FIELDS, SLICE_FIELDS, FeatureStore, Table, merge_slice
-from .features import feature_columns, switch_off, switch_on
+from .features import SECOND_COLUMNS, feature_columns, switch_off, switch_on
 
 DEFAULT_CATBOOST = {
     "iterations": 1500,
@@ -77,6 +77,9 @@ class Variant:
         None  # name of the variant it duplicates (e.g. "-coref" when coref is off)
     )
     extraction: str = ""  # id of the extraction group (candidate-shaping settings)
+    second: tuple[
+        str, ...
+    ] = ()  # SECOND_COLUMNS the second-stage model adds (empty: no second stage)
 
 
 @dataclass
@@ -94,6 +97,7 @@ class Experiment:
     catboost: dict
     tag_dropout: float
     raw: dict
+    second_folds: int = 5
 
 
 def _tuple(v):
@@ -167,6 +171,7 @@ def _parse_variant(item, base, artefacts) -> Variant:
             s, **{k: _tuple(v) for k, v in _settings_from_partial(item["settings"]).items()}
         )
     s = apply_ops(s, ops, artefacts)
+    second = _parse_second(item.get("second_pass"), name)
     return Variant(
         name,
         s,
@@ -175,7 +180,19 @@ def _parse_variant(item, base, artefacts) -> Variant:
         dict(item.get("catboost") or {}),
         feature_columns(s),
         extraction=extraction_id(s),
+        second=second,
     )
+
+
+def _parse_second(spec, name: str) -> tuple[str, ...]:
+    """``second_pass: true`` (all SECOND_COLUMNS) or a list of them; empty when absent or false."""
+    if not spec:
+        return ()
+    cols = SECOND_COLUMNS if spec is True else tuple(spec)
+    bad = sorted(set(cols) - set(SECOND_COLUMNS))
+    if bad:
+        raise ExperimentError(f"variant {name!r}: unknown second-pass columns {bad}")
+    return tuple(c for c in SECOND_COLUMNS if c in cols)
 
 
 def _settings_from_partial(d: dict) -> dict:
@@ -204,6 +221,7 @@ def parse_experiment(raw: dict, path: str | Path = "<memory>") -> Experiment:
             "catboost",
             "tag_dropout",
             "description",
+            "second_folds",
         }
     )
     if unknown:
@@ -227,6 +245,7 @@ def parse_experiment(raw: dict, path: str | Path = "<memory>") -> Experiment:
             and v.extraction == variants[0].extraction
             and not v.loss
             and not v.catboost
+            and not v.second
         ):
             v.noop_of = "base"
     splits = {**DEFAULT_SPLITS, **(raw.get("splits") or {})}
@@ -248,6 +267,7 @@ def parse_experiment(raw: dict, path: str | Path = "<memory>") -> Experiment:
         cb,
         float(raw.get("tag_dropout", 0.3)),
         raw,
+        int(raw.get("second_folds", 5)),
     )
 
 
@@ -261,32 +281,44 @@ def load_experiment(path: str | Path) -> Experiment:
 
 
 # ----- scoring ---------------------------------------------------------------------------------------
-def table_accuracy(model, tab: Table, columns) -> dict:
+def _mention_bounds(tab: Table):
+    g = np.asarray(tab.groups)
+    starts = np.flatnonzero(np.r_[True, g[1:] != g[:-1]])
+    return starts, np.r_[starts[1:], len(g)]
+
+
+def score_accuracy(tab: Table, score) -> dict:
     """In-KB accuracy of the top-scored candidate per mention; mentions without candidates count wrong."""
     if not len(tab.y):
         return {"n": tab.n_inkb, "correct": 0, "acc": 0.0}
-    score = model.predict(tab.select(columns), prediction_type="RawFormulaVal")
-    g = np.asarray(tab.groups)
-    starts = np.flatnonzero(np.r_[True, g[1:] != g[:-1]])
-    ends = np.r_[starts[1:], len(g)]
+    starts, ends = _mention_bounds(tab)
     correct = sum(
         int(tab.y[lo + int(np.argmax(score[lo:hi]))]) for lo, hi in zip(starts, ends, strict=True)
     )
     return {"n": tab.n_inkb, "correct": correct, "acc": correct / max(1, tab.n_inkb)}
 
 
-def mention_accuracy_given_gold(model, tab: Table, columns) -> float:
+def table_accuracy(model, tab: Table, columns) -> dict:
+    if not len(tab.y):
+        return score_accuracy(tab, [])
+    return score_accuracy(tab, model.predict(tab.select(columns), prediction_type="RawFormulaVal"))
+
+
+def score_accuracy_given_gold(tab: Table, score) -> float:
     """Accuracy over mentions whose gold is among the candidates (the early-stopping view of train_ranker)."""
-    score = model.predict(tab.select(columns), prediction_type="RawFormulaVal")
-    g = np.asarray(tab.groups)
-    starts = np.flatnonzero(np.r_[True, g[1:] != g[:-1]])
-    ends = np.r_[starts[1:], len(g)]
+    starts, ends = _mention_bounds(tab)
     has = ok = 0
     for lo, hi in zip(starts, ends, strict=True):
         if tab.y[lo:hi].any():
             has += 1
             ok += int(tab.y[lo + int(np.argmax(score[lo:hi]))])
     return ok / max(1, has)
+
+
+def mention_accuracy_given_gold(model, tab: Table, columns) -> float:
+    return score_accuracy_given_gold(
+        tab, model.predict(tab.select(columns), prediction_type="RawFormulaVal")
+    )
 
 
 def _git(*args) -> str:
@@ -306,6 +338,136 @@ def code_state(name: str) -> dict:
         f":(exclude)experiments/{name}",
     )
     return {"commit": _git("rev-parse", "--short", "HEAD") or None, "dirty": bool(dirty)}
+
+
+# ----- second stage ----------------------------------------------------------------------------------
+def doc_folds(tab: Table, k: int) -> np.ndarray:
+    """Fold index per row: documents are dealt round-robin, so no document straddles two folds."""
+    fold = np.zeros(len(tab.y), dtype=np.int64)
+    for i, (lo, hi, _) in enumerate(tab.segs):
+        fold[lo:hi] = i % k
+    return fold
+
+
+def second_matrix(dis, graph, tab: Table, s1, cols: tuple[str, ...]) -> np.ndarray:
+    """The ``cols`` of SECOND_COLUMNS for every row of ``tab`` given first-pass scores ``s1``."""
+    extra = np.zeros((len(tab.y), len(SECOND_COLUMNS)))
+    for lo, hi, pairs in tab.segs:
+        extra[lo:hi] = dis.second_columns(pairs, 1 + max(mi for mi, _ in pairs), s1[lo:hi], graph)
+    return extra[:, [SECOND_COLUMNS.index(c) for c in cols]]
+
+
+def oof_scores(tab: Table, cols, k: int, fit) -> np.ndarray:
+    """First-stage scores on ``tab`` from models that never saw the row's document (k document folds)."""
+    fold = doc_folds(tab, k)
+    x = tab.select(cols)
+    groups = np.asarray(tab.groups)
+    out = np.zeros(len(tab.y))
+    for f in range(k):
+        keep = fold != f
+        model = fit(x[keep], tab.y[keep], list(groups[keep]))
+        out[~keep] = model.predict(x[~keep], prediction_type="RawFormulaVal")
+    return out
+
+
+def second_latency(model1, model2, dis, graph, tab: Table, cols, second) -> dict:
+    """p50 / p90 milliseconds per document of the first-stage scoring and of what the second pass adds
+    (second columns + second model), from the cached feature rows of ``tab``; the rows are what the
+    engine already computed for the first pass, so the second pass does not extract features again."""
+    import time as _t
+
+    from .disambiguate import _PREDICT_THREADS
+
+    first, extra = [], []
+    xs = tab.select(cols)
+    idx = [SECOND_COLUMNS.index(c) for c in second]
+    for lo, hi, pairs in tab.segs:
+        x = xs[lo:hi]
+        t0 = _t.perf_counter()
+        s1 = model1.predict(x, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS)
+        t1 = _t.perf_counter()
+        sec = dis.second_columns(pairs, 1 + max(mi for mi, _ in pairs), s1, graph)
+        model2.predict(
+            np.column_stack([x, sec[:, idx]]),
+            prediction_type="RawFormulaVal",
+            thread_count=_PREDICT_THREADS,
+        )
+        t2 = _t.perf_counter()
+        first.append((t1 - t0) * 1e3)
+        extra.append((t2 - t1) * 1e3)
+    q = lambda xs, p: float(np.percentile(xs, p))  # noqa: E731
+    return {
+        "docs": len(first),
+        "first_p50_ms": q(first, 50),
+        "second_p50_ms": q(extra, 50),
+        "second_p90_ms": q(extra, 90),
+    }
+
+
+def fit_second_stage(
+    v: Variant, model1, cols, cb: dict, seed: int, tr, es, evals, exp, kb, sp
+) -> dict:
+    """Train the second-stage model of variant ``v`` on out-of-fold first-stage scores of ``tr``.
+
+    Train rows use scores from fold models (``exp.second_folds`` document folds, same CatBoost settings and
+    early stopping on ``es`` as the first stage), so the second model does not learn from first-pass scores
+    that are overfit to its own training documents. Early-stopping and evaluation rows use ``model1``, the
+    model trained on all of train, as serving does. Returns the run fields that replace the first stage's."""
+    from .disambiguate import Disambiguator
+    from .training import fit_catboost
+
+    def fit(x, y, g, xe=None, ye=None, ge=None, feats=None):
+        return fit_catboost(
+            x,
+            y,
+            g,
+            es.select(cols) if xe is None else xe,
+            es.y if ye is None else ye,
+            es.groups if ge is None else ge,
+            list(cols) if feats is None else feats,
+            iterations=cb["iterations"],
+            loss=cb["loss"],
+            depth=cb["depth"],
+            learning_rate=cb["learning_rate"],
+            seed=seed,
+            threads=cb["threads"],
+            od_wait=cb["od_wait"],
+        )
+
+    dis = Disambiguator(kb, v.settings)  # pyright: ignore[reportArgumentType]
+    graph = kb.graph
+    s1_oof = oof_scores(tr, cols, exp.second_folds, fit)
+    feats2 = [*cols, *v.second]
+
+    def stack(tab, s1):
+        return np.column_stack([tab.select(cols), second_matrix(dis, graph, tab, s1, v.second)])
+
+    def first_scores(tab):
+        return model1.predict(tab.select(cols), prediction_type="RawFormulaVal")
+
+    x_tr, x_es = stack(tr, s1_oof), stack(es, first_scores(es))
+    model2 = fit(x_tr, tr.y, tr.groups, x_es, es.y, es.groups, feats2)
+    acc = {}
+    for k, t in evals.items():
+        x = stack(t, first_scores(t))
+        acc[k] = score_accuracy(t, model2.predict(x, prediction_type="RawFormulaVal"))
+    out = {
+        "n_features": len(feats2),
+        "best_iteration": int(model2.get_best_iteration()),
+        "early_stop_acc_given_gold": round(
+            score_accuracy_given_gold(es, model2.predict(x_es, prediction_type="RawFormulaVal")),
+            4,
+        ),
+        "acc": acc,
+        "oof_first_acc_train": round(score_accuracy(tr, s1_oof)["acc"], 4),
+        "first_train_acc": round(table_accuracy(model1, tr, cols)["acc"], 4),
+    }
+    lat = sp["select"] if "testb" not in evals else "testb"
+    out["latency"] = {
+        "split": lat,
+        **second_latency(model1, model2, dis, graph, evals[lat], cols, v.second),
+    }
+    return out
 
 
 # ----- running ---------------------------------------------------------------------------------------
@@ -361,6 +523,8 @@ def run_experiment(
                             cb,
                             seed,
                             report,
+                            v.second,
+                            exp.second_folds if v.second else 0,
                             _tab_id(tr),
                             _tab_id(es),
                             {k: _tab_id(t) for k, t in evals.items()},
@@ -401,6 +565,13 @@ def run_experiment(
                         "acc": {k: table_accuracy(model, t, cols) for k, t in evals.items()},
                         "seconds": round(time.time() - t0, 1),
                     }
+                    if v.second:
+                        run["acc_first"] = run["acc"]
+                        run["best_iteration_first"] = run["best_iteration"]
+                        run.update(
+                            fit_second_stage(v, model, cols, cb, seed, tr, es, evals, exp, kb, sp)
+                        )
+                        run["seconds"] = round(time.time() - t0, 1)
                     f.write_text(json.dumps(run))
                     log(
                         f"[{v.name} seed {seed}] {run['best_iteration']} it, {run['seconds']}s, "
@@ -464,9 +635,9 @@ def summarise(exp: Experiment, results: dict, report: list[str], seeds) -> dict:
         row: dict = {
             "name": v.name,
             "ops": list(v.ops),
-            "n_features": len(v.columns),
+            "n_features": len(v.columns) + len(v.second),
             "removed": sorted(base_cols - set(v.columns)),
-            "added": sorted(set(v.columns) - base_cols),
+            "added": sorted(set(v.columns) - base_cols) + list(v.second),
             "noop": v.noop_of,
             "runs": runs,
             "acc": {},
@@ -485,6 +656,27 @@ def summarise(exp: Experiment, results: dict, report: list[str], seeds) -> dict:
             row["best_iteration_mean"] = round(
                 statistics.fmean(r["best_iteration"] for r in runs), 1
             )
+            if v.second:
+                row["second"] = list(v.second)
+                row["first_stage_acc"] = {
+                    c: dict(
+                        zip(
+                            ("mean", "sd"),
+                            _ms([r["acc_first"][c]["acc"] for r in runs]),
+                            strict=True,
+                        )
+                    )
+                    for c in corpora
+                }
+                lat = [r["latency"] for r in runs]
+                row["latency"] = {
+                    "split": lat[0]["split"],
+                    "docs": lat[0]["docs"],
+                    **{
+                        k: round(statistics.fmean(x[k] for x in lat), 3)
+                        for k in ("first_p50_ms", "second_p50_ms", "second_p90_ms")
+                    },
+                }
         if v.name == "base":
             base_mean = {c: a["mean"] for c, a in row["acc"].items()}
         for c, a in row["acc"].items():
@@ -560,6 +752,32 @@ def render_markdown(exp: Experiment, res: dict) -> str:
                 + ("" if v["name"] == "base" else f" ({a['delta']:+.2f})")
             )
         lines.append(f"| {v['name']} | {v['n_features']} | " + " | ".join(cells) + " |")
+    second = [v for v in res["variants"] if v.get("second")]
+    if second:
+        lines += ["", "Second-stage variants (trained on out-of-fold first-stage scores):", ""]
+        lines += [
+            "| variant | second columns | first stage only, "
+            + ", ".join(res["corpora"])
+            + " | p50 ms/doc first | p50 ms/doc added | p90 ms/doc added |",
+            "|---|---|" + "---|" * (len(res["corpora"]) + 3),
+        ]
+        for v in second:
+            lat = v["latency"]
+            lines.append(
+                f"| {v['name']} | {', '.join(v['second'])} | "
+                + " | ".join(
+                    f"{v['first_stage_acc'][c]['mean']:.2f} ± {v['first_stage_acc'][c]['sd']:.2f}"
+                    for c in res["corpora"]
+                )
+                + f" | {lat['first_p50_ms']:.2f} | {lat['second_p50_ms']:.2f} | {lat['second_p90_ms']:.2f} |"
+            )
+        lat0 = second[0]["latency"]
+        lines += [
+            "",
+            f"Latency: milliseconds per document on `{lat0['split']}` ({lat0['docs']} documents with candidates), "
+            "mean over seeds of the per-seed p50/p90: first stage = scoring the cached feature rows; added = "
+            "second columns + second model. Feature extraction is not repeated (the rows are reused).",
+        ]
     noop = [v["name"] for v in res["variants"] if v["noop"]]
     if noop:
         lines += ["", f"No-op variants (identical to base, not run): {', '.join(noop)}."]

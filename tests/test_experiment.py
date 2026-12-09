@@ -12,13 +12,15 @@ from lince import featcache
 from lince.disambiguate import Settings
 from lince.experiment import (
     ExperimentError,
+    doc_folds,
     load_experiment,
+    oof_scores,
     parse_experiment,
     render_markdown,
     run_experiment,
 )
 from lince.featcache import FeatureStore, Table
-from lince.features import feature_columns, switch_off, switch_on
+from lince.features import SECOND_COLUMNS, feature_columns, switch_off, switch_on
 from lince.project import Project, build_project
 from lince.training import build_prior, train_project
 
@@ -174,6 +176,54 @@ def test_parse_variants_and_noops():
     assert exp.config_hash == parse_experiment(json.loads(json.dumps(raw))).config_hash
 
 
+def test_parse_second_pass_variants():
+    exp = parse_experiment(
+        {
+            "name": "x",
+            "second_folds": 3,
+            "variants": [
+                {"name": "all", "second_pass": True},
+                {"name": "some", "second_pass": ["p1", "s1"]},
+            ],
+        }
+    )
+    by = {v.name: v for v in exp.variants}
+    assert exp.second_folds == 3 and by["base"].second == ()
+    assert by["all"].second == SECOND_COLUMNS and by["all"].noop_of is None  # same columns as base
+    assert by["some"].second == ("s1", "p1")  # registry order
+    with pytest.raises(ExperimentError, match="unknown second-pass columns"):
+        parse_experiment({"name": "x", "variants": [{"name": "a", "second_pass": ["nope"]}]})
+
+
+def test_oof_scores_never_use_a_model_that_saw_the_document():
+    segs = [(2 * i, 2 * i + 2, [(0, 1), (0, 2)]) for i in range(7)]
+    tab = Table(
+        np.arange(14.0).reshape(14, 1),
+        np.tile([1, 0], 7),
+        [f"d{i}:0" for i in range(7) for _ in range(2)],
+        [],
+        segs,
+        ("a",),
+        7,
+        7,
+        {},
+    )
+    fold = doc_folds(tab, 3)
+    assert sorted(set(fold)) == [0, 1, 2] and all(len(set(fold[lo:hi])) == 1 for lo, hi, _ in segs)
+
+    class Model:
+        def __init__(self, seen):
+            self.seen = seen
+
+        def predict(self, x, prediction_type=None):
+            assert not set(x[:, 0]) & self.seen  # scores only rows outside the training rows
+            return x[:, 0] * 0 + len(self.seen)
+
+    out = oof_scores(tab, ["a"], 3, lambda x, y, g: Model(set(x[:, 0])))
+    assert out.shape == (14,) and (out > 0).all()
+    assert out[0] == 14 - (fold == 0).sum()
+
+
 def test_parse_errors():
     with pytest.raises(ExperimentError, match="unknown Settings"):
         parse_experiment({"name": "x", "base": {"settings": {"nope": 1}}})
@@ -281,3 +331,41 @@ def test_toy_experiment_end_to_end(trained_toy, tmp_path):
     shutil.rmtree(tmp_path / "work")
     assert render_markdown(exp, res2).startswith("# Experiment toy_ablation")
     assert switch_on(Settings(), "coref").coref and "coref_has" not in feature_columns(Settings())
+
+
+def test_toy_second_stage_end_to_end(trained_toy, tmp_path):
+    c = TOY / "corpus"
+    raw = {
+        "name": "toy_second",
+        "project": str(trained_toy.root),
+        "base": {},
+        "variants": [
+            {"name": "+second", "second_pass": True},
+            {"name": "+cheap", "second_pass": ["s1", "p1"]},
+        ],
+        "seeds": [0],
+        "second_folds": 2,
+        "splits": {
+            "train": str(c / "train.jsonl"),
+            "select": str(c / "dev.jsonl"),
+            "report": [str(c / "test.jsonl")],
+        },
+        "catboost": {"iterations": 30, "threads": 2},
+        "tag_dropout": 0.0,
+    }
+    exp = parse_experiment(raw, tmp_path / "toy_second.yaml")
+    kw = {"work_dir": tmp_path / "work", "cache_root": tmp_path / "fc", "log": lambda *_: None}
+    res = run_experiment(exp, out_dir=tmp_path / "out", **kw)
+    base, full, cheap = res["variants"]
+    assert base["n_features"] + len(SECOND_COLUMNS) == full["n_features"]
+    assert cheap["n_features"] == base["n_features"] + 2 and cheap["added"] == ["s1", "p1"]
+    run = full["runs"][0]
+    assert run["n_features"] == full["n_features"] and run["acc_first"].keys() == run["acc"].keys()
+    assert 0.0 < full["acc"][res["corpora"][1]]["mean"] <= 100.0
+    assert full["latency"]["second_p50_ms"] > 0 and full["first_stage_acc"]
+    md = (tmp_path / "out" / "results.md").read_text()
+    assert "Second-stage variants" in md and "p50 ms/doc added" in md
+    # finished runs are cached, second stage included
+    assert (
+        run_experiment(exp, out_dir=tmp_path / "out", **kw)["variants"][1]["runs"] == full["runs"]
+    )
