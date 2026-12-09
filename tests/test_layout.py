@@ -14,7 +14,6 @@ RS_FILE_LIMIT = 800
 
 PY_FILE_EXCEPTIONS = {
     "src/lince/cli.py": 644,
-    "src/lince/disambiguate.py": 1222,
     "src/lince/experiment.py": 788,
     "src/lince/kb.py": 1075,
     "src/lince/project.py": 1117,
@@ -30,10 +29,8 @@ FUNCTION_EXCEPTIONS = {
     "src/lince/build.py:build_dense": 62,
     "src/lince/cli.py:_main": 361,
     "src/lince/cli.py:_project_command": 91,
-    "src/lince/disambiguate.py:Disambiguator._candidates": 86,
-    "src/lince/disambiguate.py:Disambiguator._cheap_columns": 105,
-    "src/lince/disambiguate.py:Disambiguator._extra_graph_columns": 69,
-    "src/lince/disambiguate.py:Disambiguator._features": 79,
+    "src/lince/columns.py:Columns._extra_graph_columns": 68,
+    "src/lince/columns.py:Columns.cheap_columns": 105,
     "src/lince/disambiguate.py:Disambiguator.run": 107,
     "src/lince/experiment.py:fit_second_stage": 64,
     "src/lince/experiment.py:parse_experiment": 65,

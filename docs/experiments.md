@@ -54,7 +54,8 @@ So the cache holds, per split, **one superset table** and every variant selects 
 * key = hash of the *contents* of the source files that compute features, the split's corpus file (and the
   gold map), the Settings that shape the candidates or existing columns (`prior_k`, `max_out_degree`, dense/kge
   encoder cards, the pruning model's sha, ...), tag dropout, stage and the KB fingerprint (`kb.fingerprint()`).
-  Touching a file or renaming a model does not invalidate it; editing `disambiguate.py` does.
+  Touching a file or renaming a model does not invalidate it; editing one of `featcache.SOURCE_FILES`
+  (`disambiguate.py`, `candidates.py`, `columns.py`, ...) does.
 * optional groups (`team_path`, `type_path`, `gnn_path`, `doc_context`, `graph_extra`) are **not** in the key:
   the entry records which groups it holds and the fingerprint (card hash) of each group's artefact. Asking for
   a group the entry lacks (or whose artefact changed) re-extracts the *union* once; everything else is a slice.

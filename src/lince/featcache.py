@@ -37,6 +37,11 @@ SLICE_FIELDS = ("team_path", "type_path", "gnn_path", "doc_context", "graph_extr
 IGNORED_FIELDS = ("drop_features", "model_path", "model2_path", "second_pass")
 SOURCE_FILES = (
     "disambiguate.py",
+    "settings.py",
+    "candidates.py",
+    "prune.py",
+    "columns.py",
+    "modelcard.py",
     "features.py",
     "featcache.py",
     "graphfeat.py",
