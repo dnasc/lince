@@ -80,6 +80,43 @@ model cards and reports.
 
 Reopen if: a second results layout appears, or the experiment runner is changed anyway.
 
+## 2026-12-09: Derived features are refreshed for the touched entities, approximately, with a bounded staleness
+
+Status: active
+
+Question: after a delta, how do dense vectors, types, FastRP, GNN z and PageRank of new or changed
+entities become current without a global recompute, and how do workers see them? Chosen:
+
+- `apply_delta` records the touched entities per version (`delta_touched`, a sentinel row marks a
+  version as logged) and the description literals (`descriptions`, NULL = removed); `versions.refreshed`
+  holds what was refreshed for that version.
+- `src/lince/refresh.py` refreshes touched rows only: dense re-encoded (exact), coarse and fine types
+  recomputed (exact; fine types keep the build-time vocabulary), FastRP and GNN z of new or isolated
+  entities as the normalised mean of the neighbours' vectors, PageRank of new and touched nodes by one
+  power-iteration step from their in-neighbours. Rows of old entities whose neighbourhood changed keep
+  their vectors and scores. Entities left without edges or description get zero rows.
+- Staleness bound: the manifest keeps `stale_fraction` = entities touched since the last full build over
+  all entities. Past 5% (`--full-threshold`), or when a delta predates the touched log, `lince refresh`
+  runs a full rebuild; below it `lince info` shows `full_recommended: false`. 5% is a guess, not a
+  measurement: no accuracy-versus-drift curve exists for this repository yet.
+- Propagation reuses the delta record: with `refresh`, the writer computes and persists the rows after the
+  commit and puts them in `v<N>.json` under `artefacts` (base64 float16 rows, coarse codes, type rows,
+  PageRank values) before moving `HEAD`. A worker replaying the record overlays them on its loaded arrays
+  (`artefacts.PatchedRows`), idempotently, so there is no second version counter and no window in which a
+  version is visible without its rows. A missing record reloads the artefacts like the graph.
+  A refresh that raises does not undo the commit; the record goes out without rows and the error is in
+  the job result.
+
+Evidence: `uv run pytest tests/test_incremental_refresh.py`: dense, coarse and fine-type rows of a new
+entity equal a `--full` rebuild; FastRP is near its neighbour (cosine > 0.3, not equal: random
+projections); removed entities and edges leave zero rows; two follower processes link the new entities
+after one `refresh` delta, and that test fails with `IndexError: index 287 is out of bounds for axis 0
+with size 287` when the record's rows are not replayed.
+
+Reopen if: accuracy on a corpus with many new entities falls with `stale_fraction` before 5% (lower the
+threshold), per-delta file rewrites show up in latency on a large KB (persist patches instead of whole
+arrays), or the Rust engine (issue 13) needs the rows in another form.
+
 ## 2026-12-09: A delta is replayed by every worker from a log beside the KB, not re-read from DuckDB
 
 Status: active

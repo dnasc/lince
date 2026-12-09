@@ -123,7 +123,7 @@ Notes:
 | `dense/` | descriptions + labels | `dense_sim`, `dense_rank`, `has_description` features: mention context vs "label: description" | static: one row per entity id |
 | `coarse` table (in the KB) | type facts + `coarse_types` mapping | `entity_coarse`, `type_match` against the mention's tag | optional; without it the features are "unknown" |
 | `types/` | type facts + subclass closure | multi-hot class index: `graph_extra: ["tc"]` type coherence, `etypes.TypeIndex` | not used by the default profiles |
-| `kge/` (FastRP) | the graph | `kge_coh*` features: similarity to other mentions' candidates when no short path links them | deterministic, no training; new entities get the mean of their neighbours (`refresh`) |
+| `kge/` (FastRP) | the graph | `kge_coh*` features: similarity to other mentions' candidates when no short path links them | deterministic, no training; new entities get the mean of their neighbours (see section 7) |
 | `graph/` | the graph | global PageRank + reverse CSR for `graph_extra` (`pr`, `mw`, `ppr`) | optional, off in the default profiles |
 | `prior/` + `pem` table | aliases + corpus | p(e\|m): candidate generation (`prior_k`) and the strongest ranker feature | see section 6 |
 | `models/prune.cbm` | corpus | stage 1: keeps the best `prune_k` candidates per mention before the graph step | trained only when some mention has more than `prune_k` candidates |
@@ -295,20 +295,44 @@ dev accuracy is optimistic if dev is part of the prior corpus: build the prior f
   transaction. New labels, types and edges are immediately visible to the `classic` profile and to the lookup
   index (overlay on the snapshot); `compact` folds them into the CSR.
 * The `fast` profile also reads **static, per-entity-id artefacts** (dense vectors, FastRP, graph aux, the
-  prior, coarse types). After a delta they do not cover the new ids: serving refuses to start with an
-  error that says so. `lince refresh DIR` pads them: new entities get no description vector
-  (`has_description = 0`), a FastRP vector from their neighbours, recomputed coarse types, and the prior is
-  rebuilt from the recorded corpora so the new labels get their alias prior. Models are not retrained.
-* A new entity therefore starts with labels, graph neighbours and type, but no description and no
-  observed links. It is found through exact / fuzzy label matching and ranks on string, graph and type
-  evidence; it gets p(e|m) only from its alias prior until a corpus mentions it. Retrain when many new
-  entities have appeared or when the corpus has grown.
-* Descriptions of new entities are not part of a delta (they live in `descriptions.parquet`). For those,
-  add the triples to the source files and run `build` again (the KB is rebuilt, then `prior` and
-  `train` again, because entity ids change).
-* The writable HTTP endpoints update the KB and the in-memory index and graph, but not the static
-  artefacts: with the `fast` profile run `delta` + `refresh` on the project directory and restart the
-  server instead.
+  prior, coarse and fine types). After a delta they do not cover the new ids until they are refreshed:
+  serving refuses to start with an error that says so.
+* **Incremental refresh** (`lince refresh DIR`, the default) recomputes only what the deltas since the last
+  refresh touched (the KB logs the touched entities per version in `delta_touched`):
+
+  | artefact | what a refresh does | exact vs a full rebuild? |
+  |---|---|---|
+  | `dense/` | re-encodes "label: description" of the touched entities; descriptions arriving in a delta are kept in the KB (`descriptions` table) and removed ones drop the vector | yes, same text and encoder give the same row |
+  | `coarse` table | recomputes from the type facts (set-based, so a changed class hierarchy is followed); publishes only the rows that changed | yes |
+  | `types/` | rows of the touched entities over the vocabulary fixed at build time (a trained typer depends on it) | yes for the same vocabulary; a rebuild may pick another |
+  | `kge/` (FastRP) | a new or previously isolated entity gets the normalised mean of its neighbours' vectors; an entity left without edges gets a zero row | no: FastRP is random, a rebuild draws new projections. Existing rows keep their old neighbourhood |
+  | `gnn/` (if present) | same neighbour mean of the z vectors (the SIGN inputs are not kept, so z is not re-run) | no |
+  | `graph/` (PageRank) | new and touched nodes get one power-iteration step from their in-neighbours; other scores are untouched; the reverse CSR is only padded (no in-links for new nodes, so `mw`/`ppr` see the base graph) | no |
+  | prior | rebuilt from aliases and the recorded corpora (offline `lince refresh` only) | yes |
+
+  Models are not retrained. The refresh is **approximate** for entities whose neighbourhood changed, so the
+  manifest tracks `stale_fraction`, the share of entities touched since the last full build.
+  `lince refresh DIR` turns itself into a full rebuild when that share passes 5% (`--full-threshold`), when
+  a delta predates the touched log, or with `--full` (dense, FastRP, PageRank and types rebuilt from the
+  whole KB, after folding delta descriptions into `descriptions.parquet`; FastRP vectors change, so retrain
+  the ranker after a full rebuild). `lince info DIR` shows `derived`: the KB version, the version the
+  artefacts describe, `current`, `stale_fraction` and `full_recommended`; the version log keeps a
+  `refreshed` entry per refreshed version (`kb.refresh_log()`, `kb.stats()["refreshed_version"]`).
+* **Refresh inside the delta**: `lince --project DIR delta --add new.nt --refresh`, or `refresh=true` on
+  `POST /kb/delta` (or `"refresh": true` in the JSON body) on a server started with `--project`. The writer
+  refreshes the touched rows after the commit and publishes them in the same `v<N>.json` record as the delta,
+  so every worker adopts the new version and its refreshed rows at once (see `docs/decisions.md`,
+  2026-12-09, derived features). A refresh that fails does not undo the delta: the job result carries
+  `refresh: {"error": ...}` and `lince refresh DIR` repairs it later. Without `refresh`, the static
+  artefacts stay as they were and new entities are only safe to rank after `lince refresh DIR` and a restart.
+  Writing the files costs O(artefact size) when the entity count grows, so for big KBs batch deltas.
+* Descriptions in a delta are read from the project's description predicates (`predicates.description`)
+  with the same truncation as the build; language tags are ignored in deltas (as for labels).
+* A new entity without a description starts with labels, graph neighbours and type; it gets p(e|m) only
+  from its alias prior until a corpus mentions it (the prior is rebuilt by the offline `lince refresh`, not
+  by `refresh=true`). Retrain when many new entities have appeared or when the corpus has grown.
+* The Rust engine loads the artefacts once and does not see published rows; it falls back to Python for a
+  KB with a delta overlay (see section 5).
 
 ### Delta API
 

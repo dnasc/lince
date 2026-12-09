@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .kb import KnowledgeBase
+from .kb import KnowledgeBase, Refresher
 
 KEEP_JOBS = 500
 _BAD_URI = re.compile(r'[\s<>"{}|\\^`]')
@@ -34,6 +34,7 @@ class DeltaSpec:
     delete_entities: list[str] = field(default_factory=list)
     note: str = ""
     batch_id: str | None = None
+    refresh: bool = False  # also refresh the derived artefacts of the touched entities
 
 
 def _uri(value: object, what: str) -> str:
@@ -57,13 +58,23 @@ def _triple_line(op: dict) -> str:
     return f"<{s}> <{p}> {json.dumps(lit, ensure_ascii=False)}{'@' + lang if lang else ''} ."
 
 
+def _flag(value: object) -> bool:
+    if value is None or isinstance(value, bool):
+        return bool(value)
+    raise ValueError("refresh must be true or false")
+
+
 def spec_from_ops(body: dict) -> DeltaSpec:
     """JSON body ``{"ops": [{"op": "add"|"remove"|"delete_entity", ...}], "batch_id", "note"}``.
 
     ``add``/``remove`` take ``s``, ``p`` and either ``o`` (a URI) or ``literal`` (+ ``lang``);
     ``delete_entity`` takes ``entity``. Removals apply before additions whatever the order.
     """
-    spec = DeltaSpec(note=str(body.get("note", "")), batch_id=body.get("batch_id"))
+    spec = DeltaSpec(
+        note=str(body.get("note", "")),
+        batch_id=body.get("batch_id"),
+        refresh=_flag(body.get("refresh")),
+    )
     if spec.batch_id is not None and not isinstance(spec.batch_id, str):
         raise ValueError("batch_id must be a string")
     ops = body.get("ops")
@@ -91,6 +102,7 @@ def spec_from_paths(body: dict) -> DeltaSpec:
         removed_files=[str(p) for p in body.get("removed", [])],
         note=str(body.get("note", "")),
         batch_id=body.get("batch_id"),
+        refresh=_flag(body.get("refresh")),
     )
 
 
@@ -103,9 +115,18 @@ def _write(dirpath: Path, name: str, text: str) -> list[str]:
 
 
 def apply_spec(
-    kb: KnowledgeBase, spec: DeltaSpec, workdir: Path, lock_timeout: float = 30.0
+    kb: KnowledgeBase,
+    spec: DeltaSpec,
+    workdir: Path,
+    lock_timeout: float = 30.0,
+    refresher: Refresher | None = None,
 ) -> dict:
-    """Apply ``spec`` in this process, or through a short-lived writer when serving read-only."""
+    """Apply ``spec`` in this process, or through a short-lived writer when serving read-only.
+
+    With ``spec.refresh`` the ``refresher`` also refreshes the derived artefacts of the touched
+    entities, and its rows travel in the same record as the delta."""
+    if spec.refresh and refresher is None:
+        raise ValueError("refresh needs a project: serve with --project")
     workdir.mkdir(parents=True, exist_ok=True)
     try:
         args = {
@@ -114,6 +135,7 @@ def apply_spec(
             "note": spec.note,
             "batch_id": spec.batch_id,
             "delete_entities": spec.delete_entities,
+            "refresher": refresher if spec.refresh else None,
         }
         if not kb.follower:
             return kb.apply_delta(**args)
@@ -131,14 +153,19 @@ def apply_spec(
 
 
 class DeltaJobs:
-    def __init__(self, kb: KnowledgeBase, apply: Callable[[DeltaSpec, Path], dict] | None = None):
+    def __init__(
+        self,
+        kb: KnowledgeBase,
+        apply: Callable[[DeltaSpec, Path], dict] | None = None,
+        refresher: Refresher | None = None,
+    ):
         self.kb = kb
         d = kb.delta_dir
         self.root = (
             d if d is not None else Path(tempfile.mkdtemp(prefix="lince-deltas-"))
         ) / "jobs"
         self.root.mkdir(parents=True, exist_ok=True)
-        self._apply = apply or (lambda spec, wd: apply_spec(kb, spec, wd))
+        self._apply = apply or (lambda spec, wd: apply_spec(kb, spec, wd, refresher=refresher))
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kb-delta")
         self._lock = threading.Lock()
 

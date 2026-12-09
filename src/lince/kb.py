@@ -16,7 +16,7 @@ import json
 import os
 import threading
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -66,11 +66,17 @@ CREATE TABLE IF NOT EXISTS predicates (id INTEGER PRIMARY KEY, uri VARCHAR UNIQU
 CREATE TABLE IF NOT EXISTS edges (src INTEGER, pred INTEGER, dst INTEGER);
 CREATE TABLE IF NOT EXISTS pem (key VARCHAR, entity INTEGER, count DOUBLE, p DOUBLE);
 CREATE TABLE IF NOT EXISTS versions (
-  version INTEGER, created TIMESTAMP, added BIGINT, removed BIGINT, note VARCHAR, batch_id VARCHAR);
+  version INTEGER, created TIMESTAMP, added BIGINT, removed BIGINT, note VARCHAR, batch_id VARCHAR,
+  refreshed VARCHAR);
+CREATE TABLE IF NOT EXISTS delta_touched (version INTEGER, entity INTEGER);
+CREATE TABLE IF NOT EXISTS descriptions (entity INTEGER, version INTEGER, text VARCHAR);
 """
 # Files created before the batch_id column existed: added on the first read-write open.
 KEEP_RECORDS = 50  # delta records kept for followers; one further behind reloads from DuckDB
-MIGRATIONS = ("ALTER TABLE versions ADD COLUMN IF NOT EXISTS batch_id VARCHAR",)
+MIGRATIONS = (
+    "ALTER TABLE versions ADD COLUMN IF NOT EXISTS batch_id VARCHAR",
+    "ALTER TABLE versions ADD COLUMN IF NOT EXISTS refreshed VARCHAR",
+)
 
 # Lucene LiteralAnalyzer equivalent inside DuckDB: letters only, lower-cased, accents stripped.
 _TOKENS_SQL = r"regexp_split_to_array(strip_accents(lower({col})), '[^\p{{L}}]+')"
@@ -78,10 +84,14 @@ _TOKENS_SQL = r"regexp_split_to_array(strip_accents(lower({col})), '[^\p{{L}}]+'
 _KEY_SQL = r"regexp_replace(lower(strip_accents({col})), '[^\p{{L}}\p{{N}}]+', '', 'g')"
 
 
+Refresher = Callable[["KnowledgeBase", int, int, list[int]], tuple[dict | None, dict]]
+
+
 @dataclass(frozen=True)
 class Config:
     node_type: str = "http://dbpedia.org/resource/"
     edge_type: str = "http://dbpedia.org/ontology/"
+    description_predicates: tuple[str, ...] = ()  # literals kept per version for dense refresh
 
 
 def _connect(path: str, read_only: bool, lock_timeout: float = 0.0) -> duckdb.DuckDBPyConnection:
@@ -333,6 +343,7 @@ class KnowledgeBase:
         note: str = "",
         batch_id: str | None = None,
         delete_entities: Iterable[str] = (),
+        refresher: Refresher | None = None,
     ) -> dict:
         """Apply N-Triples files of added/removed triples as one new KB version.
 
@@ -344,7 +355,11 @@ class KnowledgeBase:
         the original version with ``duplicate: true``.
 
         The delta is also written to ``<db>.deltas/`` so that processes serving this KB can
-        replay it (:meth:`follow`, :meth:`refresh`).
+        replay it (:meth:`follow`, :meth:`refresh`). ``refresher(kb, version, n, touched)`` runs
+        after the commit and before the record is published; it returns ``(patch, info)``, the
+        refreshed rows of the derived artefacts (published inside the same record, so a worker
+        adopts both at once) and a summary kept in the version log. A refresher that raises does
+        not undo the delta: the record goes out without a patch and the error is returned.
         """
         added, removed = list(added), list(removed)
         entities = sorted(set(delete_entities))
@@ -381,6 +396,7 @@ class KnowledgeBase:
                     ]
                 top = c.execute("SELECT coalesce(max(version), 0) FROM versions").fetchone()
                 new_version = (top[0] if top else 0) + 1
+                self._record_touched(new_version, bool(added), had_remove, bool(entities))
                 c.execute(
                     "INSERT INTO versions (version, created, added, removed, note, batch_id) "
                     "VALUES (?, now(), ?, ?, ?, ?)",
@@ -406,8 +422,27 @@ class KnowledgeBase:
                 self._graph = self._graph.apply(add=add_pairs, remove=gone, n=n_now)
             if self._index is not None:
                 self._index = self._index.with_delta(**parts)
-            self._publish(new_version, batch_id, n_now, add_pairs, gone, parts)
-            return {
+            refresh: dict = {}
+            patch = None
+            if refresher is not None:
+                try:
+                    touched = [
+                        r[0]
+                        for r in c.execute(
+                            "SELECT entity FROM delta_touched WHERE version = ? AND entity >= 0 ORDER BY 1",
+                            [new_version],
+                        ).fetchall()
+                    ]
+                    patch, refresh = refresher(self, new_version, n_now, touched)
+                    self.record_refresh(new_version, refresh)
+                except Exception as exc:
+                    patch, refresh = None, {"error": f"{type(exc).__name__}: {exc}"}
+            self._publish(new_version, batch_id, n_now, add_pairs, gone, parts, patch)
+            if patch:
+                from .artefacts import apply_patch
+
+                apply_patch(self, patch)
+            out = {
                 "version": new_version,
                 "batch_id": batch_id,
                 "duplicate": False,
@@ -416,6 +451,73 @@ class KnowledgeBase:
                 "added_edges": len(add_pairs),
                 "delta_ratio": round(self._graph.delta_ratio(), 6) if self._graph else 0.0,
             }
+            if refresher is not None:
+                out["refresh"] = refresh
+            return out
+
+    def _record_touched(self, version: int, had_add: bool, had_remove: bool, deleted: bool) -> None:
+        """Entities whose triples this delta added or removed (derived rows to recompute).
+
+        A sentinel row (-1) marks a version as recorded, so an offline refresh can tell a delta
+        that touched nothing from one that predates this log."""
+        c = self.con
+        parts = ["SELECT -1"]
+        if had_add:
+            parts += ["SELECT sid FROM raw_ids", "SELECT oid FROM raw_ids WHERE oid IS NOT NULL"]
+        if had_remove:
+            parts += ["SELECT sid FROM rm", "SELECT oid FROM rm WHERE oid IS NOT NULL"]
+        if deleted:
+            parts.append("SELECT id FROM del_ids")
+        c.execute(
+            "INSERT INTO delta_touched SELECT DISTINCT ?, e FROM ("
+            + " UNION ".join(parts)
+            + ") t(e)",
+            [version],
+        )
+        preds = self.config.description_predicates
+        if not preds:
+            return
+        q = ", ".join("'" + p.replace("'", "''") + "'" for p in preds)
+        rank = " ".join(f"WHEN p = '{p}' THEN {i}" for i, p in enumerate(preds))
+        if deleted:
+            c.execute(
+                "INSERT INTO descriptions SELECT id, ?, CAST(NULL AS VARCHAR) FROM del_ids",
+                [version],
+            )
+        if had_remove:  # a removed description with no replacement leaves a NULL: no description
+            c.execute(
+                f"INSERT INTO descriptions SELECT DISTINCT sid, ?, CAST(NULL AS VARCHAR) FROM rm WHERE is_lit AND p IN ({q})",
+                [version],
+            )
+        if had_add:
+            from .build import truncate_description
+
+            rows = c.execute(
+                f"""SELECT sid, o FROM (
+                      SELECT sid, o, row_number() OVER (PARTITION BY sid ORDER BY CASE {rank} END,
+                                                        length(o) DESC) r
+                      FROM raw_ids WHERE is_lit AND p IN ({q}) AND length(trim(o)) > 0) WHERE r = 1"""
+            ).fetchall()
+            if rows:
+                c.executemany(
+                    "INSERT INTO descriptions VALUES (?, ?, ?)",
+                    [(e, version, truncate_description(o.strip())) for e, o in rows],
+                )
+
+    def record_refresh(self, version: int, info: dict) -> None:
+        """Note in the version log which derived artefacts were refreshed for ``version``."""
+        self.con.execute(
+            "UPDATE versions SET refreshed = ? WHERE version = ?",
+            [json.dumps({**info, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}), version],
+        )
+
+    def refresh_log(self) -> dict | None:
+        """The newest ``refreshed`` entry of the version log, with its version (None: never)."""
+        row = self.con.execute(
+            "SELECT version, refreshed FROM versions WHERE refreshed IS NOT NULL "
+            "ORDER BY version DESC LIMIT 1"
+        ).fetchone()
+        return None if row is None else {"version": row[0], **json.loads(row[1])}
 
     @contextlib.contextmanager
     def _file_lock(self):
@@ -435,7 +537,7 @@ class KnowledgeBase:
     # DuckDB admits one read-write process and no readers beside it, so serving processes cannot
     # watch the file. The writer instead appends one JSON record per version (the CSR edge
     # changes and the index overlay arguments) and then moves HEAD; followers replay records.
-    def _publish(self, version, batch_id, n, add_pairs, gone, parts) -> None:
+    def _publish(self, version, batch_id, n, add_pairs, gone, parts, artefacts=None) -> None:
         d = self.delta_dir
         if d is None:
             return
@@ -452,6 +554,8 @@ class KnowledgeBase:
                 "uris": {str(k): v for k, v in parts["uris"].items()},
             },
         }
+        if artefacts:
+            rec["artefacts"] = artefacts
         _atomic_write(d / f"v{version:08d}.json", json.dumps(rec, default=int))
         _atomic_write(d / "HEAD", str(version))
         for old in sorted(d.glob("v*.json"))[:-KEEP_RECORDS]:
@@ -505,6 +609,9 @@ class KnowledgeBase:
                     rec = None
                 if rec is None or idx is None:
                     self._reload()
+                    from .artefacts import reset
+
+                    reset(self)
                     return True
                 g = g.apply(
                     add=[tuple(p) for p in rec["add"]],
@@ -519,6 +626,10 @@ class KnowledgeBase:
                     {int(k): u for k, u in ix["uris"].items()},
                 )
                 self._index, self._graph = idx, g
+                if rec.get("artefacts"):
+                    from .artefacts import apply_patch
+
+                    apply_patch(self, rec["artefacts"])
             return True
 
     def _reload(self) -> None:
@@ -955,6 +1066,7 @@ class KnowledgeBase:
             "graph_edges": self.graph.n_edges(),
             "redirects": q("SELECT count(*) FROM redirects"),
             "version": self.graph.version,
+            "refreshed_version": q("SELECT max(version) FROM versions WHERE refreshed IS NOT NULL"),
         }
 
     def close(self) -> None:

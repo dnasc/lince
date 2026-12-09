@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .kb import ALT, DISAMB, RDF_TYPE, RDFS_LABEL, REDIRECT, SKOS_ALT, Config, KnowledgeBase
+from .refresh import stale_fraction
 
 SCHEMA_VERSION = 1
 
@@ -239,6 +240,7 @@ class Project:
         return {
             "dense": self.root / "dense",
             "kge": self.root / "kge",
+            "gnn": self.root / "gnn",
             "graph": self.root / "graph",
             "types": self.root / "types",
             "descriptions": self.root / "descriptions.parquet",
@@ -255,7 +257,11 @@ class Project:
     # KB access
     def kb_config(self) -> Config:
         kb = self.config["kb"]
-        return Config(node_type=kb["entity_namespace"], edge_type=kb["relation_namespace"])
+        return Config(
+            node_type=kb["entity_namespace"],
+            edge_type=kb["relation_namespace"],
+            description_predicates=tuple(self.config["predicates"]["description"]),
+        )
 
     def kb(
         self,
@@ -385,92 +391,203 @@ class Project:
                         f"run `lince refresh {self.root}` after a delta"
                     )
 
-    def refresh(self, kb: KnowledgeBase | None = None, compact: bool = False, log=print) -> dict:
-        """Bring the static artefacts in line with a KB that changed by deltas.
+    def refresher(self, threshold: float | None = None):
+        """The ``apply_delta(refresher=...)`` hook that refreshes this project's artefacts per delta."""
+        from .refresh import FULL_THRESHOLD, Refresher
 
-        Pads the dense / FastRP / graph-aux arrays with rows for the new entities (no description, no
-        vector; FastRP vectors are the mean of the neighbours' vectors, so new entities get one when
-        they link to old ones), recomputes the coarse types from the current type facts and rebuilds
-        the prior from the recorded corpora. Learned models are not retrained.
+        return Refresher(self.root, FULL_THRESHOLD if threshold is None else threshold)
+
+    def record_refresh(self, kb: KnowledgeBase, version: int, mode: str, threshold: float) -> dict:
+        """Manifest entry for a refresh: the version the artefacts now describe and how stale they are."""
+        old = self.manifest.get("refresh", {})
+        full_version = version if mode == "full" else old.get("full_version", 0)
+        frac = 0.0 if mode == "full" else stale_fraction(kb, full_version, kb.n_entities())
+        meta = {
+            "version": version,
+            "mode": mode,
+            "full_version": full_version,
+            "stale_fraction": round(frac, 6),
+            "full_recommended": frac > threshold,
+        }
+        fp = core_fingerprint(kb)
+        for a in self.manifest.get("artefacts", {}).values():
+            a["kb"] = fp
+        self.manifest["refresh"] = meta
+        self.save()
+        return meta
+
+    def refresh(
+        self,
+        kb: KnowledgeBase | None = None,
+        compact: bool = False,
+        full: bool = False,
+        threshold: float | None = None,
+        log=print,
+    ) -> dict:
+        """Bring the derived artefacts in line with a KB that changed by deltas.
+
+        Incremental by default: only the entities the deltas since the last refresh touched
+        (``refresh.refresh_rows``). It becomes a full rebuild of dense, FastRP, graph aux and the
+        types when ``full`` is set, when a delta predates the touched-entity log, or when the
+        entities touched since the last full build exceed ``threshold`` (5% by default) of the
+        KB. The prior is rebuilt from the recorded corpora either way. Learned models are not
+        retrained: a full rebuild changes FastRP vectors, so retrain the ranker after one.
         """
-        import numpy as np
+        from .refresh import FULL_THRESHOLD, refresh_rows
 
+        threshold = FULL_THRESHOLD if threshold is None else threshold
         own = kb is None
         kb = kb or self.kb(read_only=False, load_index=False)
         out: dict = {}
         try:
             if compact:
                 out["compact"] = kb.compact()
-            n = kb.n_entities() + 1
             from .dense import _INDEXES
 
             _INDEXES.clear()
-            for name, _art in (("dense", "dense"), ("kge", "fastrp")):
-                d = self.path(name)
-                if not (d / "vectors.npy").exists():
-                    continue
-                vec, has = np.load(d / "vectors.npy"), np.load(d / "has.npy")
-                old = vec.shape[0]
-                if old >= n:
-                    continue
-                new = np.zeros((n, vec.shape[1]), vec.dtype)
-                new[:old] = vec
-                nhas = np.zeros(n, bool)
-                nhas[:old] = has
-                if name == "kge" and n - 1 > old - 1:
-                    a = kb.graph.to_csr().astype(np.float32)
-                    a = ((a + a.T) > 0).astype(np.float32).tocsr()
-                    a = a[old - 1 : n - 1, : old - 1]
-                    m = a @ vec[: old - 1].astype(np.float32)
-                    norm = np.linalg.norm(m, axis=1, keepdims=True)
-                    ok = norm[:, 0] > 0
-                    m = m / np.maximum(norm, 1e-12)
-                    new[old - 1 : n - 1] = m.astype(vec.dtype)
-                    nhas[old - 1 : n - 1] = ok
-                np.save(d / "vectors.npy", new)
-                np.save(d / "has.npy", nhas)
-                card = json.loads((d / "card.json").read_text())
-                card.update(rows=n, extended_from_rows=old)
-                (d / "card.json").write_text(json.dumps(card, indent=1))
-                out[name] = f"{old} -> {n} rows"
-            g = self.path("graph")
-            if (g / "pagerank.npy").exists():
-                pr = np.load(g / "pagerank.npy")
-                if len(pr) < n - 1:
-                    ip = np.load(g / "rev_indptr.npy")
-                    np.save(
-                        g / "pagerank.npy", np.r_[pr, np.full(n - 1 - len(pr), pr.min(), pr.dtype)]
-                    )
-                    np.save(
-                        g / "rev_indptr.npy",
-                        np.r_[ip, np.full(n - 1 - (len(ip) - 1), ip[-1], ip.dtype)],
-                    )
-                    out["graph_aux"] = f"{len(pr)} -> {n - 1} nodes (no new in-links)"
-            if (
-                self.manifest.get("artefacts", {}).get("coarse_types")
-                and self.config["coarse_types"]
-            ):
-                from .build import build_coarse_types
-
-                out["coarse_types"] = build_coarse_types(kb, self.config["coarse_types"])
-            fp = core_fingerprint(kb)
-            for a in self.manifest.get("artefacts", {}).values():
-                a["kb"] = fp
+            head = kb.con.execute("SELECT coalesce(max(version), 0) FROM versions").fetchall()[0][0]
+            n = kb.n_entities()
+            last = self.manifest.get("refresh", {}).get("version")
+            if last is None:
+                last = self.built_version()
+            seen = {
+                r[0]
+                for r in kb.con.execute(
+                    "SELECT DISTINCT version FROM delta_touched WHERE version > ?", [last]
+                ).fetchall()
+            }
+            logged = set(range(last + 1, head + 1)) <= seen
+            frac = stale_fraction(kb, self.manifest.get("refresh", {}).get("full_version", 0), n)
+            if not full and logged and head == last:
+                out["mode"] = "current"
+            elif full or not logged or frac > threshold:
+                out["mode"] = "full"
+                out["reason"] = (
+                    "requested"
+                    if full
+                    else "delta predates the touched log"
+                    if not logged
+                    else f"{frac:.1%} of entities touched"
+                )
+                out.update(self._rebuild_derived(kb))
+            else:
+                touched = [
+                    r[0]
+                    for r in kb.con.execute(
+                        "SELECT DISTINCT entity FROM delta_touched WHERE version > ? AND entity >= 0 ORDER BY 1",
+                        [last],
+                    ).fetchall()
+                ]
+                out["mode"] = "incremental"
+                out["touched"] = len(touched)
+                _patch, info = refresh_rows(self, kb, head, n, touched)
+                out["artefacts"] = info
+            if out["mode"] != "current":
+                meta = self.record_refresh(kb, head, out["mode"], threshold)
+                out["stale_fraction"] = meta["stale_fraction"]
+                out["full_recommended"] = meta["full_recommended"]
+                kb.record_refresh(head, {k: out[k] for k in ("mode", "artefacts") if k in out})
             srcs = [
                 x["path"]
                 for x in self.manifest.get("prior", {}).get("sources", [])
                 if Path(x["path"]).exists()
             ]
-            self.save()
         finally:
             if own:
                 kb.close()
         from .training import build_prior
 
-        if self.has_prior():
+        if self.has_prior() and out["mode"] != "current":
             out["prior"] = build_prior(self, srcs)["summary"]
         log(f"refresh: {out}")
         return out
+
+    def _rebuild_derived(self, kb: KnowledgeBase) -> dict:
+        """Rebuild dense, FastRP, graph aux and the type artefacts from the KB as it is now."""
+        from .build import (
+            build_coarse_types,
+            build_dense,
+            build_fastrp,
+            build_graph_aux,
+            build_type_index,
+            fold_descriptions,
+        )
+
+        out: dict = {"artefacts": {}}
+        info = out["artefacts"]
+        kb.compact()
+        desc = self.path("descriptions")
+        if desc.exists() or kb.con.execute("SELECT count(*) FROM descriptions").fetchall()[0][0]:
+            info["descriptions"] = fold_descriptions(kb, desc)
+        if self.path("dense").joinpath("vectors.npy").exists() and desc.exists():
+            enc = self.config["encoder"]
+            card = build_dense(
+                kb, desc, self.path("dense"), enc["model"], "uri", max_seq=enc["max_seq"]
+            )
+            info["dense"] = card["with_description"]
+        if self.path("kge").joinpath("vectors.npy").exists():
+            fr = self.config["fastrp"]
+            info["kge"] = build_fastrp(
+                kb, self.path("kge"), fr["dim"], fr["weights"], seed=fr["seed"]
+            )["with_edges"]
+        if self.path("graph").joinpath("pagerank.npy").exists():
+            build_graph_aux(kb.path, self.path("graph"))
+            info["pagerank"] = "recomputed"
+        if self.manifest.get("artefacts", {}).get("coarse_types") and self.config["coarse_types"]:
+            info["coarse_types"] = build_coarse_types(kb, self.config["coarse_types"])
+        if self.path("types").joinpath("vocab.json").exists():
+            info["fine_types"] = build_type_index(
+                kb, self.path("types"), **self.config["fine_types"]
+            )["vocab"]
+        if self.path("gnn").joinpath("vectors.npy").exists():
+            info["gnn"] = "kept: retrain with scripts/train_gnn.py (needs the SIGN inputs)"
+        return out
+
+    def built_version(self) -> int:
+        """KB version the artefacts were last built or refreshed for, by their fingerprints."""
+        return min(
+            (
+                (a.get("kb") or {}).get("version", 0)
+                for a in self.manifest.get("artefacts", {}).values()
+                if a.get("kb")
+            ),
+            default=0,
+        )
+
+    def kb_version(self) -> int | None:
+        """Newest KB version: the delta log's HEAD, else the version log (None while a writer holds the file)."""
+        head = Path(str(self.kb_path) + ".deltas") / "HEAD"
+        try:
+            return int(head.read_text())
+        except (OSError, ValueError):
+            pass
+        import duckdb
+
+        try:
+            con = duckdb.connect(str(self.kb_path), read_only=True)
+        except duckdb.Error:
+            return None
+        try:
+            return int(
+                con.execute("SELECT coalesce(max(version), 0) FROM versions").fetchall()[0][0]
+            )
+        finally:
+            con.close()
+
+    def derived_status(self) -> dict:
+        """Whether the derived artefacts describe the KB version in use, and how approximate they are."""
+        meta = self.manifest.get("refresh", {})
+        built = self.built_version()
+        at = meta.get("version", built)
+        head = self.kb_version()
+        return {
+            "kb_version": head,
+            "artefacts_version": at,
+            "current": None if head is None else head == at,
+            "mode": meta.get("mode", "build"),
+            "stale_fraction": meta.get("stale_fraction", 0.0),
+            "full_recommended": meta.get("full_recommended", False),
+        }
 
     def describe(self) -> dict:
         """Manifest summary and readiness of every profile (``lince info``)."""
@@ -484,6 +601,7 @@ class Project:
                 k: v.get("summary", "") for k, v in self.manifest.get("artefacts", {}).items()
             },
             "prior": self.manifest.get("prior", {}).get("summary"),
+            "derived": self.derived_status(),
             "models": {
                 k: {"path": v["path"], "sha256": v["sha256"][:12]}
                 for k, v in self.manifest.get("models", {}).items()
