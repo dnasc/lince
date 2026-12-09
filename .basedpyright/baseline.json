@@ -916,14 +916,6 @@
         ],
         "./src/lince/rust_engine.py": [
             {
-                "code": "reportOptionalSubscript",
-                "range": {
-                    "startColumn": 33,
-                    "endColumn": 45,
-                    "lineCount": 1
-                }
-            },
-            {
                 "code": "reportAttributeAccessIssue",
                 "range": {
                     "startColumn": 22,
