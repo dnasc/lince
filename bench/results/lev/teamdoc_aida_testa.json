@@ -1,0 +1,152 @@
+{
+ "corpus": "aida:testa",
+ "kb": "wd5m.duckdb",
+ "settings": {
+  "kb": "data/kb/wd5m.duckdb",
+  "corpus": "aida:testa",
+  "wikidata": true,
+  "gold_map": "data/corpus/gold_wikidata.tsv",
+  "algorithm": "ranker",
+  "max_depth": 2,
+  "max_out_degree": 200,
+  "partial_names_k": 0,
+  "dense": "data/kb/dense/potion-base-8M",
+  "dense_k": 10,
+  "dense_pool": 5000,
+  "kge": "data/kb/kge/fastrp64",
+  "prune_model": "data/kb/prune_potion.cbm",
+  "prune_k": 10,
+  "graph_mode": "fast",
+  "prior_k": 30,
+  "beta": 2.0,
+  "model": "data/kb/ranker_teamdoc.cbm",
+  "coref": false,
+  "coref_k": 5,
+  "team": "data/kb/team",
+  "doc_context": true,
+  "model2": null,
+  "memindex": true,
+  "json": "bench/results/lev/teamdoc_aida_testa.json"
+ },
+ "docs": 216,
+ "mentions_in_kb": 4695,
+ "accuracy": 0.9178,
+ "mentions_all": 4791,
+ "accuracy_all_mentions": 0.8994,
+ "candidate_recall": 0.9889,
+ "no_candidate": 0,
+ "csr_load_s": 0.14,
+ "index_build_s": 0.4,
+ "index_mb": 1557,
+ "latency_ms": {
+  "p50": 9.2,
+  "p90": 28.2,
+  "max": 122.1,
+  "mean": 14.0
+ },
+ "stage_ms_p50": {
+  "candidates": 6.7,
+  "bfs": 0.03,
+  "rank": 2.09
+ },
+ "subgraph_p50": {
+  "nodes": 86,
+  "edges": 0
+ },
+ "subgraph_max": {
+  "nodes": 688,
+  "edges": 0
+ },
+ "sample_errors": [
+  [
+   "Headingley",
+   "Q1592322",
+   "Q1187032",
+   10
+  ],
+  [
+   "England",
+   "Q1321565",
+   "Q21",
+   10
+  ],
+  [
+   "England",
+   "Q1321565",
+   "Q21",
+   10
+  ],
+  [
+   "England",
+   "Q1321565",
+   "Q21",
+   10
+  ],
+  [
+   "Chris Adams",
+   "Q5105685",
+   "Q860227",
+   10
+  ],
+  [
+   "Australia",
+   "Q142555",
+   "Q408",
+   10
+  ],
+  [
+   "Australia",
+   "Q142555",
+   "Q408",
+   10
+  ],
+  [
+   "Northampton",
+   "Q3344193",
+   "Q48945",
+   10
+  ],
+  [
+   "Headingley",
+   "Q1592322",
+   "Q1187032",
+   10
+  ],
+  [
+   "Leeds",
+   "Q39121",
+   "Q1202117",
+   10
+  ],
+  [
+   "Edgbaston",
+   "Q3047556",
+   "Q1284346",
+   10
+  ],
+  [
+   "Headingley",
+   "Q1592322",
+   "Q1187032",
+   10
+  ],
+  [
+   "Moldova",
+   "Q191142",
+   "Q217",
+   10
+  ],
+  [
+   "Red Star",
+   "Q1132627",
+   "Q173009",
+   10
+  ],
+  [
+   "ROMANIA",
+   "Q168397",
+   "Q218",
+   10
+  ]
+ ]
+}

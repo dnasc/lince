@@ -118,6 +118,10 @@ class DenseIndex:
             return np.zeros(0, dtype=np.float32)
         return self.vectors[ids].astype(np.float32) @ q
 
+    def encode_text(self, text: str) -> np.ndarray:
+        """One unit vector for a whole text (the document context)."""
+        return encoder(self.model, self.card.get("max_seq", 128)).encode([_WS.sub(" ", text)])[0]
+
     def encode_mentions(self, doc: Document, chars: int = 150) -> np.ndarray:
         enc = encoder(self.model, self.card.get("max_seq", 128))
         return enc.encode([context_window(doc, m, chars) for m in doc.mentions])

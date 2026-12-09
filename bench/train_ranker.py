@@ -16,13 +16,14 @@ import argparse
 import dataclasses
 import hashlib
 import json
+import pickle
 import random
 import subprocess
 import time
 from pathlib import Path
 
 import numpy as np
-from catboost import CatBoostClassifier, Pool
+from catboost import CatBoost, Pool
 
 from agdistis_ng.adapters import WIKIDATA
 from agdistis_ng.aida import read_aida
@@ -39,8 +40,17 @@ def drop_tags(docs, rate: float, seed: int = 0):
     return docs
 
 
-def build(dis: Disambiguator, kb: KnowledgeBase, split: str, tag_dropout: float = 0.0, stage: str = "full"):
-    xs, ys, groups, keys = [], [], [], []
+def build(dis: Disambiguator, kb: KnowledgeBase, split: str, tag_dropout: float = 0.0, stage: str = "full",
+          cache: bool = True):
+    """(X, y, groups, keys, segs): segs lists (first row, last row, pairs) per document with candidates."""
+    key = hashlib.sha1(json.dumps([dataclasses.asdict(dis.s), split, tag_dropout, stage,
+                                   Path(__file__).parent.parent.joinpath("src/agdistis_ng/disambiguate.py")
+                                   .stat().st_mtime], sort_keys=True, default=str).encode()).hexdigest()[:16]
+    cache_file = Path(".tmp/featcache") / f"{split}_{key}.pkl"
+    if cache and cache_file.exists():
+        print(f"{split}: features from {cache_file}", flush=True)
+        return pickle.loads(cache_file.read_bytes())
+    xs, ys, groups, keys, segs = [], [], [], [], []
     t = time.time()
     docs = drop_tags(read_aida(split), tag_dropout)
     for di, d in enumerate(docs):
@@ -52,6 +62,7 @@ def build(dis: Disambiguator, kb: KnowledgeBase, split: str, tag_dropout: float 
         if not pairs:
             continue
         uris = kb.uris(e for _, e in pairs)
+        segs.append((len(xs), len(xs) + len(pairs), pairs))
         for (mi, e), row in zip(pairs, x):
             gold = d.mentions[mi].gold
             xs.append(row)
@@ -60,7 +71,41 @@ def build(dis: Disambiguator, kb: KnowledgeBase, split: str, tag_dropout: float 
             keys.append((d.id, mi, gold))
     print(f"{split}: {len(docs)} docs, {len(xs):,} pairs, {sum(ys):,} positives, {time.time() - t:.0f}s",
           flush=True)
-    return np.asarray(xs), np.asarray(ys), groups, keys
+    out = (np.asarray(xs), np.asarray(ys), groups, keys, segs)
+    if cache:
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        cache_file.write_bytes(pickle.dumps(out))
+    return out
+
+
+def fit(args, xtr, ytr, gtr, xva, yva, gva, feats):
+    """CatBoost on pairs; ranking losses get group ids (rows are contiguous per mention)."""
+    params = {"iterations": args.iterations, "depth": 6, "learning_rate": 0.05, "loss_function": args.loss,
+              "eval_metric": "AUC", "random_seed": 0, "od_type": "Iter", "od_wait": 100, "verbose": 200,
+              "thread_count": 8}
+    if args.loss != "Logloss":
+        params["eval_metric"] = "NDCG:top=1"
+    listwise = args.loss != "Logloss"
+    model = CatBoost(params)
+    model.fit(Pool(xtr, ytr, feature_names=feats, group_id=gtr if listwise else None),
+              eval_set=Pool(xva, yva, feature_names=feats, group_id=gva if listwise else None),
+              use_best_model=True)
+    return model
+
+
+def oof_scores(args, xtr, ytr, gtr, xva, yva, gva, feats, segs, folds: int) -> np.ndarray:
+    """First-pass scores on train from models that never saw the document (document folds)."""
+    doc_of = np.zeros(len(ytr), dtype=np.int64)
+    for k, (lo, hi, _) in enumerate(segs):
+        doc_of[lo:hi] = k
+    fold_of = doc_of % folds
+    out = np.zeros(len(ytr))
+    for f in range(folds):
+        tr = fold_of != f
+        print(f"oof fold {f + 1}/{folds}", flush=True)
+        a = fit(args, xtr[tr], ytr[tr], [g for g, t in zip(gtr, tr) if t], xva, yva, gva, feats)
+        out[~tr] = a.predict(xtr[~tr], prediction_type="RawFormulaVal")
+    return out
 
 
 def mention_accuracy(model, x, y, groups) -> tuple[float, int]:
@@ -96,6 +141,16 @@ def main() -> None:
     ap.add_argument("--prune-model", default=None)
     ap.add_argument("--prune-k", type=int, default=10)
     ap.add_argument("--graph-mode", choices=["bfs", "fast"], default="bfs")
+    ap.add_argument("--coref", action="store_true", help="in-document coreference candidates + features")
+    ap.add_argument("--coref-k", type=int, default=5)
+    ap.add_argument("--team", default=None, help="team flags dir (scripts/build_team_flags.py)")
+    ap.add_argument("--doc-context", action="store_true", help="whole-document description similarity")
+    ap.add_argument("--loss", choices=["Logloss", "YetiRank", "PairLogit", "QuerySoftMax"], default="Logloss",
+                    help="ranking losses group the pairs by mention")
+    ap.add_argument("--second-from", default=None,
+                    help="train the SECOND-pass model on top of this first-pass model (same flags as it)")
+    ap.add_argument("--folds", type=int, default=5, help="out-of-fold first-pass predictions for --second-from")
+    ap.add_argument("--no-cache", action="store_true")
     args = ap.parse_args()
 
     kb = KnowledgeBase(args.kb, WIKIDATA if args.wikidata else Config(), read_only=True)
@@ -104,19 +159,39 @@ def main() -> None:
         algorithm="hits", prior_k=args.prior_k, partial_names_k=args.partial_names_k,
         max_out_degree=args.max_out_degree, dense_path=args.dense, dense_k=args.dense_k, dense_pool=args.dense_pool, kge_path=args.kge,
         prune_model_path=args.prune_model, prune_k=args.prune_k, graph_mode=args.graph_mode,
+        coref=args.coref, coref_k=args.coref_k, team_path=args.team, doc_context=args.doc_context,
         fuzzy_kind=LABEL if args.wikidata else ALT, common_entities=args.wikidata))
-    xtr, ytr, _, _ = build(dis, kb, "train", args.tag_dropout, args.stage)
-    xva, yva, gva, _ = build(dis, kb, "testa", args.tag_dropout, args.stage)
+    cache = not args.no_cache
+    xtr, ytr, gtr, _, str_ = build(dis, kb, "train", args.tag_dropout, args.stage, cache)
+    xva, yva, gva, _, sva = build(dis, kb, "testa", args.tag_dropout, args.stage, cache)
+    if args.stage == "cheap":
+        feats = list(Disambiguator.CHEAP_FEATURES)
+    else:
+        feats = list(dis.feature_names())
+    first_sha = None
+    if args.second_from:
+        import catboost
+        first = catboost.CatBoost()
+        first.load_model(args.second_from)
+        first_sha = hashlib.sha256(Path(args.second_from).read_bytes()).hexdigest()
+        s1_tr = oof_scores(args, xtr, ytr, gtr, xva, yva, gva, feats, str_, args.folds)
+        s1_va = first.predict(xva, prediction_type="RawFormulaVal")
+        g = kb.graph
+        dis._tl.graph = g
 
-    model = CatBoostClassifier(iterations=args.iterations, depth=6, learning_rate=0.05,
-                               loss_function="Logloss", eval_metric="AUC", random_seed=0,
-                               od_type="Iter", od_wait=100, verbose=200, thread_count=8)
-    feats = list(Disambiguator.CHEAP_FEATURES if args.stage == "cheap" else Disambiguator.FEATURES)
-    model.fit(Pool(xtr, ytr, feature_names=feats), eval_set=Pool(xva, yva, feature_names=feats),
-              use_best_model=True)
+        def stack(x, s1, segs):
+            extra = np.zeros((len(x), len(Disambiguator.SECOND_FEATURES)))
+            for lo, hi, pairs in segs:
+                n_m = 1 + max(mi for mi, _ in pairs)
+                extra[lo:hi] = dis.second_columns(pairs, n_m, s1[lo:hi], g)
+            return np.column_stack([x, extra])
+
+        xtr, xva = stack(xtr, s1_tr, str_), stack(xva, s1_va, sva)
+        feats = list(dis.feature_names("second"))
+    model = fit(args, xtr, ytr, gtr, xva, yva, gva, feats)
     model.save_model(args.out)
     acc_va, n_va = mention_accuracy(model, xva, yva, gva)
-    imp = sorted(zip(feats, model.get_feature_importance()), key=lambda t: -t[1])
+    imp = sorted(zip(feats, model.get_feature_importance(type="PredictionValuesChange")), key=lambda t: -t[1])
     out = {"model": args.out, "best_iteration": model.get_best_iteration(),
            "testa_accuracy_given_gold_in_candidates": round(acc_va, 4), "testa_mentions": n_va,
            "feature_importance": [(k, round(v, 1)) for k, v in imp]}
@@ -132,6 +207,10 @@ def main() -> None:
         "kb": {"path": args.kb, "fingerprint": kb.fingerprint()},
         "dense_model": json.loads(Path(args.dense, "card.json").read_text())["model"] if args.dense else None,
         "kge": json.loads(Path(args.kge, "card.json").read_text()) if args.kge else None,
+        "team": json.loads(Path(args.team, "card.json").read_text()) if args.team else None,
+        "loss": args.loss,
+        "first_model_sha256": first_sha,
+        "oof_folds": args.folds if args.second_from else None,
         "train": {"data": "AIDA-CoNLL train", "early_stopping": "AIDA-CoNLL testa",
                   "pairs": len(ytr), "iterations": args.iterations,
                   "tag_dropout": args.tag_dropout},

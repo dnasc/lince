@@ -10,15 +10,17 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 import scipy.sparse as sp
 
 from .dense import DenseIndex
-from .fastcoh import candidate_coherence
+from .fastcoh import candidate_coherence, candidate_relation
 from .graph import GraphVersion, Subgraph, bfs_subgraph, coherence, hits, pagerank
 from .kb import ALT, LABEL, TYPE_OTHER, KnowledgeBase
 from .nif import Document, Mention
@@ -63,6 +65,20 @@ class Settings:
     # "bfs": local subgraph (coherence + HITS + PageRank features); "fast": coherence straight
     # from the global CSR between candidates (identical values, no subgraph, no HITS/PageRank)
     graph_mode: str = "bfs"
+    # IMPROVEMENT: in-document coreference. A mention whose tokens are a proper subset of another
+    # mention's tokens in the same document ("Jones" / "Dean Jones") borrows that mention's top
+    # ``coref_k`` candidates (by its prior) and the ranker gets COREF_FEATURES.
+    coref: bool = False
+    coref_k: int = 5
+    # IMPROVEMENT: second pass. After the first ranker scored everything, each candidate is
+    # re-scored against the current top-1 of the other mentions (SECOND_FEATURES) by ``model2_path``.
+    second_pass: bool = False
+    model2_path: str | None = None
+    # IMPROVEMENT: sports-team flag per entity (scripts/build_team_flags.py): TEAM_FEATURES tell
+    # "Boston" the NHL club from Boston the city, using the doc's share of team-like mentions.
+    team_path: str | None = None
+    # IMPROVEMENT: similarity of the candidate description to the WHOLE document (needs dense_path)
+    doc_context: bool = False
 
 
 @dataclass
@@ -89,7 +105,8 @@ _PREDICT_THREADS = int(os.environ.get("AGDISTIS_PREDICT_THREADS", "-1"))  # -1 =
 # settings that change the candidate set or the graph features a ranker was trained on
 MODEL_BOUND_SETTINGS = ("max_depth", "max_out_degree", "prior_k", "partial_names_k", "search_limit",
                         "threshold_trigram", "heuristic_expansion", "fuzzy_kind", "common_entities",
-                        "dense_k", "context_chars", "dense_pool", "dense_pop", "dense_gate", "prune_k", "graph_mode")
+                        "dense_k", "context_chars", "dense_pool", "dense_pop", "dense_gate", "prune_k", "graph_mode",
+                        "coref", "coref_k", "team_path", "doc_context")
 
 
 def model_card_path(model_path: str) -> str:
@@ -108,8 +125,9 @@ def check_model_card(model_path: str, features: tuple[str, ...], settings: Setti
     if tuple(card["features"]) != tuple(features):
         raise ValueError(f"model {model_path} was trained on features {card['features']}, "
                          f"this code computes {list(features)}")
-    diff = {k: (card["settings"].get(k), getattr(settings, k)) for k in MODEL_BOUND_SETTINGS
-            if k not in ignore and card["settings"].get(k) != getattr(settings, k)}
+    default = lambda k: Settings.__dataclass_fields__[k].default  # cards from before a flag existed
+    diff = {k: (card["settings"].get(k, default(k)), getattr(settings, k)) for k in MODEL_BOUND_SETTINGS
+            if k not in ignore and card["settings"].get(k, default(k)) != getattr(settings, k)}
     if diff:
         raise ValueError(f"settings differ from training (card, now): {diff}")
     if card.get("prune_model_sha256") or settings.prune_model_path:
@@ -219,15 +237,23 @@ class Disambiguator:
         if s.prior_k or s.algorithm in ("prior", "hybrid", "ranker"):
             priors = self._add_prior(doc, labels, per_mention)
         self._qvec = None
+        self._tl.dvec = None
         if s.dense_path:
             dense = DenseIndex.load(s.dense_path)
             self._qvec = dense.encode_mentions(doc, s.context_chars)
+            if s.doc_context:
+                self._tl.dvec = dense.encode_text(doc.text)
             if s.dense_k:
                 # the prior already settles confident mentions ("Paris"): retrieve only for the rest
                 top = {i: max((p for (mi, _), p in priors.items() if mi == i), default=0.0) for i in labels}
                 todo = {i: lab for i, lab in labels.items() if top[i] < s.dense_gate}
                 if todo:
                     self._add_dense(dense, todo, per_mention)
+
+        self._tl.coref = {}
+        self._tl.coref_added = set()
+        if s.coref:
+            self._add_coref(doc, per_mention, priors)
 
         # Java visits mentions longest first, so candidate insertion follows that order
         all_ids: list[int] = []
@@ -236,6 +262,44 @@ class Disambiguator:
                 if e not in all_ids:
                     all_ids.append(e)
         return [per_mention[i] for i in range(len(doc.mentions))], all_ids, priors
+
+    @staticmethod
+    def _tokens(surface: str) -> frozenset[str]:
+        return frozenset(re.findall(r"\w+", surface.lower()))
+
+    @classmethod
+    def coref_antecedents(cls, mentions: list[Mention]) -> dict[int, int]:
+        """short mention index -> index of its antecedent: the mention with the most tokens of which
+        its tokens are a proper subset (ties: the nearest one, earlier first). Uses surfaces only."""
+        toks = [cls._tokens(m.surface) for m in mentions]
+        out: dict[int, int] = {}
+        for i, ti in enumerate(toks):
+            if not ti:
+                continue
+            best = None
+            for j, tj in enumerate(toks):
+                if j != i and len(tj) > len(ti) and ti < tj:
+                    key = (len(tj), -abs(j - i), -(j > i))
+                    if best is None or key > best[0]:
+                        best = (key, j)
+            if best is not None:
+                out[i] = best[1]
+        return out
+
+    def _add_coref(self, doc: Document, per_mention: dict[int, list[int]],
+                   priors: dict[tuple[int, int], float]) -> None:
+        deg = self.kb.in_degree()
+        ante = self.coref_antecedents(doc.mentions)
+        snap = {j: list(per_mention[j]) for j in set(ante.values())}  # before any borrowing
+        for i, j in ante.items():
+            ranked = sorted(snap[j], key=lambda e: (-priors.get((j, e), 0.0), -int(deg[e])))
+            info = {e: r for r, e in enumerate(ranked)}
+            self._tl.coref[i] = (j, set(snap[j]), info)
+            for e in ranked[: self.s.coref_k]:
+                if e not in per_mention[i]:
+                    per_mention[i].append(e)
+                    self._tl.coref_added.add((i, e))
+                self._meta.setdefault((i, e), {})["coref"] = 1
 
     def _add_prior(self, doc: Document, labels: dict[int, str],
                    per_mention: dict[int, list[int]]) -> dict[tuple[int, int], float]:
@@ -408,7 +472,18 @@ class Disambiguator:
         "dense_sim", "dense_rank", "dense_gap", "has_description", "src_dense",
         "kge_coh", "kge_coh_w", "kge_gap",
     )
+    COREF_FEATURES = ("coref_has", "coref_cand", "coref_prior", "coref_rank", "coref_added", "coref_tokens")
+    TEAM_FEATURES = ("cand_is_team", "mention_team_share", "doc_sportiness", "doc_digits")
+    DOC_FEATURES = ("doc_sim", "doc_sim_gap")
+    SECOND_FEATURES = ("s1", "s1_gap", "p1", "coh2", "coh2_gap", "kge2", "kge2_gap", "type_agree", "team_agree")
     TAGS = ("NONE", "PER", "LOC", "ORG", "MISC")  # same codes as KnowledgeBase.COARSE
+
+    def feature_names(self, stage: str = "full") -> tuple[str, ...]:
+        """Columns of the first-pass ranker ("full") or of the second-pass ranker ("second")."""
+        names = (self.FEATURES + (self.COREF_FEATURES if self.s.coref else ())
+                 + (self.TEAM_FEATURES if self.s.team_path else ())
+                 + (self.DOC_FEATURES if self.s.doc_context else ()))
+        return names + (self.SECOND_FEATURES if stage == "second" else ())
 
     def _model(self):
         if getattr(self, "_cb", None) is not None:
@@ -419,11 +494,31 @@ class Disambiguator:
             from catboost import CatBoost
             if not self.s.model_path:
                 raise ValueError("algorithm 'ranker' needs Settings.model_path")
-            check_model_card(self.s.model_path, self.FEATURES, self.s)
+            check_model_card(self.s.model_path, self.feature_names(), self.s)
             cb = CatBoost()
             cb.load_model(self.s.model_path)
             self._cb = cb
         return self._cb
+
+    def _model2(self):
+        if getattr(self, "_cb2", None) is not None:
+            return self._cb2
+        with self._load_lock:
+            if getattr(self, "_cb2", None) is None:
+                import hashlib
+                from pathlib import Path
+
+                from catboost import CatBoost
+                if not self.s.model2_path:
+                    raise ValueError("second_pass needs Settings.model2_path")
+                card = check_model_card(self.s.model2_path, self.feature_names("second"), self.s)
+                sha = hashlib.sha256(Path(self.s.model_path).read_bytes()).hexdigest()
+                if card.get("first_model_sha256") != sha:
+                    raise ValueError("second-pass model was trained on another first-pass model")
+                cb = CatBoost()
+                cb.load_model(self.s.model2_path)
+                self._cb2 = cb
+        return self._cb2
 
     # features computable before the graph step (used by the stage-1 pruning model)
     CHEAP_FEATURES = (
@@ -497,7 +592,58 @@ class Disambiguator:
             # kept for the graph stage
             "_cm": cm, "_ent": ent, "_pv": pv,
         }
+        if self.s.coref:
+            cols.update(self._coref_columns(doc, pairs, priors))
+        if self.s.team_path:
+            cols.update(self._team_columns(doc, cm, ent, pv, groups))
+        if self.s.doc_context:
+            dsim_doc = np.zeros(m)
+            dgap_doc = np.zeros(m)
+            if getattr(self._tl, "dvec", None) is not None:
+                dsim_doc = (DenseIndex.load(self.s.dense_path).vectors[ent].astype(np.float32)
+                            @ self._tl.dvec).astype(np.float64)
+                for lo, hi in groups:
+                    dgap_doc[lo:hi] = dsim_doc[lo:hi].max() - dsim_doc[lo:hi]
+            cols.update({"doc_sim": dsim_doc, "doc_sim_gap": dgap_doc})
         return pairs, cols
+
+    def _team_flags(self) -> np.ndarray:
+        cache = self.__dict__.setdefault("_team_cache", {})
+        if self.s.team_path not in cache:
+            cache[self.s.team_path] = np.load(Path(self.s.team_path) / "flags.npy")
+        return cache[self.s.team_path]
+
+    def _team_columns(self, doc: Document, cm: np.ndarray, ent: np.ndarray, pv: np.ndarray,
+                      groups) -> dict[str, np.ndarray]:
+        m = len(ent)
+        team = self._team_flags()[ent].astype(np.float64)
+        share = np.zeros(m)
+        top_team = []  # per mention: is its best-prior candidate a team?
+        for lo, hi in groups:
+            share[lo:hi] = team[lo:hi].mean()
+            top_team.append(team[lo + int(np.argmax(pv[lo:hi]))])
+        text = doc.text
+        digits = sum(c.isdigit() for c in text) / max(1, len(text))
+        return {"cand_is_team": team, "mention_team_share": share,
+                "doc_sportiness": np.full(m, float(np.mean(top_team))), "doc_digits": np.full(m, digits)}
+
+    def _coref_columns(self, doc: Document, pairs: list[tuple[int, int]], priors: dict) -> dict[str, np.ndarray]:
+        m = len(pairs)
+        c = {k: np.zeros(m) for k in self.COREF_FEATURES}
+        c["coref_rank"][:] = 999
+        info_all = getattr(self._tl, "coref", {})
+        added = getattr(self._tl, "coref_added", set())
+        for k, (mi, e) in enumerate(pairs):
+            if mi not in info_all:
+                continue
+            j, cands_j, rank = info_all[mi]
+            c["coref_has"][k] = 1
+            c["coref_cand"][k] = e in cands_j
+            c["coref_prior"][k] = priors.get((j, e), 0.0)
+            c["coref_rank"][k] = rank.get(e, 999)
+            c["coref_added"][k] = (mi, e) in added
+            c["coref_tokens"][k] = len(self._tokens(doc.mentions[j].surface))
+        return c
 
     def cheap_features(self, doc: Document, per_mention, priors) -> tuple[list[tuple[int, int]], np.ndarray]:
         pairs, cols = self._cheap_columns(doc, per_mention, priors)
@@ -514,7 +660,8 @@ class Disambiguator:
                 # stage 1 runs before the graph step: graph settings don't bind it
                 check_model_card(self.s.prune_model_path, self.CHEAP_FEATURES,
                                  dataclasses.replace(self.s, prune_model_path=None),
-                                 ignore=("graph_mode", "prune_k", "max_depth", "max_out_degree"))
+                                 ignore=("graph_mode", "prune_k", "max_depth", "max_out_degree", "coref", "coref_k",
+                                         "team_path", "doc_context"))
                 cb = CatBoost()
                 cb.load_model(self.s.prune_model_path)
                 self._cb1 = cb
@@ -531,6 +678,9 @@ class Disambiguator:
         for k, ((mi, e), sc) in enumerate(zip(pairs, score)):
             by_m.setdefault(mi, []).append((-sc, k, e))
         kept = [[e for _, _, e in sorted(by_m.get(mi, []))[: self.s.prune_k]] for mi in range(len(per_mention))]
+        if self.s.coref:  # stage 1 knows nothing about coreference: borrowed candidates survive it
+            for mi, (j, _, info) in self._tl.coref.items():
+                kept[mi] += [e for e in per_mention[mi] if info.get(e, 999) < self.s.coref_k and e not in kept[mi]]
         keep = {e for c in kept for e in c}
         # keep the original insertion order of candidates and seeds
         kept = [[e for e in cands if e in set(k_)] for cands, k_ in zip(per_mention, kept)]
@@ -585,7 +735,52 @@ class Disambiguator:
                 kge_gap[lo:hi] = kge_coh[lo:hi].max() - kge_coh[lo:hi]
         cols.update({"coherence": coh, "hits_auth": hits_col, "local_pagerank": pr_col,
                      "coherence_gap": coh_gap, "kge_coh": kge_coh, "kge_coh_w": kge_w, "kge_gap": kge_gap})
-        return pairs, np.column_stack([cols[f] for f in self.FEATURES]).astype(np.float64)
+        return pairs, np.column_stack([cols[f] for f in self.feature_names()]).astype(np.float64)
+
+    def second_columns(self, pairs: list[tuple[int, int]], n_mentions: int, s1: np.ndarray,
+                       graph: GraphVersion | None = None) -> np.ndarray:
+        """SECOND_FEATURES for every (mention, entity) pair given the first-pass scores ``s1``.
+
+        Only ids and scores go in (never the gold): each candidate is compared with the current
+        top-1 entity of every OTHER mention, weighted by that mention's softmax confidence."""
+        m = len(pairs)
+        cm = np.array([mi for mi, _ in pairs])
+        ent = np.array([e for _, e in pairs], dtype=np.int64)
+        s1 = np.asarray(s1, dtype=np.float64)
+        groups = self._groups(cm)
+        p1 = np.empty(m)
+        gap = np.empty(m)
+        top = np.empty(len(groups), dtype=np.int64)
+        for g, (lo, hi) in enumerate(groups):
+            v = s1[lo:hi]
+            ex = np.exp(v - v.max())
+            p1[lo:hi] = ex / ex.sum()
+            gap[lo:hi] = v.max() - v
+            top[g] = lo + int(np.argmax(v))
+        tm = cm[top]  # mention of each group, aligned with top
+        w = p1[top]
+        other = (tm[None, :] != cm[:, None]) * w[None, :]  # (pairs, groups) weights, own mention 0
+        den = np.maximum(other.sum(1), 1e-9)
+        out = np.zeros((m, 6))
+        if len(groups) > 1:
+            g = graph or getattr(self._tl, "graph", None) or self.kb.graph
+            _, inv, r = candidate_relation(g, ent, self.s.max_out_degree)
+            rel = r.toarray()[np.ix_(inv, inv[top])].astype(np.float64)
+            out[:, 0] = (rel * other).sum(1) / den
+            if self.s.kge_path:
+                v = DenseIndex.load(self.s.kge_path).vectors
+                cos = v[ent].astype(np.float32) @ v[ent[top]].astype(np.float32).T
+                out[:, 2] = (cos * other).sum(1) / den
+        coarse = self.kb.coarse_types()[ent].astype(np.int64)
+        same = (coarse[:, None] == coarse[top][None, :]) & (coarse[:, None] > 0)
+        out[:, 4] = (same * other).sum(1) / den  # share of the others' predictions of my coarse type
+        if self.s.team_path:
+            team = self._team_flags()[ent]
+            out[:, 5] = ((team[:, None] == team[top][None, :]) * other).sum(1) / den
+        for lo, hi in groups:
+            out[lo:hi, 1] = out[lo:hi, 0].max() - out[lo:hi, 0]
+            out[lo:hi, 3] = out[lo:hi, 2].max() - out[lo:hi, 2]
+        return np.column_stack([s1, gap, p1, out[:, 0], out[:, 1], out[:, 2], out[:, 3], out[:, 4], out[:, 5]])
 
     def features(self, doc: Document, graph: GraphVersion | None = None):
         """(pairs, X) for training a ranker: pairs are (mention index, entity id)."""
@@ -649,6 +844,10 @@ class Disambiguator:
             if pairs:
                 pred = self._model().predict(x, prediction_type="RawFormulaVal",
                                              thread_count=_PREDICT_THREADS)
+                if self.s.second_pass:
+                    x2 = np.column_stack([x, self.second_columns(pairs, len(per_mention), pred, g)])
+                    pred = self._model2().predict(x2, prediction_type="RawFormulaVal",
+                                                  thread_count=_PREDICT_THREADS)
                 pair_score = {pr: float(v) for pr, v in zip(pairs, pred)}
         elif self.s.algorithm in ("prior", "hybrid"):
             coh_pair: dict[tuple[int, int], float] = {}

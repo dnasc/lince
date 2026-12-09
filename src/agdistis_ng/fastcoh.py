@@ -42,12 +42,10 @@ def _edges(g: GraphVersion, nodes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return np.repeat(nodes, cnt), ix[np.arange(tot) + offs].astype(np.int64)
 
 
-def candidate_coherence(g: GraphVersion, cand_ids: np.ndarray, cand_mention: np.ndarray,
-                        n_mentions: int, max_out_degree: int | None = None) -> np.ndarray:
+def candidate_relation(g: GraphVersion, cand_ids: np.ndarray, max_out_degree: int | None = None):
+    """(unique sorted candidates, inverse index of ``cand_ids``, R) with R[c, c'] > 0 iff c and c'
+    are linked by an edge or a shared neighbour in the depth-2 local graph (diagonal included)."""
     cand_ids = np.asarray(cand_ids, dtype=np.int64)
-    cand_mention = np.asarray(cand_mention)
-    if len(cand_ids) == 0:
-        return np.empty(0)
     cands, inv = np.unique(cand_ids, return_inverse=True)  # sorted unique seeds
     nc = len(cands)
     cap = max_out_degree
@@ -79,6 +77,16 @@ def candidate_coherence(g: GraphVersion, cand_ids: np.ndarray, cand_mention: np.
     m = sp.csr_matrix((np.ones(len(rows), np.float32), (rows, cols)), shape=(nc, nc + len(l1)))
     m.data[:] = 1.0
     r = (m[:, :nc] + m @ m.T) > 0
+    return cands, inv, r
+
+
+def candidate_coherence(g: GraphVersion, cand_ids: np.ndarray, cand_mention: np.ndarray,
+                        n_mentions: int, max_out_degree: int | None = None) -> np.ndarray:
+    cand_ids = np.asarray(cand_ids, dtype=np.int64)
+    cand_mention = np.asarray(cand_mention)
+    if len(cand_ids) == 0:
+        return np.empty(0)
+    _, inv, r = candidate_relation(g, cand_ids, max_out_degree)
     inc = sp.csr_matrix((np.ones(len(cand_mention)), (np.arange(len(cand_mention)), cand_mention)),
                         shape=(len(cand_mention), n_mentions))
     ru = r.astype(np.float32).tocsr()[inv]  # expand to input rows

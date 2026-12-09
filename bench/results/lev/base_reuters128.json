@@ -1,0 +1,152 @@
+{
+ "corpus": "reuters128.ttl",
+ "kb": "wd5m.duckdb",
+ "settings": {
+  "kb": "data/kb/wd5m.duckdb",
+  "corpus": "data/corpus/reuters128.ttl",
+  "wikidata": true,
+  "gold_map": "data/corpus/gold_wikidata.tsv",
+  "algorithm": "ranker",
+  "max_depth": 2,
+  "max_out_degree": 200,
+  "partial_names_k": 0,
+  "dense": "data/kb/dense/potion-base-8M",
+  "dense_k": 10,
+  "dense_pool": 5000,
+  "kge": "data/kb/kge/fastrp64",
+  "prune_model": "data/kb/prune_potion.cbm",
+  "prune_k": 10,
+  "graph_mode": "fast",
+  "prior_k": 30,
+  "beta": 2.0,
+  "model": "data/kb/ranker_base.cbm",
+  "coref": false,
+  "coref_k": 5,
+  "team": null,
+  "doc_context": false,
+  "model2": null,
+  "memindex": true,
+  "json": "bench/results/lev/base_reuters128.json"
+ },
+ "docs": 128,
+ "mentions_in_kb": 619,
+ "accuracy": 0.7754,
+ "mentions_all": 880,
+ "accuracy_all_mentions": 0.5455,
+ "candidate_recall": 0.8934,
+ "no_candidate": 40,
+ "csr_load_s": 0.13,
+ "index_build_s": 0.4,
+ "index_mb": 1557,
+ "latency_ms": {
+  "p50": 2.4,
+  "p90": 9.4,
+  "max": 34.2,
+  "mean": 4.1
+ },
+ "stage_ms_p50": {
+  "candidates": 1.7,
+  "bfs": 0.01,
+  "rank": 0.61
+ },
+ "subgraph_p50": {
+  "nodes": 14,
+  "edges": 0
+ },
+ "subgraph_max": {
+  "nodes": 156,
+  "edges": 0
+ },
+ "sample_errors": [
+  [
+   "The ministry",
+   "Q488589",
+   "Q5279909",
+   10
+  ],
+  [
+   "Eskey Inc",
+   "Q5398202",
+   "-",
+   0
+  ],
+  [
+   "Chicago Mercantile Exchange",
+   "Q1023876",
+   "Q1071967",
+   2
+  ],
+  [
+   "CME",
+   "Q1023876",
+   "Q1071967",
+   10
+  ],
+  [
+   "Iranian news agency IRNA",
+   "Q649695",
+   "-",
+   0
+  ],
+  [
+   "CBS Inc",
+   "Q950380",
+   "Q43380",
+   10
+  ],
+  [
+   "Burlington",
+   "Q924995",
+   "Q31058",
+   10
+  ],
+  [
+   "Dominion",
+   "Q3034907",
+   "Q38610",
+   10
+  ],
+  [
+   "Dominion",
+   "Q3034907",
+   "Q5291028",
+   10
+  ],
+  [
+   "Burlington",
+   "Q3034907",
+   "Q31058",
+   10
+  ],
+  [
+   "Dominion",
+   "Q3034907",
+   "Q5291028",
+   10
+  ],
+  [
+   "Burlington",
+   "Q924995",
+   "Q31058",
+   10
+  ],
+  [
+   "Dominion",
+   "Q3034907",
+   "Q38610",
+   10
+  ],
+  [
+   "Dominion",
+   "Q3034907",
+   "Q38610",
+   10
+  ],
+  [
+   "Dominion",
+   "Q3034907",
+   "Q38610",
+   10
+  ]
+ ]
+}
