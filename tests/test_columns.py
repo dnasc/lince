@@ -293,6 +293,12 @@ def test_column_resources_load_once_and_check_the_kb(kb, art, tmp_path):
     res = ColumnResources(threading.Lock())
     assert res.types(art["types"]) is res.types(art["types"])
     assert res.team_flags(art["team"]) is res.team_flags(art["team"])
+    past = len(art["flags"])
+    assert res.team_at(art["team"], np.array([0, past, past + 5])).tolist() == [
+        art["flags"][0],
+        0,
+        0,
+    ]
     assert res.type_profile(art["types"]) is res.type_profile(art["types"])
     assert res.graph_aux(art["graph"], kb) is res.graph_aux(art["graph"], kb)
     stale = tmp_path / "graph"

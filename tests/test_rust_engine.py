@@ -579,3 +579,56 @@ def test_rust_picks_up_rows_refreshed_after_a_rebuild(tmp_path):
     assert eng is not seen[0]
     _same_as_python(eng, dis)
     kb.close()
+
+
+def _team_ranker(proj, settings, team_dir):
+    """A ranker card with the team columns, fitted on synthetic rows where ``cand_is_team`` matters."""
+    import dataclasses
+
+    from lince.features import feature_columns
+    from lince.training import fit_catboost
+
+    s = dataclasses.replace(settings, team_path=str(team_dir))
+    feats = feature_columns(s)
+    rng = np.random.default_rng(0)
+    x = rng.random((400, len(feats)))
+    x[:, feats.index("cand_is_team")] = rng.integers(0, 2, 400)
+    y = (x[:, feats.index("cand_is_team")] + 0.3 * x[:, 0] > 0.9).astype(float)
+    g = np.repeat(np.arange(100), 4)
+    model = fit_catboost(x, y, g, x[:0], y[:0], g[:0], feats, iterations=30, threads=1)
+    path = proj.root / "models" / "ranker_team.cbm"
+    model.save_model(str(path))
+    card = proj.model_card("ranker")
+    card["features"] = list(feats)
+    card["settings"]["team_path"] = str(team_dir)
+    Path(str(path) + ".json").write_text(json.dumps(card))
+    return dataclasses.replace(s, model_path=str(path))
+
+
+def test_team_flags_agree_for_entities_added_by_a_delta(tmp_path):
+    """Flags built before a delta do not cover its new ids: both engines read them as no flag."""
+    from lince.annotate import make_rust_engine
+    from lince.rust_engine import VersionedEngine, annotate_args
+
+    proj, kb, _, _ = _toy_rust(tmp_path, read_only=False)
+    team = tmp_path / "team"
+    team.mkdir()
+    flags = np.zeros(kb.n_entities(), dtype=np.uint8)
+    flags[::2] = 1
+    np.save(team / "flags.npy", flags)
+    settings = _team_ranker(proj, proj.settings("fast"), team)
+    dis = Disambiguator(kb, settings)
+    ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, settings, None))
+    res = kb.apply_delta([tmp_path / "delta.nt"], refresher=proj.refresher())
+    assert res["refresh"]["mode"] == "incremental"
+    assert min(kb.ids([REFRESH_CLUB, REFRESH_ATHLETE]).values()) >= len(flags)
+    docs = [Document.from_annotated(t) for t in REFRESH_TEXTS]
+    eng = ve.get()
+    rust = [
+        [(eng.uri(e) if e >= 0 else None, round(s, 6)) for e, s in r]
+        for r in eng.annotate_batch([annotate_args(d) for d in docs], 1)
+    ]
+    py = [[(r.uri, round(float(r.score), 6)) for r in dis.run(d)[0]] for d in docs]
+    assert rust == py
+    assert {REFRESH_CLUB, REFRESH_ATHLETE} <= {u for r in rust for u, _ in r}
+    kb.close()
