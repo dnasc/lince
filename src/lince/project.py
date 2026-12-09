@@ -929,7 +929,7 @@ class Builder:
         import pyarrow as pa
         import pyarrow.parquet as pq
 
-        from .build import truncate_description
+        from .text import truncate_description
 
         triples = (self.root / "work" / "triples.parquet").as_posix()
         lang = self.cfg["language"]

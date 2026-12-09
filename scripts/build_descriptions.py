@@ -6,7 +6,7 @@ import sys
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from lince.build import truncate_description
+from lince.text import truncate_description
 
 SRC = sys.argv[1] if len(sys.argv) > 1 else "data/raw/wd5m_text/wikidata5m_text.txt.gz"
 OUT = sys.argv[2] if len(sys.argv) > 2 else "data/kb/descriptions.parquet"

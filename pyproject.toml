@@ -83,7 +83,7 @@ max-statements = 50
 
 [tool.ruff.lint.flake8-bugbear]
 # frozen dataclass: a safe default argument (B008 only sees that when it is defined in the same file)
-extend-immutable-calls = ["lince.settings.Settings"]
+extend-immutable-calls = ["lince.settings.Settings", "lince.kbschema.Config"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["lince"]

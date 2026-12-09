@@ -21,8 +21,6 @@ import scipy.sparse as sp
 from .kb import KnowledgeBase
 from .text import sql_str
 
-MAX_DESCRIPTION_CHARS = 400
-
 
 def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
@@ -41,18 +39,6 @@ def sha256_file(path: str | Path, limit: int = 1 << 30) -> str:
 
 
 # ----- descriptions ---------------------------------------------------------------------------
-def truncate_description(text: str, max_chars: int = MAX_DESCRIPTION_CHARS) -> str:
-    """Cut at ``max_chars``, preferring a word boundary."""
-    if len(text) <= max_chars:
-        return text
-    cut = text[:max_chars]
-    if text[max_chars] != " ":
-        i = cut.rfind(" ")
-        if i > max_chars // 2:
-            cut = cut[:i]
-    return cut.rstrip()
-
-
 def _merged_descriptions_sql(kb: KnowledgeBase, descriptions: str | Path | None, key: str) -> str:
     """CTEs defining ``merged(id, text)``: the base parquet, overridden by the KB's ``descriptions`` table.
 
