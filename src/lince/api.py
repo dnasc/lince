@@ -26,11 +26,14 @@ def create_app(
     writable: bool = True,
     serialize: bool = False,
     disambiguator=None,
+    refresher=None,
 ) -> FastAPI:
     """``serialize=True`` restores one-request-at-a-time processing (baseline for load tests).
 
     ``disambiguator``: any object with ``run(doc)`` and ``warm()`` (e.g. ``Project.disambiguator``),
-    used instead of one built from ``settings``."""
+    used instead of one built from ``settings``. ``refresher`` (``Project.refresher()``) lets a
+    delta ask for ``refresh: true``: the derived artefacts of the touched entities are refreshed
+    in the same version."""
     app = FastAPI(title="lince")
     dis = disambiguator or Disambiguator(kb, settings or Settings())
     dis.warm()  # load lazy resources before the thread pool serves requests concurrently
@@ -39,7 +42,7 @@ def create_app(
     # connection), are serialised.
     write_lock = threading.Lock()
     read_lock = threading.Lock() if serialize else None
-    jobs = DeltaJobs(kb)
+    jobs = DeltaJobs(kb, refresher=refresher)
 
     def run(text: str) -> dict:
         kb.refresh()  # adopt versions published by another process (no-op unless following)
@@ -87,6 +90,7 @@ def create_app(
         batch_id: str | None = None,
         note: str = "",
         mode: str = "add",
+        refresh: bool = False,
     ) -> dict:
         """Inline N-Triples body (text/plain; ``mode=remove`` deletes them), JSON ops, or the
         original ``{"added": [paths], "removed": [paths]}``. Inline forms answer 202 with a job."""
@@ -100,6 +104,7 @@ def create_app(
                     raise ValueError("the JSON body must be an object")
                 body.setdefault("batch_id", batch_id)
                 body.setdefault("note", note)
+                body.setdefault("refresh", refresh)
                 paths = "ops" not in body
                 spec = spec_from_paths(body) if paths else spec_from_ops(body)
                 wait = paths and not body.get("async")
@@ -107,7 +112,9 @@ def create_app(
                 if mode not in ("add", "remove"):
                     raise ValueError("mode must be add or remove")
                 text = raw.decode("utf-8")
-                spec = spec_from_ops({"ops": [], "batch_id": batch_id, "note": note})
+                spec = spec_from_ops(
+                    {"ops": [], "batch_id": batch_id, "note": note, "refresh": refresh}
+                )
                 if mode == "add":
                     spec.added_nt = text
                 else:
@@ -115,6 +122,8 @@ def create_app(
                 wait = False
         except (ValueError, UnicodeDecodeError) as exc:
             raise HTTPException(400, str(exc)) from exc
+        if spec.refresh and refresher is None:
+            raise HTTPException(400, "refresh needs a project: serve with --project")
         if wait:  # the original synchronous form
             rec = await run_in_threadpool(jobs.run, spec)
             if rec["status"] == "failed":
@@ -182,7 +191,7 @@ def app_from_env() -> FastAPI:
         dis = proj.disambiguator(kb, os.environ.get("LINCE_PROFILE", "fast"), **over)
         if mmap:
             prewarm_mapped(kb, dis.s)
-        app = create_app(kb, writable=writable, disambiguator=dis)
+        app = create_app(kb, writable=writable, disambiguator=dis, refresher=proj.refresher())
         kb.follow()
         return app
 

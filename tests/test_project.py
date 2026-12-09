@@ -186,7 +186,7 @@ def test_delta_needs_refresh_then_new_entities_resolve(trained, tmp_path):
         proj.disambiguator(kb, "fast")
     kb.close()
     out = proj.refresh(log=lambda _m: None)
-    assert "dense" in out and "prior" in out
+    assert out["mode"] == "incremental" and "dense" in out["artefacts"] and "prior" in out
     kb = proj.kb()
     dis = proj.disambiguator(kb, "fast")
     res, _ = dis.run(

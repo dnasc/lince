@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 import scipy.sparse as sp
 
+from .artefacts import overlay_pagerank
 from .dense import DenseIndex, encoder
 from .etypes import TYPE_FEATURES, MentionTyper, TypeIndex, encode_mentions, type_columns
 from .fastcoh import candidate_coherence, candidate_relation
@@ -749,7 +750,7 @@ class Disambiguator:
             with self._load_lock:
                 if self.s.type_path not in cache:
                     cache[self.s.type_path] = (
-                        TypeIndex.load(self.s.type_path),
+                        TypeIndex.shared(str(self.s.type_path)),
                         MentionTyper.load(Path(self.s.type_path) / "typer"),
                     )
         return cache[self.s.type_path]
@@ -985,7 +986,7 @@ class Disambiguator:
         )  # (pairs, mentions): other mentions
         cnt = np.maximum(mask.sum(1), 1)
         if "pr" in wanted:
-            pr = aux.pagerank[ent].astype(np.float64)
+            pr = overlay_pagerank(aux.pagerank, self.s.graph_dir)[ent].astype(np.float64)
             rank = np.empty(m)
             for lo, hi in groups:
                 rank[lo:hi] = (pr[lo:hi][None, :] > pr[lo:hi][:, None]).sum(1)

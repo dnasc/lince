@@ -202,10 +202,22 @@ def _main(argv: list[str] | None = None) -> None:
     )
 
     p = sub.add_parser(
-        "refresh", help="after a delta: extend dense/FastRP/graph-aux rows, coarse types and prior"
+        "refresh",
+        help="after a delta: refresh the derived artefacts of the touched entities (incremental)",
     )
     p.add_argument("project_dir")
     p.add_argument("--compact", action="store_true", help="also fold the delta into the CSR first")
+    p.add_argument(
+        "--full",
+        action="store_true",
+        help="rebuild dense, FastRP, graph aux and types from the whole KB (retrain the ranker after)",
+    )
+    p.add_argument(
+        "--full-threshold",
+        type=float,
+        default=None,
+        help="rebuild fully once this share of entities was touched since the last full build (0.05)",
+    )
 
     p = sub.add_parser("info", help="manifest summary and readiness of each profile")
     p.add_argument("project_dir")
@@ -235,6 +247,11 @@ def _main(argv: list[str] | None = None) -> None:
     p.add_argument("--add", nargs="*", default=[])
     p.add_argument("--remove", nargs="*", default=[])
     p.add_argument("--note", default="")
+    p.add_argument(
+        "--refresh",
+        action="store_true",
+        help="with --project: refresh the derived artefacts of the touched entities too",
+    )
 
     p = sub.add_parser(
         "pem", help="load a mention prior p(e|m) from parquet (mention, qid, count|p)"
@@ -370,7 +387,17 @@ def _main(argv: list[str] | None = None) -> None:
             )
         )
     elif args.cmd == "delta":
-        print(json.dumps(_kb(args).apply_delta(args.add, args.remove, args.note), indent=1))
+        refresher = None
+        if args.refresh:
+            if not args.project:
+                raise SystemExit("error: --refresh needs --project DIR")
+            refresher = Project.open(args.project).refresher()
+        kb = _kb(args)
+        print(
+            json.dumps(
+                kb.apply_delta(args.add, args.remove, args.note, refresher=refresher), indent=1
+            )
+        )
     elif args.cmd == "pem":
         print(json.dumps(_kb(args).load_pem(args.parquet), indent=1))
     elif args.cmd == "compact":
@@ -602,7 +629,11 @@ def _project_command(args) -> None:
                 f"{res['docs_per_s']} docs/s ({res['engine']} engine)"
             )
         elif args.cmd == "refresh":
-            _json(Project.open(args.project_dir).refresh(compact=args.compact, log=log))
+            _json(
+                Project.open(args.project_dir).refresh(
+                    compact=args.compact, full=args.full, threshold=args.full_threshold, log=log
+                )
+            )
         elif args.cmd == "info":
             _json(Project.open(args.project_dir).describe())
     except (ConfigError, ProjectError) as exc:

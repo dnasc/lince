@@ -180,7 +180,7 @@ def test_old_kb_file_gets_the_batch_id_column(tmp_path):
     con.close()
     kb = KnowledgeBase(path)
     cols = [r[0] for r in kb.con.execute("DESCRIBE versions").fetchall()]
-    assert cols[-1] == "batch_id"
+    assert cols[-2:] == ["batch_id", "refreshed"]
     assert kb.con.execute("SELECT batch_id FROM versions").fetchall() == [(None,)]
     kb.close()
     KnowledgeBase(path, read_only=True).close()  # idempotent, and read-only opens still work

@@ -52,6 +52,80 @@ def truncate_description(text: str, max_chars: int = MAX_DESCRIPTION_CHARS) -> s
     return cut.rstrip()
 
 
+def _merged_descriptions_sql(kb: KnowledgeBase, descriptions: str | Path | None, key: str) -> str:
+    """CTEs defining ``merged(id, text)``: the base parquet, overridden by the KB's ``descriptions`` table.
+
+    Descriptions that arrived in deltas live in that table; a NULL text there removes the
+    entity's description."""
+    prefix = "" if key == "uri" else kb.config.node_type
+    has_overlay = (
+        kb.con.cursor()
+        .execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'descriptions'")
+        .fetchall()[0][0]
+    )
+    none = "SELECT NULL::INTEGER AS id, NULL::VARCHAR AS text WHERE FALSE"
+    base = (
+        f"""SELECT e.id, d.text FROM read_parquet('{Path(descriptions).as_posix()}') d
+            JOIN entities e ON e.uri = '{prefix}' || d.{key}"""
+        if descriptions is not None
+        else none
+    )
+    overlay = (
+        """SELECT entity AS id, text FROM (
+             SELECT entity, text, row_number() OVER (
+               PARTITION BY entity ORDER BY version DESC, text IS NULL) r FROM descriptions
+           ) WHERE r = 1"""
+        if has_overlay
+        else none
+    )
+    return f"""ov AS ({overlay}), base AS ({base}),
+        merged AS (SELECT coalesce(ov.id, base.id) AS id,
+                          CASE WHEN ov.id IS NOT NULL THEN ov.text ELSE base.text END AS text
+                   FROM base FULL JOIN ov ON ov.id = base.id)"""
+
+
+def description_rows(
+    kb: KnowledgeBase, descriptions: str | Path | None, key: str = "uri", ids=None
+):
+    """Arrow table (id, text): "<main label>: <description>" per described entity, by id.
+
+    ``descriptions`` is the base parquet (``text`` and ``key`` columns); descriptions that arrived
+    in deltas override it. ``ids`` limits the rows to those entities."""
+    cur = kb.con.cursor()
+    want = "TRUE"
+    if ids is not None:
+        cur.execute(
+            "CREATE OR REPLACE TEMP TABLE _want AS SELECT unnest(?::INTEGER[]) AS id",
+            [[int(i) for i in ids]],
+        )
+        want = "m.id IN (SELECT id FROM _want)"
+    return cur.sql(f"""
+        WITH main AS (SELECT entity, arg_min(label, length(label)) AS label
+                      FROM labels WHERE kind = 0 GROUP BY entity),
+        {_merged_descriptions_sql(kb, descriptions, key)}
+        SELECT m.id, coalesce(l.label || ': ', '') || m.text AS text
+        FROM merged m LEFT JOIN main l ON l.entity = m.id
+        WHERE m.text IS NOT NULL AND length(trim(m.text)) > 0 AND {want}
+        ORDER BY m.id""").to_arrow_table()
+
+
+def fold_descriptions(kb: KnowledgeBase, descriptions: str | Path) -> int:
+    """Write base parquet + delta descriptions back to ``descriptions`` (uri, text); empties the overlay."""
+    import pyarrow.parquet as pq
+
+    base = descriptions if Path(descriptions).exists() else None
+    cur = kb.con.cursor()
+    tbl = cur.sql(f"""
+        WITH {_merged_descriptions_sql(kb, base, "uri")}
+        SELECT e.uri AS uri, m.text AS text FROM merged m JOIN entities e ON e.id = m.id
+        WHERE m.text IS NOT NULL AND length(trim(m.text)) > 0 ORDER BY e.id""").to_arrow_table()
+    tmp = Path(str(descriptions) + ".tmp")
+    pq.write_table(tbl, str(tmp))
+    tmp.replace(descriptions)
+    cur.execute("DELETE FROM descriptions")
+    return tbl.num_rows
+
+
 # ----- dense description vectors --------------------------------------------------------------
 def build_dense(
     kb: KnowledgeBase,
@@ -76,19 +150,7 @@ def build_dense(
     log = log or (lambda _m: None)
     t0 = time.time()
     n, fp = kb.n_entities(), kb.fingerprint()
-    prefix = "" if key == "uri" else kb.config.node_type
-    rows = (
-        kb.con.cursor()
-        .sql(f"""
-        WITH main AS (SELECT entity, arg_min(label, length(label)) AS label
-                      FROM labels WHERE kind = 0 GROUP BY entity)
-        SELECT e.id, coalesce(m.label || ': ', '') || d.text AS text
-        FROM read_parquet('{Path(descriptions).as_posix()}') d
-        JOIN entities e ON e.uri = '{prefix}' || d.{key}
-        LEFT JOIN main m ON m.entity = e.id
-        ORDER BY e.id""")
-        .to_arrow_table()
-    )
+    rows = description_rows(kb, descriptions, key)
     ids = rows["id"].to_numpy()
     texts = rows["text"].to_pylist()
     log(f"{len(ids):,} descriptions for {n:,} entities, query {time.time() - t0:.0f}s")
@@ -282,6 +344,44 @@ def build_coarse_types(
     c.execute("DROP TABLE IF EXISTS _seed")
     kb._coarse = None
     return dict(c.execute("SELECT coarse, count(*) FROM coarse GROUP BY ALL").fetchall())
+
+
+def fine_type_rows(
+    kb: KnowledgeBase, vocab: Sequence[str], hops: int = 4, ids: Sequence[int] | None = None
+) -> dict[int, list[int]]:
+    """Vocabulary indices of each instance's classes and their ancestors, with the vocabulary fixed.
+
+    Same rule as ``build_type_index`` (instances only, closure over ``hops``), so a row equals the
+    one a rebuild gives whenever the rebuilt vocabulary holds the same classes. ``ids`` limits the
+    rows; when one of them is itself a class its instances may change too, so all rows come back.
+    """
+    from .etypes import ancestor_closure
+
+    cur = kb.con.cursor()
+    classes = {r[0] for r in cur.execute("SELECT DISTINCT type FROM types").fetchall()}
+    parents: dict[str, list[str]] = {}
+    for uri, typ in cur.execute(
+        "SELECT e.uri, t.type FROM types t JOIN entities e ON e.id = t.entity "
+        "WHERE e.uri IN (SELECT DISTINCT type FROM types)"
+    ).fetchall():
+        parents.setdefault(uri, []).append(typ)
+    closure = ancestor_closure(parents, classes, hops)
+    where = ""
+    if ids is not None:
+        got = cur.execute(
+            "SELECT uri FROM entities WHERE id IN (SELECT unnest(?::INTEGER[]))",
+            [[int(i) for i in ids]],
+        ).fetchall()
+        if not any(u in classes for (u,) in got):
+            where = f"AND t.entity IN ({', '.join(str(int(i)) for i in ids) or 'NULL'})"
+    ix = {c: i for i, c in enumerate(vocab)}
+    out: dict[int, set[int]] = {}
+    for e, typ in cur.execute(
+        "SELECT t.entity, t.type FROM types t JOIN entities e ON e.id = t.entity "
+        f"WHERE e.uri NOT IN (SELECT DISTINCT type FROM types) {where}"
+    ).fetchall():
+        out.setdefault(e, set()).update(ix[c] for c in closure.get(typ, {typ}) if c in ix)
+    return {e: sorted(s) for e, s in out.items() if s}
 
 
 # ----- fine-grained type index (multi-hot over a class vocabulary) ------------------------------

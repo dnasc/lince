@@ -18,6 +18,7 @@ import json
 import re
 from collections.abc import Iterable
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 
@@ -114,9 +115,34 @@ def build_vocab(
 class TypeIndex:
     """Entity -> vocabulary types (CSR). ``dir`` holds vocab.json, indptr.npy, indices.npy."""
 
+    _shared: ClassVar[dict[str, TypeIndex]] = {}
+
     def __init__(self, vocab: list[str], indptr: np.ndarray, indices: np.ndarray):
         self.vocab, self.indptr, self.indices = vocab, indptr, indices
         self.k = len(vocab)
+        self.overrides: dict[int, np.ndarray] = {}  # rows refreshed after a delta
+
+    @classmethod
+    def shared(cls, path: str | Path) -> TypeIndex:
+        """One loaded copy per directory, so that a delta's refreshed rows reach every user."""
+        key = str(Path(path).resolve())
+        if key not in cls._shared:
+            cls._shared[key] = cls.load(path)
+        return cls._shared[key]
+
+    @classmethod
+    def shared_if_loaded(cls, path: str | Path) -> TypeIndex | None:
+        return cls._shared.get(str(Path(path).resolve()))
+
+    @classmethod
+    def forget_shared(cls) -> None:
+        cls._shared.clear()
+
+    def patch(self, ids: list[int], rows: list[list[int]]) -> None:
+        self.overrides = {
+            **self.overrides,
+            **{int(i): np.asarray(r, dtype=np.int64) for i, r in zip(ids, rows, strict=True)},
+        }
 
     @classmethod
     def load(cls, path: str | Path) -> TypeIndex:
@@ -128,6 +154,10 @@ class TypeIndex:
         )
 
     def types(self, e: int) -> np.ndarray:
+        if e in self.overrides:
+            return self.overrides[e]
+        if e + 1 >= len(self.indptr):
+            return self.indices[:0]
         return self.indices[self.indptr[e] : self.indptr[e + 1]]
 
     def dense(self, ents: np.ndarray) -> np.ndarray:

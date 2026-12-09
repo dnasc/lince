@@ -1,0 +1,306 @@
+"""Incremental refresh of derived artefacts after a delta (issue #12), on examples/toy_kg."""
+
+import json
+import shutil
+import subprocess
+import sys
+import textwrap
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from lince.api import create_app
+from lince.dense import DenseIndex
+from lince.etypes import TypeIndex
+from lince.nif import Document
+from lince.project import Project, ProjectError
+from tests.test_kb_delta import wait_job
+from tests.test_project import TOY, project, trained  # noqa: F401  (fixtures)
+
+R = "http://example.org/kg/resource/"
+P = "http://example.org/kg/prop/"
+C = "http://example.org/kg/class/"
+LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
+ALT = "http://www.w3.org/2004/02/skos/core#altLabel"
+TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+DESC = "http://purl.org/dc/terms/description"
+CLUB = R + "clube_novo_esporte"
+ATHLETE = R + "atleta_caio_novo"
+SANTOS = R + "clube_santos_futebol_clube"
+
+DELTA = f"""\
+<{CLUB}> <{LABEL}> "Novo Esporte Clube" .
+<{CLUB}> <{ALT}> "Novo Esporte" .
+<{CLUB}> <{TYPE}> <{C}Clube> .
+<{CLUB}> <{DESC}> "Clube de futebol recém fundado, com torcida e elenco jovem." .
+<{CLUB}> <{P}sediadoEm> <{R}cidade_santos> .
+<{ATHLETE}> <{LABEL}> "Caio Novo" .
+<{ATHLETE}> <{TYPE}> <{C}Atleta> .
+<{ATHLETE}> <{DESC}> "Atacante do Novo Esporte Clube, revelado nas categorias de base." .
+<{ATHLETE}> <{P}atuaPor> <{CLUB}> .
+"""
+
+TEXT = "O <entity>Novo Esporte</entity> venceu com gol de <entity>Caio Novo</entity>."
+
+
+@pytest.fixture
+def work(trained, tmp_path):  # noqa: F811
+    copy = tmp_path / "p"
+    shutil.copytree(trained.root, copy)
+    return Project.open(copy)
+
+
+def apply(proj, text=DELTA, **kw):
+    f = proj.root / "delta.nt"
+    f.write_text(text, encoding="utf-8")
+    kb = proj.kb(read_only=False, load_index=False)
+    try:
+        return kb.apply_delta([f], **kw)
+    finally:
+        kb.close()
+
+
+def ids_of(proj, *uris):
+    kb = proj.kb(load_index=False)
+    try:
+        return kb.ids(uris)
+    finally:
+        kb.close()
+
+
+def types_of(proj, e):
+    t = TypeIndex.load(proj.path("types"))
+    return {t.vocab[i] for i in t.types(e)}
+
+
+def coarse_of(proj):
+    kb = proj.kb(load_index=False)
+    try:
+        return np.array(kb.coarse_types())
+    finally:
+        kb.close()
+
+
+def link(proj, text=TEXT):
+    kb = proj.kb()
+    try:
+        res, _ = proj.disambiguator(kb, "fast").run(Document.from_annotated(text))
+        return [r.uri for r in res]
+    finally:
+        kb.close()
+
+
+def test_incremental_refresh_matches_a_full_rebuild_where_exact(work, trained, tmp_path):  # noqa: F811
+    full = tmp_path / "full"
+    shutil.copytree(trained.root, full)
+    full = Project.open(full)
+    for p in (work, full):
+        apply(p)
+        assert p.derived_status()["current"] is False
+        with pytest.raises(ProjectError, match="refresh"):
+            kb = p.kb()
+            try:
+                p.disambiguator(kb, "fast")
+            finally:
+                kb.close()
+
+    out = work.refresh(log=lambda _m: None)
+    assert out["mode"] == "incremental" and out["touched"] >= 4
+    assert full.refresh(full=True, log=lambda _m: None)["mode"] == "full"
+    assert work.derived_status()["current"] and full.derived_status()["current"]
+
+    club, ath = ids_of(work, CLUB, ATHLETE)[CLUB], ids_of(work, ATHLETE)[ATHLETE]
+    assert ids_of(full, CLUB, ATHLETE) == {CLUB: club, ATHLETE: ath}
+    dw, df = DenseIndex.load(work.path("dense")), DenseIndex.load(full.path("dense"))
+    for e in (club, ath):  # same text, same encoder: the same row
+        assert dw.has[e] and np.array_equal(dw.vectors[e], df.vectors[e])
+    assert np.array_equal(coarse_of(work), coarse_of(full))
+    assert types_of(work, club) == types_of(full, club) and types_of(work, ath) == types_of(
+        full, ath
+    )
+    assert any(t.endswith("Organizacao") for t in types_of(work, club))
+    # FastRP: inductive from neighbours (a rebuild draws new random projections, so only compare shape)
+    kw = DenseIndex.load(work.path("kge"))
+    for e in (club, ath):
+        assert kw.has[e] and abs(np.linalg.norm(kw.vectors[e].astype(np.float32)) - 1) < 1e-2
+    nb = DenseIndex.load(work.path("kge")).vectors[ids_of(work, SANTOS)[SANTOS]].astype(np.float32)
+    assert (
+        float(kw.vectors[club].astype(np.float32) @ nb) > 0.3
+    )  # a neighbour-mean is near its neighbours
+    assert work.manifest["refresh"]["mode"] == "incremental"
+    assert (
+        full.manifest["refresh"]["mode"] == "full"
+        and full.manifest["refresh"]["stale_fraction"] == 0
+    )
+
+    # both link the new entities with their own features
+    for p in (work, full):
+        assert link(p) == [CLUB, ATHLETE]
+    kb = work.kb(load_index=False)
+    log = kb.refresh_log()
+    kb.close()
+    assert log and log["version"] == 1 and log["mode"] == "incremental"
+    assert set(log["artefacts"]) >= {"dense", "kge", "pagerank", "coarse_types", "fine_types"}
+
+
+def test_pagerank_of_a_new_node_comes_from_its_in_neighbours(work):
+    apply(work)
+    work.refresh(log=lambda _m: None)
+    pr = np.load(work.path("graph") / "pagerank.npy")
+    club, ath = ids_of(work, CLUB, ATHLETE)[CLUB], ids_of(work, ATHLETE)[ATHLETE]
+    assert len(pr) > max(club, ath) and pr[club] > pr[ath] > 0  # the athlete links to the club
+
+
+def test_removals_do_not_leave_features_behind(work):
+    apply(work)
+    work.refresh(log=lambda _m: None)
+    club, ath = ids_of(work, CLUB, ATHLETE)[CLUB], ids_of(work, ATHLETE)[ATHLETE]
+    assert DenseIndex.load(work.path("kge")).has[ath]
+    kb = work.kb(read_only=False, load_index=False)
+    gone = work.root / "gone.nt"
+    gone.write_text(
+        f'<{ATHLETE}> <{P}atuaPor> <{CLUB}> .\n<{ATHLETE}> <{DESC}> "Atacante do Novo Esporte Clube, revelado nas categorias de base." .\n'
+    )
+    kb.apply_delta(removed=[gone])
+    kb.apply_delta(removed=[], added=[], delete_entities=[CLUB])
+    kb.close()
+    out = work.refresh(log=lambda _m: None)
+    assert out["mode"] == "incremental"
+    kw = DenseIndex.load(work.path("kge"))
+    dn = DenseIndex.load(work.path("dense"))
+    assert not kw.has[ath] and not np.any(
+        kw.vectors[ath]
+    )  # isolated: no neighbour left to point at
+    assert not kw.has[club] and not dn.has[club] and not np.any(dn.vectors[club])
+    assert not dn.has[ath]  # its description was removed
+    assert coarse_of(work)[club] == 0 and types_of(work, club) == set()
+    assert CLUB not in link(work, "<entity>Novo Esporte</entity>")
+
+
+def test_full_rebuild_is_chosen_when_the_log_has_a_gap_or_drift_is_high(work):
+    apply(work)
+    out = work.refresh(
+        threshold=0.0001, log=lambda _m: None
+    )  # 0.0001 of the entities: tiny drift is enough
+    assert out["mode"] == "full" and "touched" in out["reason"]
+    assert work.derived_status()["stale_fraction"] == 0
+    assert work.refresh(log=lambda _m: None)["mode"] == "current"
+    # a version without touched rows (written before the log existed) cannot be replayed
+    apply(work, f'<{R}x1> <{LABEL}> "Xis Um" .\n')
+    kb = work.kb(read_only=False, load_index=False)
+    kb.con.execute("DELETE FROM delta_touched WHERE version = 2")
+    kb.close()
+    out = work.refresh(log=lambda _m: None)
+    assert out["mode"] == "full" and out["reason"] == "delta predates the touched log"
+
+
+def test_derived_status_reports_staleness_in_info(work):
+    assert work.describe()["derived"]["current"] is True
+    apply(work)
+    d = work.describe()["derived"]
+    assert d["kb_version"] == 1 and d["artefacts_version"] == 0 and d["current"] is False
+    work.refresh(log=lambda _m: None)
+    d = work.describe()["derived"]
+    assert d["current"] is True and d["mode"] == "incremental" and d["stale_fraction"] > 0
+
+
+def test_delta_with_refresh_publishes_rows_in_the_same_version(work):
+    kb = work.kb(read_only=True)
+    app = create_app(kb, disambiguator=work.disambiguator(kb, "fast"), refresher=work.refresher())
+    kb.follow()
+    with TestClient(app) as c:
+        r = c.post(
+            "/kb/delta?refresh=true&batch_id=r1",
+            content=DELTA,
+            headers={"content-type": "text/plain"},
+        )
+        rec = wait_job(c, r.json()["job_id"])
+        assert rec["status"] == "done", rec
+        assert rec["result"]["refresh"]["mode"] == "incremental"
+        out = c.post("/disambiguate", json={"text": TEXT}).json()
+        assert out["kb_version"] == 1
+        assert [e["disambiguatedURL"] for e in out["entities"]] == [CLUB, ATHLETE]
+        club = ids_of(work, CLUB)[CLUB]
+        dense = DenseIndex.load(work.path("dense"))
+        assert dense.has[club] and np.linalg.norm(dense.vectors[club].astype(np.float32)) > 0.99
+        # a delta that touches nothing still records the refresh
+        r = c.post("/kb/delta?refresh=true", content="", headers={"content-type": "text/plain"})
+        rec = wait_job(c, r.json()["job_id"])
+        assert rec["status"] == "done", rec
+    kb.close()
+    assert Project.open(work.root).derived_status()["current"] is True
+    app = create_app(
+        work.kb(read_only=False, load_index=False), writable=True, disambiguator=_Null()
+    )
+    with TestClient(app) as c:
+        assert c.post("/kb/delta?refresh=true", content=DELTA).status_code == 400
+
+
+class _Null:
+    def warm(self):
+        pass
+
+
+WORKER = textwrap.dedent(
+    """
+    import json, sys
+    import numpy as np
+    from lince.dense import DenseIndex
+    from lince.nif import Document
+    from lince.project import Project
+
+    proj = Project.open(sys.argv[1])
+    kb = proj.kb(read_only=True)
+    dis = proj.disambiguator(kb, "fast")
+    dis.warm()
+    kb.follow()
+    print("ready", flush=True)
+    club = int(sys.stdin.readline())
+    kb.refresh()
+    res, _ = dis.run(Document.from_annotated(sys.argv[2]))
+    d, k = DenseIndex.load(proj.path("dense")), DenseIndex.load(proj.path("kge"))
+    print(json.dumps({
+        "version": kb.version,
+        "linked": [r.uri for r in res],
+        "dense": bool(d.has[club]),
+        "kge": bool(k.has[club]),
+        "coarse": int(kb.coarse_types()[club]),
+    }), flush=True)
+    """
+)
+
+
+def test_every_worker_sees_the_refreshed_rows(work):
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", WORKER, str(work.root), TEXT],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(2)
+    ]
+    try:
+        for p in procs:
+            assert p.stdout is not None
+            assert p.stdout.readline().strip() == "ready"
+        kb = work.kb(read_only=False, load_index=False, lock_timeout=10)
+        f = work.root / "delta.nt"
+        f.write_text(DELTA, encoding="utf-8")
+        res = kb.apply_delta([f], refresher=work.refresher())
+        assert res["refresh"]["mode"] == "incremental"
+        club = kb.ids([CLUB])[CLUB]
+        kb.close()
+        for p in procs:
+            out, _ = p.communicate(f"{club}\n", timeout=120)
+            got = json.loads(out.strip().splitlines()[-1])
+            assert got["version"] == 1 and got["linked"] == [CLUB, ATHLETE]
+            assert got["dense"] and got["kge"] and got["coarse"] > 0
+    finally:
+        for p in procs:
+            p.kill()
+            p.wait()
+    # the record carries the rows; without them the workers would have indexed past the arrays
+    rec = json.loads((work.root / "kb" / "kb.duckdb.deltas" / "v00000001.json").read_text())
+    assert rec["artefacts"]["n"] > club
