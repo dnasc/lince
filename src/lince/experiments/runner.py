@@ -320,7 +320,7 @@ def second_latency(model1, model2, dis, graph, tab: Table, cols, second) -> dict
     engine already computed for the first pass, so the second pass does not extract features again."""
     import time as _t
 
-    from lince.ranking.disambiguate import _PREDICT_THREADS
+    from lince.core.env import predict_threads
 
     first, extra = [], []
     xs = tab.select(cols)
@@ -328,13 +328,13 @@ def second_latency(model1, model2, dis, graph, tab: Table, cols, second) -> dict
     for lo, hi, pairs in tab.segs:
         x = xs[lo:hi]
         t0 = _t.perf_counter()
-        s1 = model1.predict(x, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS)
+        s1 = model1.predict(x, prediction_type="RawFormulaVal", thread_count=predict_threads())
         t1 = _t.perf_counter()
         sec = dis.second_columns(pairs, 1 + max(mi for mi, _ in pairs), s1, graph)
         model2.predict(
             np.column_stack([x, sec[:, idx]]),
             prediction_type="RawFormulaVal",
-            thread_count=_PREDICT_THREADS,
+            thread_count=predict_threads(),
         )
         t2 = _t.perf_counter()
         first.append((t1 - t0) * 1e3)
@@ -451,26 +451,10 @@ def run_experiment(
             evals[r] = store.table(union, r, 0.0, cache=use_cache)
         for v in members:
             cols = list(v.columns)
-            cb = exp.catboost.model_copy(
-                update={**v.catboost, **({"loss": v.loss} if v.loss else {})}
-            )
+            cb = run_catboost(exp, v)
+            tabs = [_tab_id(tr), _tab_id(es), {k: _tab_id(t) for k, t in evals.items()}]
             for seed in seeds:
-                ident = featcache.sha1_hex(
-                    json.dumps(
-                        [
-                            cols,
-                            cb.model_dump(),
-                            seed,
-                            report,
-                            v.second,
-                            exp.second_folds if v.second else 0,
-                            _tab_id(tr),
-                            _tab_id(es),
-                            {k: _tab_id(t) for k, t in evals.items()},
-                        ],
-                        sort_keys=True,
-                    )
-                )[:16]
+                ident = run_ident(exp, v, cb, seed, report, tabs)
                 f = runs_dir / f"{ident}.json"
                 if use_cache and f.exists():
                     run = json.loads(f.read_text())
@@ -533,6 +517,18 @@ def run_experiment(
     (out / "results.md").write_text(render_markdown(exp, summary))
     log(f"wrote {out / 'results.md'}")
     return summary
+
+
+def run_catboost(exp: Experiment, v: Variant) -> CatBoostParams:
+    """The experiment's CatBoost parameters with the variant's overrides (and ``loss``) on top."""
+    return exp.catboost.model_copy(update={**v.catboost, **({"loss": v.loss} if v.loss else {})})
+
+
+def run_ident(exp: Experiment, v: Variant, cb: CatBoostParams, seed: int, report, tabs) -> str:
+    """Name of the cached run: everything the fit depends on, ``tabs`` being the tables' ids."""
+    second_folds = exp.second_folds if v.second else 0
+    parts = [list(v.columns), cb.model_dump(), seed, report, v.second, second_folds, *tabs]
+    return featcache.sha1_hex(json.dumps(parts, sort_keys=True))[:16]
 
 
 def _tab_id(t: Table) -> str:

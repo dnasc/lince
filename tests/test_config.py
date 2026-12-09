@@ -4,16 +4,27 @@ import ast
 import dataclasses
 import hashlib
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
+from lince.cli.main import main
 from lince.core import settings as core_settings
-from lince.core.env import Env
+from lince.core.env import EnvError, MmapEnv, ThreadsEnv, WorkerEnv, read
 from lince.core.settings import Settings
 from lince.experiments.config import ExperimentConfig
-from lince.experiments.runner import ExperimentError, load_experiment, parse_experiment
+from lince.experiments.runner import (
+    ExperimentError,
+    load_experiment,
+    parse_experiment,
+    run_catboost,
+    run_ident,
+)
+from lince.features import cache as featcache
 from lince.kb.schema import ALT
 from lince.project.config import (
     ConfigError,
@@ -27,6 +38,7 @@ from lince.project.project import Project, ProjectError
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT_CONFIGS = sorted((ROOT / "examples").glob("**/config.yaml"))
 EXPERIMENT_CONFIGS = sorted((ROOT / "experiments").glob("*.yaml"))
+CARD = ROOT / "tests" / "fixtures" / "ranker_combo_D_s0.cbm"  # the settings block of that card
 KB = {"kb": {"files": ["a.nt"]}}
 
 
@@ -42,16 +54,15 @@ def test_every_project_config_validates(path):
 
 @pytest.mark.parametrize("path", EXPERIMENT_CONFIGS, ids=lambda p: p.stem)
 def test_every_experiment_config_validates(path):
-    # the model only: building the variants needs the model card under data/kb
     cfg = ExperimentConfig.model_validate(yaml.safe_load(path.read_text()))
     assert cfg.name == path.stem and cfg.variants
 
 
-def test_toy_config_resolves_as_the_untyped_reader_did():
-    """The manifest stores the resolved config; its hash is the one main had before the models."""
+def test_toy_config_hash_is_pinned():
+    """The manifest stores the resolved config and its hash: built projects must not look changed."""
     cfg, _ = load_config(ROOT / "examples" / "toy_kg" / "config.yaml")
     assert config_hash(cfg) == "581d041a22e7543bee8178564aece6e09a397dcc84d10627db13f3ddca0de16b"
-    assert ProjectConfig.model_validate(cfg.as_json()) == cfg  # idempotent: Project re-reads it
+    assert ProjectConfig.from_stored(cfg.as_json(), "m") == cfg  # Project re-reads it
 
 
 def test_project_config_defaults_and_expansion():
@@ -68,7 +79,9 @@ def test_project_config_defaults_and_expansion():
     [
         ({**KB, "lenguage": "pt"}, "x.yaml: lenguage: unknown key"),
         ({**KB, "train": {"iteratons": 9}}, "x.yaml: train.iteratons: unknown key"),
-        ({**KB, "train": {"iterations": "many"}}, "x.yaml: train.iterations: Input should be"),
+        ({**KB, "train": {"iterations": "many"}}, "x.yaml: train.iterations: expected an integer"),
+        ({**KB, "fastrp": {"dim": 64.0}}, "fastrp.dim: expected an integer, got 64.0"),
+        ({**KB, "prior": {"alias_weight": "0.1"}}, "prior.alias_weight: expected a number"),
         (
             {**KB, "train": {"prune": "sometimes"}},
             "train.prune: Input should be True, False or 'auto'",
@@ -93,6 +106,26 @@ def test_project_config_errors_name_the_key_and_the_file(raw, message):
     assert message in str(err.value)
 
 
+def test_project_numbers_keep_the_type_written():
+    raw = {
+        "train": {"learning_rate": 1, "tag_dropout": 0},
+        "prior": {"alias_weight": 1},
+        "fine_types": {"max_frac": 1},
+        "fastrp": {"weights": [1, 2]},
+        "profiles": {"quality": {"threshold": 1, "weight": 2}},
+    }
+    dumped = resolve_config({**KB, **raw}).as_json()
+    t, q = dumped["train"], dumped["profiles"]["quality"]
+    got = [t["learning_rate"], t["tag_dropout"], dumped["prior"]["alias_weight"]]
+    got += [
+        dumped["fine_types"]["max_frac"],
+        dumped["fastrp"]["weights"],
+        q["threshold"],
+        q["weight"],
+    ]
+    assert json.dumps(got) == "[1, 0, 1, 1, [1, 2], 1, 2]"
+
+
 def test_load_config_reads_json_and_rejects_a_non_mapping(tmp_path):
     (tmp_path / "c.json").write_text(json.dumps(KB))
     assert load_config(tmp_path / "c.json")[0].kb.files == ("a.nt",)
@@ -104,9 +137,14 @@ def test_load_config_reads_json_and_rejects_a_non_mapping(tmp_path):
         load_config(tmp_path / "typo.yaml")
 
 
-def test_a_manifest_with_a_bad_config_is_a_project_error(tmp_path):
-    (tmp_path / "manifest.json").write_text(json.dumps({"config": {**KB, "bogus": 1}}))
-    with pytest.raises(ProjectError, match="stored config does not validate"):
+def test_a_built_project_opens_with_keys_and_numbers_build_rejects(tmp_path):
+    stored = {**KB, "bogus": 1, "profiles": {"fast": {}}, "fastrp": {"dim": 64.0}}
+    (tmp_path / "manifest.json").write_text(json.dumps({"config": stored}))
+    with pytest.warns(UserWarning, match="does not know: bogus, profiles.fast"):
+        proj = Project(tmp_path)
+    assert proj.config.fastrp.dim == 64 and proj.config.profiles.quality.k == 5
+    (tmp_path / "manifest.json").write_text(json.dumps({"config": {**KB, "train": {"depth": "x"}}}))
+    with pytest.raises(ProjectError, match=r"stored config does not validate.*train\.depth"):
         Project(tmp_path)
 
 
@@ -116,6 +154,10 @@ def test_a_manifest_with_a_bad_config_is_a_project_error(tmp_path):
         ({"description": "no name"}, "name: Field required"),
         ({"name": "x", "bogus": 1}, "x.yaml: bogus: unknown key"),
         ({"name": "x", "catboost": {"dept": 8}}, "catboost.dept: unknown key"),
+        (
+            {"name": "x", "catboost": {"iterations": 1.5}},
+            "catboost.iterations: expected an integer",
+        ),
         ({"name": "x", "variants": [{"name": "a", "catbost": {}}]}, "variants.0.catbost"),
         (
             {"name": "x", "base": {"settings": {"prior_kk": 5}}},
@@ -123,7 +165,7 @@ def test_a_manifest_with_a_bad_config_is_a_project_error(tmp_path):
         ),
         ({"name": "x", "base": {"settings": {"prior_k": "many"}}}, "Settings field 'prior_k'"),
         ({"name": "x", "variants": [{"settings": {"beta": "x"}}]}, "Settings field 'beta'"),
-        ({"name": "x", "seeds": ["zero"]}, "seeds.0: Input should be a valid integer"),
+        ({"name": "x", "seeds": ["zero"]}, "seeds.0: expected an integer, got 'zero'"),
         ({"name": "x", "variants": [3]}, "expected a string or a mapping"),
         ({"name": "x", "base": {"profile": "slow"}}, "base.profile"),
     ],
@@ -156,13 +198,70 @@ def test_variant_catboost_overrides_merge_over_the_experiment_defaults(tmp_path)
     exp = load_experiment(f)
     deep = next(v for v in exp.variants if v.name == "deep")
     assert deep.catboost == {"depth": 8} and deep.noop_of is None
-    assert exp.catboost.model_copy(update=deep.catboost).model_dump()["depth"] == 8
+    assert run_catboost(exp, deep).depth == 8
 
 
 def test_settings_overrides_keep_the_value_given():
     exp = parse_experiment({"name": "x", "base": {"settings": {"beta": 2, "graph_extra": ["pr"]}}})
-    assert exp.base.beta == 2 and isinstance(exp.base.beta, int)  # not coerced: same cache key
+    assert exp.base.beta == 2 and isinstance(exp.base.beta, int)  # same cache key as written
     assert exp.base.graph_extra == ("pr",)
+
+
+DRY_RUN = {
+    "ablation_d": """\
+base: 52 features, extraction group 4970f6ceac
+-graph: 38 features, extraction group 4970f6ceac
+-gnn: 46 features, extraction group 4970f6ceac
+-types: 44 features, extraction group 4970f6ceac
+-team: 48 features, extraction group 4970f6ceac
+-coref: 52 features, extraction group 4970f6ceac (no-op: same as base)
+-doc_context: 52 features, extraction group 4970f6ceac (no-op: same as base)
+""",
+    "second_pass": """\
+base: 52 features, extraction group 4970f6ceac
++second_pass: 52 features, extraction group 4970f6ceac
++second_cheap: 52 features, extraction group 4970f6ceac
+""",
+}
+OLD_CATBOOST = {
+    "iterations": 1500,
+    "depth": 6,
+    "learning_rate": 0.05,
+    "loss": "YetiRank",
+    "od_wait": 100,
+    "threads": 8,
+}
+TABS = ["tr", "es", {"testa": "a", "testb": "b"}]
+
+
+def _old_ident(raw: dict, item: dict, cols, second: tuple, seed: int) -> str:
+    """The run identity computed from the raw YAML dicts, without the config models."""
+    cb = {**OLD_CATBOOST, **(raw.get("catboost") or {}), **(item.get("catboost") or {})}
+    if item.get("loss"):
+        cb["loss"] = item["loss"]
+    folds = int(raw.get("second_folds", 5)) if second else 0
+    parts = [list(cols), cb, seed, ["testb"], second, folds, *TABS]
+    return featcache.sha1_hex(json.dumps(parts, sort_keys=True))[:16]
+
+
+@pytest.mark.parametrize("path", EXPERIMENT_CONFIGS, ids=lambda p: p.stem)
+def test_repo_experiments_dry_run_and_run_identity_are_pinned(path, tmp_path, capsys):
+    raw = yaml.safe_load(path.read_text())
+    raw["base"]["card"] = str(CARD)
+    raw["catboost"] = {**raw["catboost"], "learning_rate": 1}  # an int must stay an int
+    raw["variants"] = [*raw["variants"], {"name": "lr_int", "catboost": {"learning_rate": 2}}]
+    f = tmp_path / path.name
+    f.write_text(yaml.safe_dump(raw))
+    main(["experiment", str(f), "--dry-run"])
+    assert capsys.readouterr().out == DRY_RUN[path.stem] + (
+        "lr_int: 52 features, extraction group 4970f6ceac\n"
+    )
+    exp = load_experiment(f)
+    items = [{}, *[{"change": v} if isinstance(v, str) else v for v in raw["variants"]]]
+    for v, item in zip(exp.variants, items, strict=True):
+        got = run_ident(exp, v, run_catboost(exp, v), 1, ["testb"], TABS)
+        assert got == _old_ident(raw, item, v.columns, v.second, 1), v.name
+    assert '"learning_rate": 2' in json.dumps(run_catboost(exp, exp.variants[-1]).model_dump())
 
 
 def test_core_settings_imports_nothing_from_lince():
@@ -182,15 +281,46 @@ def test_default_settings_are_pinned():
 def test_env_settings(monkeypatch):
     for k in ("LINCE_PREDICT_THREADS", "LINCE_MMAP", "LINCE_SETTINGS", "LINCE_KB"):
         monkeypatch.delenv(k, raising=False)
-    e = Env()
-    assert (e.predict_threads, e.mmap, e.settings, e.kb, e.profile) == (-1, False, {}, None, "fast")
+    w = read(WorkerEnv)
+    assert (w.mmap, w.settings, w.kb, w.profile) == (False, {}, None, "fast")
+    assert read(ThreadsEnv).predict_threads == -1
     monkeypatch.setenv("LINCE_PREDICT_THREADS", "3")
     monkeypatch.setenv("LINCE_MMAP", "1")
     monkeypatch.setenv("LINCE_SETTINGS", '{"max_depth": 1}')
-    e = Env()
-    assert (e.predict_threads, e.mmap, e.settings) == (3, True, {"max_depth": 1})
+    assert read(ThreadsEnv).predict_threads == 3
+    assert (read(WorkerEnv).mmap, read(WorkerEnv).settings) == (True, {"max_depth": 1})
     monkeypatch.setenv("LINCE_MMAP", "")
-    assert Env().mmap is False  # empty means unset, as the old `== "1"` read it
-    monkeypatch.setenv("LINCE_PREDICT_THREADS", "all")
-    with pytest.raises(ValueError, match="predict_threads"):
-        Env()
+    assert read(MmapEnv).mmap is False  # an empty variable is unset
+    monkeypatch.setenv("LINCE_MMAP", "2")
+    assert read(ThreadsEnv).predict_threads == 3  # a bad variable only fails its own reader
+
+
+@pytest.mark.parametrize(
+    ("var", "value", "cls", "message"),
+    [
+        ("LINCE_MMAP", "2", MmapEnv, "LINCE_MMAP: Input should be a valid boolean"),
+        ("LINCE_PREDICT_THREADS", "auto", ThreadsEnv, "LINCE_PREDICT_THREADS: Input should be"),
+        ("LINCE_SETTINGS", "{bad", WorkerEnv, "LINCE_SETTINGS: not valid JSON"),
+    ],
+)
+def test_a_bad_variable_fails_in_one_line_naming_it(monkeypatch, var, value, cls, message):
+    monkeypatch.setenv(var, value)
+    with pytest.raises(EnvError, match=message) as err:
+        read(cls)
+    assert "\n" not in str(err.value)
+    monkeypatch.setattr("lince.cli.main._main", lambda _argv: read(cls))
+    with pytest.raises(SystemExit, match=f"^error: {message}"):
+        main([])
+
+
+def test_bad_variables_do_not_break_importing_the_modules_that_read_them():
+    bad = {"LINCE_MMAP": "2", "LINCE_PREDICT_THREADS": "auto", "LINCE_SETTINGS": "{bad"}
+    code = "import lince.ranking.disambiguate, lince.index.dense, lince.serving.api, lince.cli.main"
+    out = subprocess.run(  # noqa: S603 (this interpreter, fixed argv)
+        [sys.executable, "-c", code],
+        env={**os.environ, **bad},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.returncode == 0, out.stderr

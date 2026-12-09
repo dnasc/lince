@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BeforeValidator, TypeAdapter, ValidationError, model_validator
 
-from lince.core.configmodel import StrictModel
+from lince.core.configmodel import Int, Number, StrictModel
 from lince.core.settings import Settings
 
 _SETTINGS = TypeAdapter(Settings)
@@ -37,7 +37,7 @@ class _Spec(StrictModel):
     @model_validator(mode="before")
     @classmethod
     def _null_is_default(cls, data: Any) -> Any:
-        """``key:`` with no value means the default, as the untyped reader's ``raw.get(k) or {}`` did."""
+        """``key:`` with no value means the field's default."""
         if not isinstance(data, dict):
             return data
         fields = cls.model_fields
@@ -49,21 +49,21 @@ class _Spec(StrictModel):
 
 
 class CatBoostParams(_Spec):
-    iterations: int = 1500
-    depth: int = 6
-    learning_rate: float = 0.05
+    iterations: Int = 1500
+    depth: Int = 6
+    learning_rate: Number = 0.05
     loss: str = "YetiRank"
-    od_wait: int = 100
-    threads: int = 8
+    od_wait: Int = 100
+    threads: Int = 8
 
 
 class CatBoostOverrides(_Spec):
-    iterations: int | None = None
-    depth: int | None = None
-    learning_rate: float | None = None
+    iterations: Int | None = None
+    depth: Int | None = None
+    learning_rate: Number | None = None
     loss: str | None = None
-    od_wait: int | None = None
-    threads: int | None = None
+    od_wait: Int | None = None
+    threads: Int | None = None
 
 
 class Splits(_Spec):
@@ -110,8 +110,8 @@ class ExperimentConfig(_Spec):
     wikidata: bool = False
     base: BaseSpec = BaseSpec()
     variants: tuple[VariantSpec, ...] = ()
-    seeds: tuple[int, ...] = (0,)
+    seeds: tuple[Int, ...] = (0,)
     splits: Splits = Splits()
     catboost: CatBoostParams = CatBoostParams()
-    tag_dropout: float = 0.3
-    second_folds: int = 5
+    tag_dropout: Number = 0.3
+    second_folds: Int = 5

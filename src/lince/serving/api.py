@@ -9,7 +9,7 @@ from fastapi import FastAPI, Form, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from lince.core.env import env
+from lince.core.env import WorkerEnv, read
 from lince.corpus.nif import Document
 from lince.kb.store import KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
@@ -195,7 +195,7 @@ def app_from_env() -> FastAPI:
     Each worker process loads its own index, then releases the DuckDB file and follows the
     writer's delta log (``KnowledgeBase.follow``); LINCE_WRITABLE=1 enables ``/kb/delta``.
     """
-    e = env()
+    e = read(WorkerEnv)
     if e.project:
         from lince.project.project import Project
 

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from lince.core.env import env
+from lince.core.env import MmapEnv, read
 from lince.corpus.nif import Document, Mention
 
 _ENCODERS: dict[str, Encoder] = {}
@@ -36,7 +36,7 @@ def set_mmap(on: bool) -> None:
 
 
 def mmap_default() -> bool:
-    return _MMAP_DEFAULT if _MMAP_DEFAULT is not None else env().mmap
+    return _MMAP_DEFAULT if _MMAP_DEFAULT is not None else read(MmapEnv).mmap
 
 
 class Encoder:

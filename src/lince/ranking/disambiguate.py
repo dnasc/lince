@@ -20,7 +20,7 @@ import scipy.sparse as sp
 
 from lince.artefacts.gnn import GNN_FEATURES, GnnIndex
 from lince.artefacts.types import TYPE_FEATURES
-from lince.core.env import env
+from lince.core.env import predict_threads
 from lince.core.settings import Settings
 from lince.corpus.nif import Document, Mention
 from lince.features.columns import TAGS, ColumnResources, Columns, mention_groups
@@ -55,8 +55,6 @@ __all__ = [
     "check_model_card",
     "model_card_path",
 ]
-
-_PREDICT_THREADS = env().predict_threads
 
 
 @dataclass
@@ -184,7 +182,7 @@ class Disambiguator:
             return per_mention, seeds
         pairs, x = self.cheap_features(doc, per_mention, priors)
         score = self._prune_model().predict(
-            x, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS
+            x, prediction_type="RawFormulaVal", thread_count=predict_threads()
         )
         coref = self._tl.coref if self.s.coref else None
         return keep_best(self.s, per_mention, seeds, pairs, score, coref)
@@ -272,12 +270,12 @@ class Disambiguator:
             pairs, x = self._features(doc, per_mention, priors, None if fast else sub, local)
             if pairs:
                 pred = self._model().predict(
-                    x, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS
+                    x, prediction_type="RawFormulaVal", thread_count=predict_threads()
                 )
                 if self.s.second_pass:
                     x2 = np.column_stack([x, self.second_columns(pairs, len(per_mention), pred, g)])
                     pred = self._model2().predict(
-                        x2, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS
+                        x2, prediction_type="RawFormulaVal", thread_count=predict_threads()
                     )
                 pair_score = {pr: float(v) for pr, v in zip(pairs, pred, strict=True)}
         elif self.s.algorithm in ("prior", "hybrid"):

@@ -53,6 +53,8 @@ Every key is optional except `kb`. Paths are relative to the config file. The fi
 by the models in `src/lince/project/config.py`: an unknown key at any level, a value of the wrong type,
 or a closed choice outside its values (`kb.source`, `train.prune`, `train.use`, the `coarse_types`
 tags) fails with the file and the dotted key (`config.yaml: train.iteratons: unknown key`).
+Integer keys take only integers (`dim: 64.0` fails). Opening a built project is lenient: keys this
+version does not know are dropped with a warning.
 CURIEs (`rdfs:label`) expand with the built-in prefixes (rdf, rdfs, skos, owl, dct, dc, schema, foaf,
 xsd) and your `prefixes:` map; full IRIs always work.
 

@@ -7,14 +7,17 @@ as ``model_dump(mode="json")``.
 
 from __future__ import annotations
 
+import copy
+import functools
 import hashlib
 import json
+import warnings
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 
-from lince.core.configmodel import StrictModel, describe
+from lince.core.configmodel import Int, Number, StrictModel, describe
 from lince.kb.schema import RDF_TYPE, RDFS_LABEL, SKOS_ALT
 
 PREFIXES = {
@@ -68,7 +71,7 @@ class Predicates(StrictModel):
 
 class Encoder(StrictModel):
     model: str = "minishlab/potion-base-8M"
-    max_seq: int = 128
+    max_seq: Int = 128
 
     @model_validator(mode="before")
     @classmethod
@@ -86,46 +89,45 @@ class Artefacts(StrictModel):
 
 
 class FineTypes(StrictModel):
-    size: int = 1500
-    min_count: int = 2
-    max_frac: float = 0.6
-    hops: int = 4
+    size: Int = 1500
+    min_count: Int = 2
+    max_frac: Number = 0.6
+    hops: Int = 4
 
 
 class FastRP(StrictModel):
-    dim: int = 128
-    # int | float: ints stay ints in the manifest's resolved config, so its hash is the untyped one's
-    weights: tuple[int | float, ...] = (1, 1, 0.5)
-    seed: int = 0
+    dim: Int = 128
+    weights: tuple[Number, ...] = (1, 1, 0.5)
+    seed: Int = 0
 
 
 class PriorConfig(StrictModel):
-    alias_weight: float = 0.1
+    alias_weight: Number = 0.1
 
 
 class TrainConfig(StrictModel):
-    prior_k: int = 30
-    max_out_degree: int | None = 200
-    prune_k: int = 10
+    prior_k: Int = 30
+    max_out_degree: Int | None = 200
+    prune_k: Int = 10
     prune: Literal[True, False, "auto"] = "auto"
-    iterations: int = 500
+    iterations: Int = 500
     loss: str = "YetiRank"
-    depth: int = 6
-    learning_rate: float = 0.05
-    tag_dropout: float = 0.3
-    dense_k: int = 0
+    depth: Int = 6
+    learning_rate: Number = 0.05
+    tag_dropout: Number = 0.3
+    dense_k: Int = 0
     use: tuple[Literal["dense", "kge"], ...] = ("dense", "kge")
-    prior_folds: int = 3
-    threads: int = 4
-    seed: int = 0
+    prior_folds: Int = 3
+    threads: Int = 4
+    seed: Int = 0
 
 
 class QualityProfile(StrictModel):
     cross_encoder: str | None = None
-    threshold: float = 0.0
-    weight: float = 1.0
-    k: int = 5
-    window: int = 300
+    threshold: Number = 0.0
+    weight: Number = 1.0
+    k: Int = 5
+    window: Int = 300
 
 
 class Profiles(StrictModel):
@@ -184,6 +186,27 @@ class ProjectConfig(StrictModel):
 
     def as_json(self) -> dict:
         return self.model_dump(mode="json")
+
+    @classmethod
+    def from_stored(cls, stored: dict, source: str) -> ProjectConfig:
+        """The resolved config of a built project. Unknown keys are dropped with a warning and
+        numbers are coerced: a project built by an earlier version still opens; ``build`` is strict."""
+        data = copy.deepcopy(stored)
+        try:
+            return cls.model_validate(data, context={"stored": True})
+        except ValidationError as exc:
+            extra = [e["loc"] for e in exc.errors() if e["type"] == "extra_forbidden"]
+            if len(extra) < exc.error_count():
+                raise ConfigError(describe(exc, source)) from exc
+        for loc in extra:
+            parent = functools.reduce(lambda d, k: d[k], loc[:-1], data)
+            del parent[loc[-1]]
+        warnings.warn(
+            f"{source}: ignoring keys this version does not know: "
+            + ", ".join(sorted(".".join(map(str, loc)) for loc in extra)),
+            stacklevel=2,
+        )
+        return cls.model_validate(data, context={"stored": True})
 
 
 def _expand(term: Any, prefixes: dict[str, str]) -> Any:

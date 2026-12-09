@@ -97,9 +97,9 @@ class Project:
             )
         self.manifest: dict = json.loads(mf.read_text())
         try:
-            self.config = ProjectConfig.model_validate(self.manifest["config"])
-        except ValueError as exc:
-            raise ProjectError(f"{mf}: the stored config does not validate: {exc}") from exc
+            self.config = ProjectConfig.from_stored(self.manifest["config"], str(mf))
+        except ConfigError as exc:
+            raise ProjectError(f"the stored config does not validate: {exc}") from exc
 
     @classmethod
     def open(cls, root: str | Path) -> Project:
