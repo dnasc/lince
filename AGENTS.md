@@ -48,8 +48,9 @@ follow `language` in `.github/flow.toml`. The owner chats in Portuguese.
 ## The gate
 
 `make check`: hooks installed, ruff (with bandit `S`), gitleaks when installed, cargo fmt +
-clippy, basedpyright, vulture, pytest with a coverage ratchet (limits and why:
-`docs/decisions.md`, 2026-12-09). `make audit` (network, not in the gate) checks dependencies.
+clippy, basedpyright, vulture, pytest in random order with a coverage ratchet and a timeout, and
+90% coverage of the changed lines (`make diffcov`; limits and why: `docs/decisions.md`,
+2026-12-09). `make audit` (network, not in the gate) checks dependencies.
 Green before declaring any work done. Run `make sync hooks` once per clone.
 
 A new gate (test, hook, CI step) is seen failing on the defect it exists for before it is trusted.

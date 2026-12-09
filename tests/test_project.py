@@ -41,13 +41,15 @@ def project(tmp_path_factory) -> Project:
 
 
 @pytest.fixture(scope="module")
-def trained(project) -> Project:
+def trained(project, tmp_path_factory) -> Project:
+    # A copy: training in place gave `project` a ranker, so its tests depended on test order.
+    root = tmp_path_factory.mktemp("trained") / "project"
+    shutil.copytree(project.root, root)
+    copy = Project.open(root)
     train, dev = TOY / "corpus" / "train.jsonl", TOY / "corpus" / "dev.jsonl"
-    build_prior(project, [train])
-    train_project(
-        project, train, dev, log=lambda _m: None, iterations=100, prior_folds=2, threads=2
-    )
-    return Project.open(project.root)
+    build_prior(copy, [train])
+    train_project(copy, train, dev, log=lambda _m: None, iterations=100, prior_folds=2, threads=2)
+    return Project.open(root)
 
 
 def test_manifest_and_idempotent_rebuild(project):
