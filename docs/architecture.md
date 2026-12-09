@@ -19,9 +19,9 @@ flowchart LR
   CORPUS["Annotated corpus<br/>JSONL · AIDA · NIF"]:::input
   WIKI["Wikipedia anchors<br/>and links"]:::input
 
-  BUILD["agdistis-ng build<br/>Python + DuckDB"]:::store
+  BUILD["lince build<br/>Python + DuckDB"]:::store
   ART[("Artefacts<br/>index · graph · vectors<br/>types · GNN embeddings")]:::store
-  TRAIN["agdistis-ng prior / train"]:::model
+  TRAIN["lince prior / train"]:::model
   MODELS[("GBDT models<br/>+ model cards")]:::model
 
   ENGINE["Inference engine<br/>Rust, GIL-free<br/>(Python = parity oracle)"]:::engine

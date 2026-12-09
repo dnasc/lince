@@ -1,4 +1,4 @@
-"""Train the multitask relational-SIGN entity embedding (see src/agdistis_ng/gnn.py) and export z.
+"""Train the multitask relational-SIGN entity embedding (see src/lince/gnn.py) and export z.
 
     uv run --no-sync python scripts/train_gnn.py --inputs data/kb/gnn/sign1 --data .tmp/gnn/data --name sign1 --epochs 4
 
@@ -25,8 +25,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from agdistis_ng.etypes import TypeIndex
-from agdistis_ng.gnn import GROUPS, HOP_DIM, export_context_tower, make_model
+from lince.etypes import TypeIndex
+from lince.gnn import GROUPS, HOP_DIM, export_context_tower, make_model
 
 G = len(GROUPS)
 ATTRS = {"country": ("P17", 200, 1), "sport": ("P641", 60, 3), "league": ("P118", 100, 2)}  # rel, top-K, group

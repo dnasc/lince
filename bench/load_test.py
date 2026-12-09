@@ -1,6 +1,6 @@
 """HTTP load test: AIDA testb documents at several concurrency levels against a running server.
 
-    uv run agdistis-ng --kb data/kb/wd5m.duckdb --wikidata serve --algorithm ranker ... &
+    uv run lince --kb data/kb/wd5m.duckdb --wikidata serve --algorithm ranker ... &
     uv run python bench/load_test.py --url http://127.0.0.1:8080 --levels 1,4,16 --json out.json
 
 Each level sends the same documents (``--docs``) with that many requests in flight and reports
@@ -17,7 +17,7 @@ import time
 import httpx
 import numpy as np
 
-from agdistis_ng.aida import read_aida
+from lince.aida import read_aida
 
 
 def annotate(doc) -> str:

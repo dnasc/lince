@@ -26,7 +26,7 @@ from .nif import Document, Mention
 _ENCODERS: dict[str, Encoder] = {}
 _INDEXES: dict[str, DenseIndex] = {}
 _LOAD_LOCK = threading.Lock()
-# default load mode for DenseIndex.load(mmap=None): set by ``set_mmap`` or AGDISTIS_MMAP=1
+# default load mode for DenseIndex.load(mmap=None): set by ``set_mmap`` or LINCE_MMAP=1
 _MMAP_DEFAULT: bool | None = None
 
 
@@ -36,7 +36,7 @@ def set_mmap(on: bool) -> None:
 
 
 def mmap_default() -> bool:
-    return _MMAP_DEFAULT if _MMAP_DEFAULT is not None else os.environ.get("AGDISTIS_MMAP") == "1"
+    return _MMAP_DEFAULT if _MMAP_DEFAULT is not None else os.environ.get("LINCE_MMAP") == "1"
 
 
 class Encoder:

@@ -101,7 +101,7 @@ class Settings:
     doc_context: bool = False
     # IMPROVEMENT (off = parity with the Rust engine): extra graph signals, a subset of
     # ("pr", "mw", "ppr") = global PageRank, Milne-Witten relatedness, personalised PageRank
-    # (src/agdistis_ng/graphfeat.py; static artefacts from scripts/build_graph_aux.py in ``graph_dir``).
+    # (src/lince/graphfeat.py; static artefacts from scripts/build_graph_aux.py in ``graph_dir``).
     graph_extra: tuple[str, ...] = ()
     graph_dir: str = "data/kb/graph"
     mw_k: int = 5  # other mentions' candidates considered by MW: top-k by prior
@@ -133,7 +133,7 @@ class Trace:
     ms_rank: float
 
 
-_PREDICT_THREADS = int(os.environ.get("AGDISTIS_PREDICT_THREADS", "-1"))  # -1 = all cores
+_PREDICT_THREADS = int(os.environ.get("LINCE_PREDICT_THREADS", "-1"))  # -1 = all cores
 
 # settings that change the candidate set or the graph features a ranker was trained on
 MODEL_BOUND_SETTINGS = ("max_depth", "max_out_degree", "prior_k", "partial_names_k", "search_limit",

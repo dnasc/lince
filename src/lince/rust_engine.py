@@ -1,4 +1,4 @@
-"""Glue between ``KnowledgeBase``/``MemIndex`` and the Rust ``agdistis_core.Engine``."""
+"""Glue between ``KnowledgeBase``/``MemIndex`` and the Rust ``lince_core.Engine``."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ def make_engine(kb: KnowledgeBase, dense_path: str | None = None, model_dir: str
                 kge_path: str | None = None, model_path: str | None = None,
                 prune_model_path: str | None = None, team_path: str | None = None,
                 doc_context: bool | None = None, **settings):
-    """Build an ``agdistis_core.Engine`` over the base snapshot of ``kb.index``.
+    """Build an ``lince_core.Engine`` over the base snapshot of ``kb.index``.
 
     Keyword settings go to the engine (prior_k, common_entities, heuristic_expansion,
     threshold_trigram, search_limit, fuzzy_kind, and with the dense stage dense_k, dense_pool,
@@ -62,7 +62,7 @@ def make_engine(kb: KnowledgeBase, dense_path: str | None = None, model_dir: str
     ``team_path`` (directory with ``flags.npy``) and ``doc_context`` default to the ranker card's settings; the
     feature order of both models is the card's ``features`` list.
     """
-    import agdistis_core
+    import lince_core
 
     idx = kb.index
     if idx is None:
@@ -121,7 +121,7 @@ def make_engine(kb: KnowledgeBase, dense_path: str | None = None, model_dir: str
         settings["ranker_json"] = model_json(model_path)
         if prune_model_path is not None:
             settings["prune_json"] = model_json(prune_model_path)
-    return agdistis_core.Engine(arrays, **settings)
+    return lince_core.Engine(arrays, **settings)
 
 
 def annotate_args(doc) -> tuple[str, list[tuple[int, int, str | None]]]:

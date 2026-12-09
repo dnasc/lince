@@ -29,7 +29,7 @@ import numpy as np
 from eval_rerank import SPLITS, W_GRID, acc, apply, table
 from train_cross_encoder import load_cache
 
-from agdistis_ng.rerank import candidate_text, mention_text
+from lince.rerank import candidate_text, mention_text
 
 T_FIXED = 5.533  # gate threshold of the prototype (tuned on testa for minilm6b)
 K_MAX = 5

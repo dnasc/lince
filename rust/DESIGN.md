@@ -32,8 +32,8 @@ index build switches to the Rust functions (one rebuild) and DuckDB is no longer
 
 The engine takes the ranker's column list from the model card (`ranker_features`, `rust_engine.py`) and
 resolves each name against hard-coded lists in `engine.rs` (`CHEAP`, `FULL`, `TEAM`, `DOC`, ... next to
-`resolve`). The Python side now has a registry (`src/agdistis_ng/features.py`, exported with
-`agdistis-ng features --out features.json`) that names every column's group (`prior`, `csr_coherence`, `hits`,
+`resolve`). The Python side now has a registry (`src/lince/features.py`, exported with
+`lince features --out features.json`) that names every column's group (`prior`, `csr_coherence`, `hits`,
 `kge`, `gnn_sim`, `mw`, ...), the `Settings` field that switches it on, its stage (`cheap`/`full`/`second`)
 and the canonical column order. It would plug in at `resolve`: build `avail` and the defaults from
 `features.json` instead of the const arrays, and group the columns so the engine can skip whole groups the card
@@ -119,7 +119,7 @@ nicety, not a speed-up).
 ### What each step does and what it bought
 
 1. **Profiling**: `perf.rs` (relaxed-atomic per-stage nanosecond counters, off by default, one atomic load per
-   stage when off). `agdistis_core.profile_enable(True)`, `profile_take()`. No `samply`/flamegraph was installed.
+   stage when off). `lince_core.profile_enable(True)`, `profile_take()`. No `samply`/flamegraph was installed.
 2. **Build / allocator**: the profile already had `lto = true` (= fat) and `codegen-units = 1`. `panic = "abort"`
    builds with PyO3 but turns any Rust panic into a process abort (no `PanicException`), `mimalloc`
    (`--features mimalloc`, optional, off by default) and `-C target-cpu=native` were each within the run-to-run
@@ -127,7 +127,7 @@ nicety, not a speed-up).
    binary differ by 20 %). Nothing was adopted: no portable flags changed. Per-thread buffer reuse was not done: the
    profile shows no allocator-bound stage (the remaining hot spots are memory-bound dot products and the GBDT).
    One micro-optimisation that did matter: f16 -> f32 conversion in the dot products (`h2f`, exact for every
-   finite value, verified exhaustively by `agdistis_core.h2f_selftest()`; the `half` crate's software conversion
+   finite value, verified exhaustively by `lince_core.h2f_selftest()`; the `half` crate's software conversion
    does not vectorise on stable aarch64). The dense pool cache also stores `dense_pop * ln_1p(degree)` per entity.
 3. **Prefix-sum context encoding** (`encode` in `engine.rs`): the document is split at Python whitespace, every word is
    tokenised alone (the pre-tokenizer splits at whitespace, so this equals tokenising any word-aligned window),
@@ -173,6 +173,6 @@ and 1e-6 for dense similarities); with `prefix_encode` off everything is exactly
 (parity vs the Python oracle for base / team_yeti / teamdoc_yeti, plus the new `test_gbdt_block_matches_rows`,
 `test_f16_conversion_exact`, `test_fast_paths_identical`) pass.
 
-Runtime switches for A/B in one process: `agdistis_core.set_opts(prefix_encode, block_gbdt, prune_skip,
-prune_early_exit, cache, cache_entries, pool_entries)`; `agdistis_core.counters()` gives prefix windows/fallbacks and
+Runtime switches for A/B in one process: `lince_core.set_opts(prefix_encode, block_gbdt, prune_skip,
+prune_early_exit, cache, cache_entries, pool_entries)`; `lince_core.counters()` gives prefix windows/fallbacks and
 prune rows scored.

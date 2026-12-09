@@ -17,11 +17,11 @@ from pathlib import Path
 
 import numpy as np
 
-from agdistis_ng.adapters import WD, WDT, WIKIDATA
-from agdistis_ng.disambiguate import Disambiguator, Settings
-from agdistis_ng.graph import global_pagerank
-from agdistis_ng.kb import LABEL, RDFS_LABEL, KnowledgeBase
-from agdistis_ng.nif import read_nif
+from lince.adapters import WD, WDT, WIKIDATA
+from lince.disambiguate import Disambiguator, Settings
+from lince.graph import global_pagerank
+from lince.kb import LABEL, RDFS_LABEL, KnowledgeBase
+from lince.nif import read_nif
 
 
 def lat(dis, docs, graph=None):

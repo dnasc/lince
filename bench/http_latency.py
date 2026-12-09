@@ -6,7 +6,7 @@ import time
 import httpx
 import numpy as np
 
-from agdistis_ng.nif import read_nif
+from lince.nif import read_nif
 
 url = sys.argv[1]
 client = httpx.Client(timeout=120)

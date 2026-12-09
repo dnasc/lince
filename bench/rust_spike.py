@@ -1,7 +1,7 @@
 """Spike: Rust (PyO3) hot-path kernels vs Python on AIDA testb, equivalence + thread scaling.
 
-Build:  uv run --no-sync --with maturin maturin build --release -m rust/agdistis_core/Cargo.toml -o .tmp/wheels
-        uv pip install --reinstall .tmp/wheels/agdistis_core-*.whl
+Build:  uv run --no-sync --with maturin maturin build --release -m rust/lince_core/Cargo.toml -o .tmp/wheels
+        uv pip install --reinstall .tmp/wheels/lince_core-*.whl
 Run:    uv run --no-sync python bench/rust_spike.py [--limit N]
 """
 from __future__ import annotations
@@ -12,17 +12,17 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import agdistis_core as rc
+import lince_core as rc
 import numpy as np
 
-from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.aida import read_aida
-from agdistis_ng.dense import DenseIndex
-from agdistis_ng.disambiguate import Disambiguator, Settings
-from agdistis_ng.graph import bfs_subgraph, build_csr
-from agdistis_ng.kb import LABEL, KnowledgeBase
-from agdistis_ng.memindex import duck_hash
-from agdistis_ng.text import tokens
+from lince.adapters import WIKIDATA
+from lince.aida import read_aida
+from lince.dense import DenseIndex
+from lince.disambiguate import Disambiguator, Settings
+from lince.graph import bfs_subgraph, build_csr
+from lince.kb import LABEL, KnowledgeBase
+from lince.memindex import duck_hash
+from lince.text import tokens
 
 REPEATS = 3
 K = 10

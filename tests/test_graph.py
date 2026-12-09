@@ -3,7 +3,7 @@ from collections import deque
 import numpy as np
 import pytest
 
-from agdistis_ng.graph import GraphVersion, bfs_subgraph, build_csr, global_pagerank, hits, pagerank
+from lince.graph import GraphVersion, bfs_subgraph, build_csr, global_pagerank, hits, pagerank
 
 
 def random_edges(rng, n, m):

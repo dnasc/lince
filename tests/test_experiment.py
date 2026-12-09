@@ -8,19 +8,19 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from agdistis_ng import featcache
-from agdistis_ng.disambiguate import Settings
-from agdistis_ng.experiment import (
+from lince import featcache
+from lince.disambiguate import Settings
+from lince.experiment import (
     ExperimentError,
     load_experiment,
     parse_experiment,
     render_markdown,
     run_experiment,
 )
-from agdistis_ng.featcache import FeatureStore, Table
-from agdistis_ng.features import feature_columns, switch_off, switch_on
-from agdistis_ng.project import Project, build_project
-from agdistis_ng.training import build_prior, train_project
+from lince.featcache import FeatureStore, Table
+from lince.features import feature_columns, switch_off, switch_on
+from lince.project import Project, build_project
+from lince.training import build_prior, train_project
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
 

@@ -20,10 +20,10 @@ import duckdb
 import numpy as np
 import tantivy
 
-from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.kb import LABEL, KnowledgeBase
-from agdistis_ng.nif import read_nif
-from agdistis_ng.text import clean_corporation_affix, label_key, preprocess, tokens
+from lince.adapters import WIKIDATA
+from lince.kb import LABEL, KnowledgeBase
+from lince.nif import read_nif
+from lince.text import clean_corporation_affix, label_key, preprocess, tokens
 
 ANALYZER = "letters"
 

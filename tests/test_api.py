@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
-from agdistis_ng.api import create_app
-from agdistis_ng.kb import KnowledgeBase
+from lince.api import create_app
+from lince.kb import KnowledgeBase
 from tests.test_kb import BASE, R, nt
 
 

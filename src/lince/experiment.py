@@ -1,12 +1,12 @@
 """Declarative ablations: one YAML, one command, one results table.
 
-    agdistis-ng experiment experiments/ablation_d.yaml            # run (resumes finished runs)
-    agdistis-ng experiment experiments/ablation_d.yaml --dry-run  # resolve variants and columns, no KB
+    lince experiment experiments/ablation_d.yaml            # run (resumes finished runs)
+    lince experiment experiments/ablation_d.yaml --dry-run  # resolve variants and columns, no KB
 
 Schema (see docs/experiments.md)::
 
     name: ablation_d                      # results go to experiments/<name>/
-    kb: data/kb/wd5m.duckdb               # or ``project: <dir>`` (a project made by `agdistis-ng build`)
+    kb: data/kb/wd5m.duckdb               # or ``project: <dir>`` (a project made by `lince build`)
     wikidata: true
     base:
       card: data/kb/ranker_combo_D_s0.cbm  # inherit Settings from a model card

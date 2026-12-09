@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage: smoke.sh "<agdistis-ng launcher>" <project dir> <port>
+# usage: smoke.sh "<lince launcher>" <project dir> <port>
 set -e
 CLI=$1; P=$2; PORT=$3
 $CLI serve --project "$P" --profile fast --port "$PORT" >/dev/null 2>&1 &

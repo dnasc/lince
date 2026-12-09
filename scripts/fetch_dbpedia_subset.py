@@ -10,7 +10,7 @@ holds every triple AGDISTIS can touch for the corpus with ``maxDepth = 2``:
 3. out-edges (``dbo:`` predicate, ``dbr:`` object) of the candidates, then of
    their neighbours: the exact edge set a depth-2 BFS can reach.
 
-Output: N-Triples files in ``--out``, ready for ``agdistis-ng ingest``.
+Output: N-Triples files in ``--out``, ready for ``lince ingest``.
 
 Usage: uv run python scripts/fetch_dbpedia_subset.py data/corpus/kore50.ttl --out data/raw/kore50
 """
@@ -28,8 +28,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from agdistis_ng.nif import read_nif
-from agdistis_ng.text import domain_whitelist, label_variants
+from lince.nif import read_nif
+from lince.text import domain_whitelist, label_variants
 
 ENDPOINT = "https://dbpedia.org/sparql"
 DBR = "http://dbpedia.org/resource/"
@@ -63,7 +63,7 @@ def sparql(query: str, tries: int = 6) -> list[dict]:
             req = urllib.request.Request(
                 ENDPOINT, data=data.encode(),
                 headers={"Accept": "application/sparql-results+json",
-                         "User-Agent": "agdistis-ng-research/0.1"},
+                         "User-Agent": "lince-research/0.1"},
             )
             with urllib.request.urlopen(req, timeout=120) as resp:
                 rows = json.load(resp)["results"]["bindings"]

@@ -2,8 +2,8 @@
 import random
 from concurrent.futures import ThreadPoolExecutor
 
-from agdistis_ng.disambiguate import Disambiguator, Settings
-from agdistis_ng.nif import Document
+from lince.disambiguate import Disambiguator, Settings
+from lince.nif import Document
 from tests.test_kb import LABEL as LABEL_P
 from tests.test_kb import R, nt
 from tests.test_memindex import WORDS, make_kb

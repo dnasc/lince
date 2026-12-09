@@ -1,5 +1,5 @@
 # Toy knowledge graph in Portuguese: clubs, cities, athletes, stadiums, competitions.
-# Everything is relative to this file. Build with:  agdistis-ng build examples/toy_kg/config.yaml
+# Everything is relative to this file. Build with:  lince build examples/toy_kg/config.yaml
 name: toy-kg-pt
 output: build/toy            # the project directory (manifest.json, kb/, dense/, models/, ...)
 language: pt                 # keep labels and descriptions tagged @pt (or untagged); drops the @en label

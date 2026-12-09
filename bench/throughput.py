@@ -1,6 +1,6 @@
 """In-process throughput of the full pipeline on AIDA testb with N threads (one Disambiguator).
 
-    uv run --no-sync python bench/throughput.py --threads 1,4   [AGDISTIS_NO_RUST=1 for pure Python]
+    uv run --no-sync python bench/throughput.py --threads 1,4   [LINCE_NO_RUST=1 for pure Python]
 """
 
 from __future__ import annotations
@@ -10,11 +10,11 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.aida import read_aida
-from agdistis_ng.disambiguate import Disambiguator, Settings
-from agdistis_ng.kb import LABEL, KnowledgeBase
-from agdistis_ng.memindex import _RUST
+from lince.adapters import WIKIDATA
+from lince.aida import read_aida
+from lince.disambiguate import Disambiguator, Settings
+from lince.kb import LABEL, KnowledgeBase
+from lince.memindex import _RUST
 
 BEST = Settings(algorithm="ranker", prior_k=30, max_out_degree=200, fuzzy_kind=LABEL, common_entities=True,
                 dense_path="data/kb/dense/potion-base-8M", dense_k=10, dense_pool=5000,

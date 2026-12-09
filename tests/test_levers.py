@@ -3,9 +3,9 @@ import types
 
 import numpy as np
 
-from agdistis_ng.disambiguate import Disambiguator, Settings, check_model_card
-from agdistis_ng.graph import GraphVersion
-from agdistis_ng.nif import Mention
+from lince.disambiguate import Disambiguator, Settings, check_model_card
+from lince.graph import GraphVersion
+from lince.nif import Mention
 
 
 def m(surface, gold=None, start=0):

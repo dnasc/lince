@@ -3,10 +3,10 @@ requires = ["maturin>=1.5,<2"]
 build-backend = "maturin"
 
 [project]
-name = "agdistis-core"
+name = "lince-core"
 version = "0.0.1"
 requires-python = ">=3.12"
 dependencies = ["numpy"]
 
 [tool.maturin]
-module-name = "agdistis_core"
+module-name = "lince_core"

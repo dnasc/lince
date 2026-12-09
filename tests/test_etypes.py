@@ -1,6 +1,6 @@
 import numpy as np
 
-from agdistis_ng.etypes import (
+from lince.etypes import (
     MentionTyper,
     TypeIndex,
     ancestor_closure,

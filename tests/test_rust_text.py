@@ -1,4 +1,4 @@
-"""Parity of agdistis_core.text functions with text.py and with DuckDB SQL/hash()."""
+"""Parity of lince_core.text functions with text.py and with DuckDB SQL/hash()."""
 
 import random
 from pathlib import Path
@@ -6,11 +6,11 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from agdistis_ng import text as T
+from lince import text as T
 
-core = pytest.importorskip("agdistis_core")
+core = pytest.importorskip("lince_core")
 if not hasattr(core, "duck_hash"):
-    pytest.skip("agdistis_core built without text module", allow_module_level=True)
+    pytest.skip("lince_core built without text module", allow_module_level=True)
 
 CASES = [
     "", " ", "Barack Obama", "BARACK OBAMA", "barack obama", "BarackObama", "Müller-Lüdenscheidt", "São Paulo",

@@ -19,7 +19,7 @@ fn sl<'a, T: numpy::Element>(a: &'a PyReadonlyArray1<'a, T>) -> PyResult<&'a [T]
 
 type BfsOut = (Vec<i64>, Vec<i8>, Vec<i32>, Vec<i32>);
 
-/// Same semantics as agdistis_ng.graph.bfs_subgraph for a base graph without deltas.
+/// Same semantics as lince.graph.bfs_subgraph for a base graph without deltas.
 #[pyfunction]
 #[pyo3(signature = (indptr, indices, seeds, max_depth, max_out_degree=None))]
 fn bfs_subgraph<'py>(
@@ -191,7 +191,7 @@ fn dense_topk<'py>(
 }
 
 #[pymodule]
-fn agdistis_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn lince_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(bfs_subgraph, m)?)?;
     m.add_function(wrap_pyfunction!(postings_and, m)?)?;
     m.add_function(wrap_pyfunction!(dense_topk, m)?)?;

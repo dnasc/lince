@@ -1,7 +1,7 @@
 """Command line: ingest, disambiguate, apply deltas, compact, serve; project build / prior / train / evaluate.
 
 Two ways to point at a knowledge base: ``--kb FILE`` (a DuckDB file, explicit flags as before) or
-``--project DIR --profile classic|fast|quality`` (a directory made by ``agdistis-ng build``; the
+``--project DIR --profile classic|fast|quality`` (a directory made by ``lince build``; the
 profile picks settings and artefacts, explicit flags still override it).
 """
 
@@ -60,7 +60,7 @@ def _ranking_args(p: argparse.ArgumentParser) -> None:
 
 
 def _project_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--project", default=argparse.SUPPRESS, help="project directory made by `agdistis-ng build`")
+    p.add_argument("--project", default=argparse.SUPPRESS, help="project directory made by `lince build`")
     p.add_argument("--profile", default=argparse.SUPPRESS, choices=list(PROFILE_NAMES),
                    help="classic (AGDISTIS, no training) | fast (trained ranker) | quality (fast + cross-encoder)")
 
@@ -78,10 +78,10 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def _main(argv: list[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(prog="agdistis-ng")
+    ap = argparse.ArgumentParser(prog="lince")
     ap.add_argument("--kb", default=None, help="DuckDB file (or use --project)")
     ap.add_argument("--wikidata", action="store_true", help="Wikidata ids (Wikidata5M KBs)")
-    ap.add_argument("--project", default=None, help="project directory made by `agdistis-ng build`")
+    ap.add_argument("--project", default=None, help="project directory made by `lince build`")
     ap.add_argument("--profile", default="fast", choices=list(PROFILE_NAMES),
                     help="with --project: classic | fast | quality (default fast)")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -242,11 +242,11 @@ def _main(argv: list[str] | None = None) -> None:
             t = str(args.threads_per_worker or 1)
             # children inherit these before importing numpy/catboost/model2vec
             os.environ.update(OMP_NUM_THREADS=t, OPENBLAS_NUM_THREADS=t, VECLIB_MAXIMUM_THREADS=t,
-                              MKL_NUM_THREADS=t, RAYON_NUM_THREADS=t, AGDISTIS_PREDICT_THREADS=t)
-            os.environ.update(AGDISTIS_KB=args.kb, AGDISTIS_WIKIDATA="1" if args.wikidata else "0",
-                              AGDISTIS_MMAP="1" if mmap else "0",
-                              AGDISTIS_SETTINGS=json.dumps(dataclasses.asdict(settings)))
-            uvicorn.run("agdistis_ng.api:app_from_env", factory=True, workers=args.workers,
+                              MKL_NUM_THREADS=t, RAYON_NUM_THREADS=t, LINCE_PREDICT_THREADS=t)
+            os.environ.update(LINCE_KB=args.kb, LINCE_WIKIDATA="1" if args.wikidata else "0",
+                              LINCE_MMAP="1" if mmap else "0",
+                              LINCE_SETTINGS=json.dumps(dataclasses.asdict(settings)))
+            uvicorn.run("lince.api:app_from_env", factory=True, workers=args.workers,
                         host=args.host, port=args.port)
             return
         kb = _kb(args, read_only=not args.writable)
@@ -295,10 +295,10 @@ def _serve_project(args, mmap: bool) -> None:
         proj.settings(args.profile, **over)  # fail early with a readable message
         t = str(args.threads_per_worker or 1)
         os.environ.update(OMP_NUM_THREADS=t, OPENBLAS_NUM_THREADS=t, VECLIB_MAXIMUM_THREADS=t,
-                          MKL_NUM_THREADS=t, RAYON_NUM_THREADS=t, AGDISTIS_PREDICT_THREADS=t,
-                          AGDISTIS_PROJECT=str(proj.root), AGDISTIS_PROFILE=args.profile,
-                          AGDISTIS_MMAP="1" if mmap else "0", AGDISTIS_SETTINGS=json.dumps(over))
-        uvicorn.run("agdistis_ng.api:app_from_env", factory=True, workers=args.workers,
+                          MKL_NUM_THREADS=t, RAYON_NUM_THREADS=t, LINCE_PREDICT_THREADS=t,
+                          LINCE_PROJECT=str(proj.root), LINCE_PROFILE=args.profile,
+                          LINCE_MMAP="1" if mmap else "0", LINCE_SETTINGS=json.dumps(over))
+        uvicorn.run("lince.api:app_from_env", factory=True, workers=args.workers,
                     host=args.host, port=args.port)
         return
     if mmap:

@@ -7,9 +7,9 @@ import json
 import numpy as np
 import pytest
 
-from agdistis_ng import features as F
-from agdistis_ng.disambiguate import Disambiguator, Settings
-from agdistis_ng.graphfeat import GROUPS
+from lince import features as F
+from lince.disambiguate import Disambiguator, Settings
+from lince.graphfeat import GROUPS
 
 # The former Disambiguator.feature_names / CHEAP_FEATURES, verbatim, as the reference for "order preserved".
 OLD_FEATURES = (
@@ -128,7 +128,7 @@ def test_export_json_roundtrip(tmp_path):
 
 
 def test_select_columns_slices_in_order():
-    from agdistis_ng.featcache import Table
+    from lince.featcache import Table
     cols = F.feature_columns(Settings(team_path="t"))
     x = np.arange(len(cols) * 3, dtype=float).reshape(3, len(cols))
     tab = Table(x, np.zeros(3), ["a:0"] * 3, [], [], cols, 0, 0, {})

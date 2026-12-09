@@ -17,11 +17,11 @@ from pathlib import Path
 
 import numpy as np
 
-from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.aida import read_aida
-from agdistis_ng.disambiguate import Disambiguator, Settings
-from agdistis_ng.kb import LABEL, Config, KnowledgeBase
-from agdistis_ng.nif import read_nif
+from lince.adapters import WIKIDATA
+from lince.aida import read_aida
+from lince.disambiguate import Disambiguator, Settings
+from lince.kb import LABEL, Config, KnowledgeBase
+from lince.nif import read_nif
 
 
 def pct(xs, q):

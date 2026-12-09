@@ -19,14 +19,14 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 from train_ranker import build
 
-from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.aida import read_aida
-from agdistis_ng.disambiguate import Disambiguator, Settings
-from agdistis_ng.graphfeat import GROUPS
-from agdistis_ng.kb import KnowledgeBase
+from lince.adapters import WIKIDATA
+from lince.aida import read_aida
+from lince.disambiguate import Disambiguator, Settings
+from lince.graphfeat import GROUPS
+from lince.kb import KnowledgeBase
 
 CARD = "data/kb/ranker_combo_D_s0.cbm.json"
-CACHE = "/Users/daniel/Documents/projects/data-ml/agdistis-ng/.tmp/featcache/"
+CACHE = "/Users/daniel/Documents/projects/data-ml/lince/.tmp/featcache/"
 
 
 def count_inkb(kb, docs) -> int:

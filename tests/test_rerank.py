@@ -1,4 +1,4 @@
-from agdistis_ng.rerank import (
+from lince.rerank import (
     START,
     candidate_text,
     combine,

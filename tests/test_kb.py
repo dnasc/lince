@@ -2,9 +2,9 @@
 
 import pytest
 
-from agdistis_ng.disambiguate import Disambiguator, Settings
-from agdistis_ng.kb import KnowledgeBase
-from agdistis_ng.nif import Document
+from lince.disambiguate import Disambiguator, Settings
+from lince.kb import KnowledgeBase
+from lince.nif import Document
 
 R = "http://dbpedia.org/resource/"
 O = "http://dbpedia.org/ontology/"

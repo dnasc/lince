@@ -17,8 +17,8 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
-from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.kb import KnowledgeBase
+from lince.adapters import WIKIDATA
+from lince.kb import KnowledgeBase
 
 SPORT = ("football|soccer|cricket|rugby|baseball|basketball|hockey|handball|volleyball|polo|futsal|"
          "lacrosse|netball|hurling|gaelic|curling")

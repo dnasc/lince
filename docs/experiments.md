@@ -4,15 +4,15 @@ Any ranker component can be switched off (or on) and compared with **one declara
 table**:
 
 ```
-agdistis-ng experiment experiments/ablation_d.yaml            # train, early-stop, score, write the table
-agdistis-ng experiment experiments/ablation_d.yaml --dry-run  # resolve variants and columns (no KB, no training)
-agdistis-ng experiment experiments/ablation_d.yaml --select-only   # iterate without touching the report splits
+lince experiment experiments/ablation_d.yaml            # train, early-stop, score, write the table
+lince experiment experiments/ablation_d.yaml --dry-run  # resolve variants and columns (no KB, no training)
+lince experiment experiments/ablation_d.yaml --select-only   # iterate without touching the report splits
 ```
 
 Results land in `experiments/<name>/results.md` and `results.json` (versioned together with the YAML);
 finished runs and feature tables are cached under `.tmp/`, so re-running is cheap and a crashed run resumes.
 
-## Feature groups (`src/agdistis_ng/features.py`)
+## Feature groups (`src/lince/features.py`)
 
 Every ranker column belongs to exactly one **leaf group**; composites name unions. `Settings.drop_features`,
 the YAML variants and `bench/train_ranker.py --drop-features` all accept group names.
@@ -43,10 +43,10 @@ kge, gnn_coh, pagerank, mw, ppr, tc: every signal computed from the link graph o
 (`ppr`) means the column (the old behaviour); the `-` prefix always selects the group. Column order is part of
 the contract with model cards and the Rust engine and does not depend on how the columns are grouped.
 
-`agdistis-ng features --out features.json [--card MODEL.cbm]` writes the registry (groups, stages, settings,
+`lince features --out features.json [--card MODEL.cbm]` writes the registry (groups, stages, settings,
 artefacts, composites, canonical order, and with `--card` the active groups of that model) for other engines.
 
-## Feature cache (`src/agdistis_ng/featcache.py`)
+## Feature cache (`src/lince/featcache.py`)
 
 Extraction (candidate generation, BFS, graph features) is the expensive part of an ablation; fitting is not.
 So the cache holds, per split, **one superset table** and every variant selects its columns:
@@ -65,7 +65,7 @@ So the cache holds, per split, **one superset table** and every variant selects 
 
 ```yaml
 name: ablation_d                       # results: experiments/ablation_d/
-kb: data/kb/wd5m.duckdb                # or project: build/kg (a project made by `agdistis-ng build`)
+kb: data/kb/wd5m.duckdb                # or project: build/kg (a project made by `lince build`)
 wikidata: true
 base:
   card: data/kb/ranker_combo_D_s0.cbm  # inherit Settings from a model card; or settings: {...}, or a project profile
@@ -108,7 +108,7 @@ tag_dropout: 0.3                       # train and early-stopping tables; scorin
 
 * Second-pass models are not trained by the runner (`second_pass` columns exist in the registry).
 * With `project:` the prior is whatever the project's KB holds; for a prior built from the training corpus use
-  `agdistis-ng train` (which cross-fits it), not an experiment, or give the experiment a held-out prior.
+  `lince train` (which cross-fits it), not an experiment, or give the experiment a held-out prior.
 * The older entry points keep working: `bench/train_ranker.py` and `bench/combo_eval.py` now call the same
   feature store, loaders and CatBoost code; `bench/results/*` notes still apply as written.
 

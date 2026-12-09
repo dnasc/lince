@@ -19,9 +19,9 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
-from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.etypes import GENERIC, ancestor_closure, build_vocab
-from agdistis_ng.kb import KnowledgeBase
+from lince.adapters import WIKIDATA
+from lince.etypes import GENERIC, ancestor_closure, build_vocab
+from lince.kb import KnowledgeBase
 
 
 def read_parents(lmdb_path: str, classes: set[str], hops: int) -> dict[str, list[str]]:

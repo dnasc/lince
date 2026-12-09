@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-MAIN = Path("/Users/daniel/Documents/projects/data-ml/agdistis-ng")
+MAIN = Path("/Users/daniel/Documents/projects/data-ml/lince")
 SPIKE = Path(__file__).resolve().parents[2] / "data" / "spike"
 NAMES = json.loads((SPIKE / "feature_names.json").read_text())
 D_CARD = json.loads((MAIN / "data/kb/ranker_combo_D_s0.cbm.json").read_text())

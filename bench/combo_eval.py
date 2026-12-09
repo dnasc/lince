@@ -4,7 +4,7 @@
     uv run --no-sync python bench/combo_eval.py lat --models team_yeti:data/kb/ranker_team_yeti.cbm,...
 
 Full-pipeline evaluation of models already trained. To train and compare variants (ablations, seeds) use
-``agdistis-ng experiment experiments/<name>.yaml`` (docs/experiments.md); corpus loading is shared with it.
+``lince experiment experiments/<name>.yaml`` (docs/experiments.md); corpus loading is shared with it.
 
 ``acc``: in-KB accuracy per corpus (as bench/evaluate.py); several models sharing one name prefix before
 ``@`` (``A@0``, ``A@1``) share the Disambiguator of the first. ``lat``: per-document p50 of
@@ -20,10 +20,10 @@ import statistics
 import time
 from pathlib import Path
 
-from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.disambiguate import Disambiguator, Settings, model_card_path
-from agdistis_ng.featcache import load_docs
-from agdistis_ng.kb import KnowledgeBase
+from lince.adapters import WIKIDATA
+from lince.disambiguate import Disambiguator, Settings, model_card_path
+from lince.featcache import load_docs
+from lince.kb import KnowledgeBase
 
 CORPORA = {"testa": "aida:testa", "testb": "aida:testb", "kore50": "data/corpus/kore50.ttl",
            "reuters128": "data/corpus/reuters128.ttl"}

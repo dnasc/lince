@@ -1,19 +1,19 @@
-"""Parity of agdistis_core.Engine.candidates with Disambiguator._candidates (ranker settings)."""
+"""Parity of lince_core.Engine.candidates with Disambiguator._candidates (ranker settings)."""
 import json
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-rc = pytest.importorskip("agdistis_core")
+rc = pytest.importorskip("lince_core")
 if not hasattr(rc, "Engine"):
-    pytest.skip("agdistis_core built without the engine module", allow_module_level=True)
+    pytest.skip("lince_core built without the engine module", allow_module_level=True)
 
-from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.disambiguate import Disambiguator, Settings
-from agdistis_ng.kb import LABEL, KnowledgeBase
-from agdistis_ng.nif import Document, Mention
-from agdistis_ng.rust_engine import make_engine
+from lince.adapters import WIKIDATA
+from lince.disambiguate import Disambiguator, Settings
+from lince.kb import LABEL, KnowledgeBase
+from lince.nif import Document, Mention
+from lince.rust_engine import make_engine
 from tests.test_memindex import WORDS, make_kb
 
 SETTINGS = Settings(algorithm="ranker", prior_k=30, max_out_degree=200, fuzzy_kind=LABEL, common_entities=True,
@@ -101,7 +101,7 @@ def real_kb():
 
 
 def test_aida_testb_parity(real_kb):
-    from agdistis_ng.aida import read_aida
+    from lince.aida import read_aida
 
     try:
         docs = read_aida("testb")
@@ -124,7 +124,7 @@ MODEL_DIR = Path("data/raw/models/potion-base-8M")
 
 
 def test_aida_testb_dense_parity(real_kb):
-    from agdistis_ng.aida import read_aida
+    from lince.aida import read_aida
 
     if not (MODEL_DIR / "model.safetensors").exists() or not Path(DENSE.dense_path).exists():
         pytest.skip("dense index or local model2vec model missing")
@@ -162,8 +162,8 @@ CONFIGS = {  # name -> (ranker, team_path, doc_context)
 def test_aida_testb_annotate_parity(real_kb, name):
     import dataclasses
 
-    from agdistis_ng.aida import read_aida
-    from agdistis_ng.rust_engine import annotate_args
+    from lince.aida import read_aida
+    from lince.rust_engine import annotate_args
 
     ranker, team, doc_ctx = CONFIGS[name]
     needed = [MODEL_DIR / "model.safetensors", Path(DENSE.dense_path), Path(ranker), Path(ranker + ".json"),
@@ -256,8 +256,8 @@ def test_f16_conversion_exact():
 
 
 def test_fast_paths_identical(real_kb):
-    from agdistis_ng.aida import read_aida
-    from agdistis_ng.rust_engine import annotate_args
+    from lince.aida import read_aida
+    from lince.rust_engine import annotate_args
 
     ranker = "data/kb/ranker_team_yeti.cbm"
     needed = [MODEL_DIR / "model.safetensors", Path(DENSE.dense_path), Path(ranker), Path(ranker + ".json"),

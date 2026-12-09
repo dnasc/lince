@@ -15,7 +15,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(__file__))
 from compare_common import in_kb_uris, load_avg, load_docs, score
 
-UA = "agdistis-ng-research/0.1"
+UA = "lince-research/0.1"
 ap = argparse.ArgumentParser()
 ap.add_argument("--endpoint", default="http://localhost:2222/rest")
 ap.add_argument("--repeats", type=int, default=2)

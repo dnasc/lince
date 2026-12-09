@@ -17,7 +17,7 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
-from agdistis_ng.gnn import (
+from lince.gnn import (
     GROUPS,
     HOP_DIM,
     build_group_adjacency,

@@ -2,9 +2,9 @@
 import numpy as np
 import pytest
 
-rc = pytest.importorskip("agdistis_core")
+rc = pytest.importorskip("lince_core")
 
-from agdistis_ng.graph import GraphVersion, bfs_subgraph, build_csr
+from lince.graph import GraphVersion, bfs_subgraph, build_csr
 
 
 def _graph(n=300, m=2500, seed=0):

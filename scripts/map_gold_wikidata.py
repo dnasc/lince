@@ -7,7 +7,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from agdistis_ng.nif import read_nif
+from lince.nif import read_nif
 
 DBR = "http://dbpedia.org/resource/"
 API = "https://en.wikipedia.org/w/api.php"
@@ -21,7 +21,7 @@ def titles_to_qids(titles):
         q = urllib.parse.urlencode({"action": "query", "titles": "|".join(chunk), "redirects": 1,
                                     "prop": "pageprops", "ppprop": "wikibase_item",
                                     "format": "json", "formatversion": 2})
-        req = urllib.request.Request(f"{API}?{q}", headers={"User-Agent": "agdistis-ng-research/0.1"})
+        req = urllib.request.Request(f"{API}?{q}", headers={"User-Agent": "lince-research/0.1"})
         for attempt in range(5):
             try:
                 with urllib.request.urlopen(req, timeout=60) as r:

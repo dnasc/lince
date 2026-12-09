@@ -143,7 +143,7 @@ def ngram_similarity(source: str, target: str, n: int = 3) -> float:
 
 @lru_cache(maxsize=1)
 def corporation_affixes() -> tuple[str, ...]:
-    raw = resources.files("agdistis_ng").joinpath("corporationAffixes.txt").read_text()
+    raw = resources.files("lince").joinpath("corporationAffixes.txt").read_text()
     return tuple(line for line in raw.split("\n") if line)
 
 
@@ -161,7 +161,7 @@ def clean_corporation_affix(label: str) -> str:
 
 @lru_cache(maxsize=1)
 def domain_whitelist() -> frozenset[str]:
-    raw = resources.files("agdistis_ng").joinpath("whiteList.txt").read_text()
+    raw = resources.files("lince").joinpath("whiteList.txt").read_text()
     return frozenset(line.strip() for line in raw.split("\n") if line.strip())
 
 

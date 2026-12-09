@@ -5,7 +5,7 @@ company's KG in Portuguese) to a running disambiguation service, without reading
 scripts. Everything below runs on the synthetic example in `examples/toy_kg/`:
 
 ```bash
-make -C examples/toy_kg all AGDISTIS="uv run agdistis-ng"   # build, prior, train, evaluate, serve smoke test
+make -C examples/toy_kg all LINCE="uv run lince"   # build, prior, train, evaluate, serve smoke test
 ```
 
 On the held-out toy test split this takes about 10 s and reports roughly 0.76 in-KB accuracy
@@ -27,13 +27,13 @@ Articles that already carry editorial tags or links to your entities are a corpu
 ## 2. The workflow
 
 ```bash
-agdistis-ng build config.yaml                          # KB + artefacts + manifest.json
-agdistis-ng prior  build/kg train.jsonl                # p(e|m) from aliases + your corpus
-agdistis-ng train  build/kg train.jsonl --dev dev.jsonl
-agdistis-ng evaluate build/kg test.jsonl --profiles classic,fast
-agdistis-ng serve --project build/kg --profile fast    # POST /disambiguate
-agdistis-ng disambiguate --project build/kg --profile classic "<entity>Santos</entity> venceu."
-agdistis-ng info build/kg                              # manifest summary + which profiles are ready
+lince build config.yaml                          # KB + artefacts + manifest.json
+lince prior  build/kg train.jsonl                # p(e|m) from aliases + your corpus
+lince train  build/kg train.jsonl --dev dev.jsonl
+lince evaluate build/kg test.jsonl --profiles classic,fast
+lince serve --project build/kg --profile fast    # POST /disambiguate
+lince disambiguate --project build/kg --profile classic "<entity>Santos</entity> venceu."
+lince info build/kg                              # manifest summary + which profiles are ready
 ```
 
 `build` is incremental: each artefact records its parameters and the KB fingerprint in the
@@ -129,7 +129,7 @@ Notes:
 | `models/ranker.cbm` | corpus | stage 2: YetiRank over prior, string, dense, kge, coherence and type features | each model has a `.cbm.json` card (features, settings, KB fingerprint, corpus hash, dev accuracy, importances) |
 
 The manifest (`manifest.json`) holds the version of the code, the config hash, the resolved config,
-the KB fingerprint and one entry per artefact and model. `agdistis-ng info DIR` summarises it.
+the KB fingerprint and one entry per artefact and model. `lince info DIR` summarises it.
 
 ## 5. Profiles
 
@@ -152,8 +152,8 @@ warns and behaves like `fast`.
 From Python:
 
 ```python
-from agdistis_ng.project import Project
-from agdistis_ng.nif import Document
+from lince.project import Project
+from lince.nif import Document
 proj = Project.open("build/kg")
 kb = proj.kb()                                   # read-only, in-memory index loaded
 dis = proj.disambiguator(kb, "fast")             # or "classic" / "quality"
@@ -175,8 +175,8 @@ results, trace = dis.run(Document.from_annotated("O <entity>Santos</entity> venc
 `start`/`end` are code-point offsets (end exclusive); `surface` is optional but checked against the text;
 `tag` (PER / ORG / LOC / MISC) is optional; `entity` is the gold URI in your namespace, or `null` for
 "not in the KG" (the mention is kept for evaluation, skipped by the prior and counted as negatives
-in training). `agdistis_ng.corpus` reads and writes it (`read_jsonl`, `write_jsonl`); converters exist for
-AIDA-CoNLL (`agdistis-ng convert aida train out.jsonl`) and NIF (`convert nif file.ttl out.jsonl`).
+in training). `lince.corpus` reads and writes it (`read_jsonl`, `write_jsonl`); converters exist for
+AIDA-CoNLL (`lince convert aida train out.jsonl`) and NIF (`convert nif file.ttl out.jsonl`).
 Keep train / dev / test as separate files and split by document, ideally by date.
 
 ### Plugging in an editorial-tag corpus
@@ -185,8 +185,8 @@ If your articles carry links or tags to entities (`<a href="/entidade/42">Santos
 output, a CMS table of `(article, span, entity id)`), the job is one conversion script:
 
 ```python
-from agdistis_ng.corpus import write_jsonl
-from agdistis_ng.nif import Document, Mention
+from lince.corpus import write_jsonl
+from lince.nif import Document, Mention
 
 def to_doc(article) -> Document:                 # plain text + spans from your CMS
     return Document(article.id, article.text, [
@@ -205,7 +205,7 @@ separate, fully annotated sample as `dev`/`test`.
 
 ### Prior
 
-`agdistis-ng prior DIR a.jsonl b.jsonl` computes
+`lince prior DIR a.jsonl b.jsonl` computes
 
     p(e|m) = (count(m, e) + alias_weight * (1 + log(1 + in_degree(e))) * [m is a label/alias of e]) / Σ_e'
 
@@ -216,7 +216,7 @@ prior. Run `prior` again whenever the corpus grows.
 
 ### Training
 
-`agdistis-ng train DIR train.jsonl --dev dev.jsonl` trains the stage-1 prune model (cheap features, no
+`lince train DIR train.jsonl --dev dev.jsonl` trains the stage-1 prune model (cheap features, no
 graph step) when some mention has more than `prune_k` candidates, then the YetiRank ranker on the
 pruned candidates, early-stopped on `dev`. Without `--dev` every fifth training document is held out.
 Model cards are written next to the models and referenced in the manifest.
@@ -228,12 +228,12 @@ dev accuracy is optimistic if dev is part of the prior corpus: build the prior f
 
 ## 7. Deltas, new entities and refreshing
 
-* `agdistis-ng --project DIR delta --add new.nt --remove old.nt` creates a new KB version in one
+* `lince --project DIR delta --add new.nt --remove old.nt` creates a new KB version in one
   transaction. New labels, types and edges are immediately visible to the `classic` profile and to the lookup
   index (overlay on the snapshot); `compact` folds them into the CSR.
 * The `fast` profile also reads **static, per-entity-id artefacts** (dense vectors, FastRP, graph aux, the
   prior, coarse types). After a delta they do not cover the new ids: serving refuses to start with an
-  error that says so. `agdistis-ng refresh DIR` pads them: new entities get no description vector
+  error that says so. `lince refresh DIR` pads them: new entities get no description vector
   (`has_description = 0`), a FastRP vector from their neighbours, recomputed coarse types, and the prior is
   rebuilt from the recorded corpora so the new labels get their alias prior. Models are not retrained.
 * A new entity therefore starts with labels, graph neighbours and type, but no description and no
@@ -269,12 +269,12 @@ Wikipedia leads and its types from the Wikidata class graph. For your KG:
 
 * `scripts/build_pem.py` (ReFinED LMDB), `build_coarse_types.py` (Wikidata seed classes), `build_types.py`
   (LMDB subclass dump), `build_team_flags.py`, `train_typer.py`, `train_gnn.py`, `fetch_*` and the `--wikidata`
-  flag are Wikidata5M-specific. Project builds use the generic equivalents in `agdistis_ng.build` and
-  `agdistis_ng.prior`.
+  flag are Wikidata5M-specific. Project builds use the generic equivalents in `lince.build` and
+  `lince.prior`.
 * The mention typer (`type_path`), team flags (`team_path`) and the GNN (`gnn_path`) are not part of the
   project workflow.
 * `bench/train_ranker.py` and `bench/evaluate.py` still read AIDA and Wikidata ids; use `train` / `evaluate`
-  on JSONL (AIDA converts with `agdistis-ng convert aida`).
+  on JSONL (AIDA converts with `lince convert aida`).
 * The default model name is English; the label-cleaning rules (corporation affixes, "'s" retries) are
   English heuristics from AGDISTIS and are harmless but irrelevant for Portuguese. The classic
   type whitelist (DBpedia ontology) is off in projects (`common_entities=True`).

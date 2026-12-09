@@ -1,7 +1,7 @@
 """Supervision for a project: the mention prior, the stage-1 prune model, the stage-2 ranker, evaluation.
 
 Library form of ``bench/train_ranker.py`` and ``bench/evaluate.py`` for any annotated JSONL corpus
-(``corpus.py``) and any KB (no AIDA, no Wikidata ids). ``agdistis-ng prior|train|evaluate`` call
+(``corpus.py``) and any KB (no AIDA, no Wikidata ids). ``lince prior|train|evaluate`` call
 these functions; they update the project manifest and write model cards next to the models.
 
 Leakage control: when the prior is built from the same corpus the ranker trains on, each training
@@ -152,7 +152,7 @@ def train_project(project: Project, train_path: str | Path, dev_path: str | Path
     """
     cfg = {**project.config["train"], **{k: v for k, v in overrides.items() if v is not None}}
     if not project.has_prior():
-        raise ProjectError("train needs a prior: run `agdistis-ng prior DIR corpus.jsonl` (or `build`) first")
+        raise ProjectError("train needs a prior: run `lince prior DIR corpus.jsonl` (or `build`) first")
     train_docs = read_jsonl(train_path)
     train_sha = sha256_file(train_path)
     if dev_path:
@@ -250,7 +250,7 @@ def train_project(project: Project, train_path: str | Path, dev_path: str | Path
     (xtr, ytr, gtr), (xva, yva, gva) = features(settings, train_aug, dev_docs, "full")
     if not len(ytr) or ytr.sum() == 0:
         raise ProjectError("no training row has the gold entity among its candidates: check the entity "
-                           "URIs in the corpus against the KB and the prior (agdistis-ng prior)")
+                           "URIs in the corpus against the KB and the prior (lince prior)")
     feats = list(Disambiguator(kb, settings).feature_names())
     model = fit_catboost(xtr, ytr, gtr, xva, yva, gva, feats, **fit_kw)
     acc, n_va = mention_accuracy(model, xva, yva, gva)

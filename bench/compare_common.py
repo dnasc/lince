@@ -5,7 +5,7 @@ import os
 import sys
 
 sys.path.insert(0, "src")
-from agdistis_ng.aida import read_aida
+from lince.aida import read_aida
 
 
 def load_docs():

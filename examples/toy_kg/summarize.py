@@ -1,4 +1,4 @@
-"""Print the headline numbers of `agdistis-ng evaluate` (JSON on stdin)."""
+"""Print the headline numbers of `lince evaluate` (JSON on stdin)."""
 import json
 import sys
 

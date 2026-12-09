@@ -39,11 +39,11 @@ def _hasher() -> duckdb.DuckDBPyConnection:
     return cur
 
 
-# optional Rust kernels (rust/agdistis_core); AGDISTIS_NO_RUST=1 forces the Python path
+# optional Rust kernels (rust/lince_core); LINCE_NO_RUST=1 forces the Python path
 try:
     import os as _os
 
-    _RUST = None if _os.environ.get("AGDISTIS_NO_RUST") == "1" else __import__("agdistis_core")
+    _RUST = None if _os.environ.get("LINCE_NO_RUST") == "1" else __import__("lince_core")
 except ImportError:
     _RUST = None
 

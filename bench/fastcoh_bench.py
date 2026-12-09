@@ -4,12 +4,12 @@ import time
 
 import numpy as np
 
-from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.aida import read_aida
-from agdistis_ng.disambiguate import Disambiguator, Settings
-from agdistis_ng.fastcoh import candidate_coherence
-from agdistis_ng.graph import bfs_subgraph, coherence
-from agdistis_ng.kb import LABEL, KnowledgeBase
+from lince.adapters import WIKIDATA
+from lince.aida import read_aida
+from lince.disambiguate import Disambiguator, Settings
+from lince.fastcoh import candidate_coherence
+from lince.graph import bfs_subgraph, coherence
+from lince.kb import LABEL, KnowledgeBase
 
 N_DOCS = int(sys.argv[1]) if len(sys.argv) > 1 else 40
 REPS = 3

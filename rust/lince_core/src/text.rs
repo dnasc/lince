@@ -1,4 +1,4 @@
-//! Rust ports of agdistis_ng.text and of the DuckDB normalisations/hash used to build the index.
+//! Rust ports of lince.text and of the DuckDB normalisations/hash used to build the index.
 use numpy::{IntoPyArray, PyArray1};
 use pyo3::prelude::*;
 use pyo3::types::PyList;
@@ -7,7 +7,7 @@ use unicode_general_category::{get_general_category as gc, GeneralCategory as G}
 use unicode_normalization::char::canonical_combining_class;
 use unicode_normalization::UnicodeNormalization;
 
-const AFFIXES_RAW: &str = include_str!("../../../src/agdistis_ng/corporationAffixes.txt");
+const AFFIXES_RAW: &str = include_str!("../../../src/lince/corporationAffixes.txt");
 
 // ---- Python str semantics -------------------------------------------------------------
 

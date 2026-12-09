@@ -29,7 +29,7 @@ def create_app(kb: KnowledgeBase, settings: Settings | None = None, writable: bo
 
     ``disambiguator``: any object with ``run(doc)`` and ``warm()`` (e.g. ``Project.disambiguator``),
     used instead of one built from ``settings``."""
-    app = FastAPI(title="agdistis-ng")
+    app = FastAPI(title="lince")
     dis = disambiguator or Disambiguator(kb, settings or Settings())
     dis.warm()  # load lazy resources before the thread pool serves requests concurrently
     # Reads need no lock: they use immutable snapshots (CSR graph, in-memory index) and
@@ -102,32 +102,32 @@ def prewarm_mapped(kb: KnowledgeBase, settings: Settings) -> float:
 
 
 def app_from_env() -> FastAPI:
-    """Factory for ``uvicorn --workers N --factory agdistis_ng.api:app_from_env``.
+    """Factory for ``uvicorn --workers N --factory lince.api:app_from_env``.
 
-    Reads AGDISTIS_KB, AGDISTIS_WIKIDATA (1/0) and AGDISTIS_SETTINGS (JSON of Settings fields), or
-    AGDISTIS_PROJECT + AGDISTIS_PROFILE (+ AGDISTIS_SETTINGS as overrides on top of the profile).
+    Reads LINCE_KB, LINCE_WIKIDATA (1/0) and LINCE_SETTINGS (JSON of Settings fields), or
+    LINCE_PROJECT + LINCE_PROFILE (+ LINCE_SETTINGS as overrides on top of the profile).
     Each worker process opens the KB read-only and loads its own index.
     """
     import json
 
-    if os.environ.get("AGDISTIS_PROJECT"):
+    if os.environ.get("LINCE_PROJECT"):
         from .project import Project
-        proj = Project.open(os.environ["AGDISTIS_PROJECT"])
-        mmap = os.environ.get("AGDISTIS_MMAP") == "1"
+        proj = Project.open(os.environ["LINCE_PROJECT"])
+        mmap = os.environ.get("LINCE_MMAP") == "1"
         kb = proj.kb(read_only=True, mmap=mmap)
-        over = json.loads(os.environ.get("AGDISTIS_SETTINGS", "{}"))
-        dis = proj.disambiguator(kb, os.environ.get("AGDISTIS_PROFILE", "fast"), **over)
+        over = json.loads(os.environ.get("LINCE_SETTINGS", "{}"))
+        dis = proj.disambiguator(kb, os.environ.get("LINCE_PROFILE", "fast"), **over)
         if mmap:
             prewarm_mapped(kb, dis.s)
         return create_app(kb, writable=False, disambiguator=dis)
 
     from .adapters import WIKIDATA
     from .kb import Config
-    kb = KnowledgeBase(os.environ["AGDISTIS_KB"], WIKIDATA if os.environ.get("AGDISTIS_WIKIDATA") == "1"
+    kb = KnowledgeBase(os.environ["LINCE_KB"], WIKIDATA if os.environ.get("LINCE_WIKIDATA") == "1"
                        else Config(), read_only=True)
-    mmap = os.environ.get("AGDISTIS_MMAP") == "1"
+    mmap = os.environ.get("LINCE_MMAP") == "1"
     kb.load_index(mmap=mmap)
-    settings = Settings(**json.loads(os.environ.get("AGDISTIS_SETTINGS", "{}")))
+    settings = Settings(**json.loads(os.environ.get("LINCE_SETTINGS", "{}")))
     if mmap:
         prewarm_mapped(kb, settings)
     return create_app(kb, settings, writable=False)

@@ -11,10 +11,10 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.aida import read_aida
-from agdistis_ng.kb import KnowledgeBase
-from agdistis_ng.rust_engine import annotate_args, make_engine
+from lince.adapters import WIKIDATA
+from lince.aida import read_aida
+from lince.kb import KnowledgeBase
+from lince.rust_engine import annotate_args, make_engine
 
 
 def main() -> None:

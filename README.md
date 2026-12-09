@@ -1,9 +1,13 @@
-# agdistis-ng
+# Lince
 
-A rebuild of [AGDISTIS](https://github.com/dice-group/AGDISTIS) (graph-based named entity
-disambiguation) on DuckDB and sparse matrices, with a knowledge base that can change over time.
+Fast entity linking over your own knowledge graph: a DuckDB build, a GIL-free Rust inference
+engine, and a two-stage GBDT ranker with graph, type and GNN features, over a knowledge base
+that can change over time. See [docs/architecture.md](docs/architecture.md).
 
-AGDISTIS, like this project, **disambiguates** mentions that are already marked
+Lince started as a rebuild of [AGDISTIS](https://github.com/dice-group/AGDISTIS) (graph-based
+named entity disambiguation) and keeps its `classic` algorithm and form API as a profile.
+
+Lince, like AGDISTIS, **disambiguates** mentions that are already marked
 (`<entity>…</entity>` or NIF spans). It does not find them: put a NER or a dictionary spotter in front.
 
 ## Architecture
@@ -28,7 +32,7 @@ DuckDB is not on the request path: serving reads two immutable, derived snapshot
 rebuilt on `compact()`), and deltas are applied as small overlays on top of them. The SQL
 lookups remain as the reference implementation; tests require identical answers from both.
 
-| AGDISTIS (Java) | agdistis-ng |
+| AGDISTIS (Java) | lince |
 |---|---|
 | One Lucene index for everything; every BFS step, redirect and type check is an index query | DuckDB for labels and facts, CSR for the graph: BFS never touches storage |
 | JUNG graph objects, per-node loops for HITS/PageRank | `scipy.sparse` mat-vecs (`a = Aᵀh`, `h = Aa`) |
@@ -71,16 +75,16 @@ label contains every mention token, e.g. "Steve" → "Steve Jobs"), `algorithm="
 
 ```bash
 uv sync --extra api
-uv run agdistis-ng --kb kb.duckdb ingest data/*.nt                    # DBpedia-style N-Triples
-uv run agdistis-ng --kb wd.duckdb --wikidata ingest --wd5m data/raw/wd5m
-uv run agdistis-ng --kb wd.duckdb --wikidata disambiguate \
+uv run lince --kb kb.duckdb ingest data/*.nt                    # DBpedia-style N-Triples
+uv run lince --kb wd.duckdb --wikidata ingest --wd5m data/raw/wd5m
+uv run lince --kb wd.duckdb --wikidata disambiguate \
     "<entity>Angela Merkel</entity> met <entity>Obama</entity> in <entity>Berlin</entity>."
-uv run agdistis-ng --kb kb.duckdb delta --add added.nt --remove removed.nt --note "weekly diff"
-uv run agdistis-ng --kb kb.duckdb compact
-uv run agdistis-ng --kb kb.duckdb serve --port 8080   # POST /disambiguate, POST /AGDISTIS (form, legacy)
-uv run agdistis-ng --kb kb.duckdb serve --writable    # also POST /kb/delta, /kb/compact
-uv run agdistis-ng --kb kb.duckdb --wikidata pem data/kb/pem.parquet     # load p(e|m)
-uv run agdistis-ng --kb kb.duckdb --wikidata serve --algorithm ranker --prior-k 30 \
+uv run lince --kb kb.duckdb delta --add added.nt --remove removed.nt --note "weekly diff"
+uv run lince --kb kb.duckdb compact
+uv run lince --kb kb.duckdb serve --port 8080   # POST /disambiguate, POST /AGDISTIS (form, legacy)
+uv run lince --kb kb.duckdb serve --writable    # also POST /kb/delta, /kb/compact
+uv run lince --kb kb.duckdb --wikidata pem data/kb/pem.parquet     # load p(e|m)
+uv run lince --kb kb.duckdb --wikidata serve --algorithm ranker --prior-k 30 \
     --max-out-degree 200 --model data/kb/ranker.cbm                     # best configuration
 uv run pytest
 ```
@@ -91,11 +95,11 @@ The accurate path is not tied to Wikidata, Wikipedia or English. A declarative p
 graph (N-Triples / Turtle / a SQL query) plus an optional annotated corpus into a servable setup:
 
 ```bash
-agdistis-ng build config.yaml                        # KB, descriptions, dense vectors, types, FastRP, manifest.json
-agdistis-ng prior build/kg train.jsonl               # p(e|m) from aliases + editorial links / tags
-agdistis-ng train build/kg train.jsonl --dev dev.jsonl
-agdistis-ng evaluate build/kg test.jsonl --profiles classic,fast
-agdistis-ng serve --project build/kg --profile fast  # profiles: classic | fast | quality
+lince build config.yaml                        # KB, descriptions, dense vectors, types, FastRP, manifest.json
+lince prior build/kg train.jsonl               # p(e|m) from aliases + editorial links / tags
+lince train build/kg train.jsonl --dev dev.jsonl
+lince evaluate build/kg test.jsonl --profiles classic,fast
+lince serve --project build/kg --profile fast  # profiles: classic | fast | quality
 make -C examples/toy_kg all                          # the whole thing on a Portuguese toy KG (~10 s)
 ```
 
@@ -103,7 +107,7 @@ Profiles replace the flag soup: `classic` is AGDISTIS (no training), `fast` the 
 `quality` adds an optional cross-encoder; explicit flags still override them. Step-by-step guide, config
 reference, artefacts, deltas and what changes without Wikipedia anchors: [docs/own-kg.md](docs/own-kg.md).
 
-Ablations: `agdistis-ng experiment experiments/ablation_d.yaml` switches feature groups on or off
+Ablations: `lince experiment experiments/ablation_d.yaml` switches feature groups on or off
 (`-graph`, `+gnn`, ...), retrains from one cached feature table and writes one table with mean ± sd over
 seeds and Δ vs base: [docs/experiments.md](docs/experiments.md).
 
@@ -179,7 +183,7 @@ AIDA-CoNLL (`cyanic-selkie/aida-conll-yago-wikidata` on Hugging Face, gold alrea
 is the main benchmark from here on: train for fitting, testa for early stopping, testb for the
 numbers below (4,420 mentions with gold in Wikidata5M). The prior p(e|m) comes from ReFinED's
 public `pem.lmdb` (Wikipedia anchors keyed by QID; `scripts/build_pem.py`, then
-`agdistis-ng --kb … pem data/kb/pem.parquet`). In the KB, mentions are grouped by the
+`lince --kb … pem data/kb/pem.parquet`). In the KB, mentions are grouped by the
 normalised key; per key only the raw anchor with most entities is kept (summing rare variants
 such as "bill." diluted the distribution), giving 16.1M (key, entity) pairs over 13.5M keys.
 

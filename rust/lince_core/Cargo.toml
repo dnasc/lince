@@ -1,10 +1,10 @@
 [package]
-name = "agdistis_core"
+name = "lince_core"
 version = "0.0.1"
 edition = "2021"
 
 [lib]
-name = "agdistis_core"
+name = "lince_core"
 crate-type = ["cdylib"]
 
 [dependencies]

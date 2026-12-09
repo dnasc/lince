@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 from train_cross_encoder import load_cache
 
-from agdistis_ng.rerank import candidate_text, mention_text
+from lince.rerank import candidate_text, mention_text
 
 SPLITS = {"testa": "aida:testa", "testb": "aida:testb", "kore50": "data/corpus/kore50.ttl",
           "reuters128": "data/corpus/reuters128.ttl"}
@@ -126,7 +126,7 @@ def tune(R, C, pos, ts, tol: float = 0.0005):
 def latency(ce_path: str, data: dict, k: int, window: int, t: float, device: str,
             max_docs: int = 60) -> dict:
     """Time the CE forward for the gated mentions of each document (batch = gated x k pairs)."""
-    from agdistis_ng.rerank import CrossEncoder
+    from lince.rerank import CrossEncoder
 
     ce = CrossEncoder(ce_path, device=device, batch_size=32)
     per_doc: dict[str, list] = {}
@@ -174,7 +174,7 @@ def main() -> None:
             scores = pickle.loads(cp.read_bytes())
         else:
             if ce is None:
-                from agdistis_ng.rerank import CrossEncoder
+                from lince.rerank import CrossEncoder
                 ce = CrossEncoder(ce_path, device=device, batch_size=32)
             print(f"scoring {key}", flush=True)
             scores = score_split(ce, datas[key], args.k, args.window)

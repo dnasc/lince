@@ -4,7 +4,7 @@
 
 E = sum_k w_k * normalise((D^-1 A)^k R), with A the undirected adjacency and R a very sparse
 random projection. No training: a few sparse mat-mults. Thin wrapper around
-``agdistis_ng.build.build_fastrp``. Writes vectors.npy (float16, row = entity id, L2-normalised),
+``lince.build.build_fastrp``. Writes vectors.npy (float16, row = entity id, L2-normalised),
 has.npy and card.json.
 """
 
@@ -13,9 +13,9 @@ from __future__ import annotations
 import argparse
 import json
 
-from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.build import build_fastrp
-from agdistis_ng.kb import Config, KnowledgeBase
+from lince.adapters import WIKIDATA
+from lince.build import build_fastrp
+from lince.kb import Config, KnowledgeBase
 
 
 def main() -> None:

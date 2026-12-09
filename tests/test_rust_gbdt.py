@@ -2,9 +2,9 @@
 import numpy as np
 import pytest
 
-rc = pytest.importorskip("agdistis_core")
+rc = pytest.importorskip("lince_core")
 if not hasattr(rc, "Gbdt"):
-    pytest.skip("agdistis_core built without Gbdt", allow_module_level=True)
+    pytest.skip("lince_core built without Gbdt", allow_module_level=True)
 cb = pytest.importorskip("catboost")
 
 

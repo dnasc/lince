@@ -9,9 +9,9 @@ among the candidates still contribute negatives. Report testb with
 ``bench/evaluate.py ... --algorithm ranker --prior-k 30 --max-out-degree 200 --model data/kb/ranker.cbm``
 (serve with the same candidate and BFS settings the model was trained with).
 
-Feature extraction and the cache live in ``agdistis_ng.featcache`` (content-hash key, one superset table per
+Feature extraction and the cache live in ``lince.featcache`` (content-hash key, one superset table per
 split sliced by column, ``.tmp/featcache/``). To compare variants of one configuration (``-graph``, ``+gnn``,
-seeds) with a single table, use ``agdistis-ng experiment experiments/<name>.yaml`` (docs/experiments.md);
+seeds) with a single table, use ``lince experiment experiments/<name>.yaml`` (docs/experiments.md);
 ``--drop-features`` here accepts feature group names (``-graph``) as well as columns.
 """
 
@@ -27,19 +27,19 @@ from pathlib import Path
 
 import numpy as np
 
-from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.disambiguate import Disambiguator, Settings, model_card_path
-from agdistis_ng.featcache import FeatureStore, drop_tags  # noqa: F401  (drop_tags kept for old importers)
-from agdistis_ng.graphfeat import GROUPS
-from agdistis_ng.kb import ALT, LABEL, Config, KnowledgeBase
-from agdistis_ng.training import fit_catboost, mention_accuracy
+from lince.adapters import WIKIDATA
+from lince.disambiguate import Disambiguator, Settings, model_card_path
+from lince.featcache import FeatureStore, drop_tags  # noqa: F401  (drop_tags kept for old importers)
+from lince.graphfeat import GROUPS
+from lince.kb import ALT, LABEL, Config, KnowledgeBase
+from lince.training import fit_catboost, mention_accuracy
 
 
 def build(dis: Disambiguator, kb: KnowledgeBase, split: str, tag_dropout: float = 0.0, stage: str = "full",
           cache: bool = True):
     """(X, y, groups, keys, segs): segs lists (first row, last row, pairs) per document with candidates.
 
-    Thin wrapper over ``agdistis_ng.featcache.FeatureStore`` (content-hash cache in .tmp/featcache,
+    Thin wrapper over ``lince.featcache.FeatureStore`` (content-hash cache in .tmp/featcache,
     one superset table per split sliced by column); kept for ``bench/neural_extract.py``."""
     store = getattr(kb, "_featstore", None)
     if store is None:

@@ -7,7 +7,7 @@
   (identical pairs/kept/best, max |dx1|, |dx2|, |dscore|).
 * speed: docs/s (min of repeats) per thread count with ThreadPoolExecutor over ``annotate``; with --batch also
   ``annotate_batch``; with --stream testa+testb+train docs twice in a row (cache hit rates).
-* --profile: per-stage CPU time (summed over threads) from ``agdistis_core.profile_take``.
+* --profile: per-stage CPU time (summed over threads) from ``lince_core.profile_take``.
 """
 
 from __future__ import annotations
@@ -21,10 +21,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.aida import read_aida
-from agdistis_ng.kb import KnowledgeBase
-from agdistis_ng.rust_engine import annotate_args, make_engine
+from lince.adapters import WIKIDATA
+from lince.aida import read_aida
+from lince.kb import KnowledgeBase
+from lince.rust_engine import annotate_args, make_engine
 
 
 def build(kb, **extra):
@@ -176,7 +176,7 @@ def ab(core, eng, work, args, res):
 
 
 def main() -> None:
-    import agdistis_core as core
+    import lince_core as core
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="run")

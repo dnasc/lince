@@ -5,8 +5,8 @@ import sys
 import time
 from pathlib import Path
 
-from agdistis_ng.adapters import WIKIDATA, wikidata5m
-from agdistis_ng.kb import KnowledgeBase
+from lince.adapters import WIKIDATA, wikidata5m
+from lince.kb import KnowledgeBase
 
 raw = Path("data/raw/wd5m")
 out = Path(sys.argv[1] if len(sys.argv) > 1 else "data/kb/wd5m.duckdb")

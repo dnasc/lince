@@ -21,9 +21,9 @@ import duckdb
 import numpy as np
 import torch
 
-from agdistis_ng.aida import read_aida
-from agdistis_ng.dense import encoder
-from agdistis_ng.etypes import MentionTyper, TypeIndex, encode_mentions
+from lince.aida import read_aida
+from lince.dense import encoder
+from lince.etypes import MentionTyper, TypeIndex, encode_mentions
 
 
 def targets(idx: TypeIndex, ents: np.ndarray) -> np.ndarray:

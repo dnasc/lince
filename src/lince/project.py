@@ -1,9 +1,9 @@
 """Declarative projects: one config file -> a directory with every artefact and a manifest.
 
-    agdistis-ng build config.yaml        # KB, descriptions, dense vectors, types, FastRP, graph aux
-    agdistis-ng prior  DIR corpus.jsonl  # p(e|m) from aliases + an annotated corpus
-    agdistis-ng train  DIR train.jsonl --dev dev.jsonl
-    agdistis-ng disambiguate --project DIR --profile fast "<entity>Santos</entity> ..."
+    lince build config.yaml        # KB, descriptions, dense vectors, types, FastRP, graph aux
+    lince prior  DIR corpus.jsonl  # p(e|m) from aliases + an annotated corpus
+    lince train  DIR train.jsonl --dev dev.jsonl
+    lince disambiguate --project DIR --profile fast "<entity>Santos</entity> ..."
 
 Layout of a project directory::
 
@@ -194,7 +194,7 @@ class Project:
         self.root = Path(root).resolve()
         mf = self.root / "manifest.json"
         if not mf.exists():
-            raise ProjectError(f"{self.root} has no manifest.json: run `agdistis-ng build <config.yaml>` first")
+            raise ProjectError(f"{self.root} has no manifest.json: run `lince build <config.yaml>` first")
         self.manifest: dict = json.loads(mf.read_text())
         self.config: dict = self.manifest["config"]
 
@@ -248,18 +248,18 @@ class Project:
             raise ProjectError(f"unknown profile {profile!r}; choose one of {', '.join(PROFILE_NAMES)}")
         out = []
         if not self.kb_path.exists():
-            out.append("kb (agdistis-ng build)")
+            out.append("kb (lince build)")
         if profile in ("fast", "quality"):
             if not self.has_prior():
-                out.append("prior (agdistis-ng prior DIR corpus.jsonl)")
+                out.append("prior (lince prior DIR corpus.jsonl)")
             if not self.has_model("ranker"):
-                out.append("ranker model (agdistis-ng train DIR train.jsonl --dev dev.jsonl)")
+                out.append("ranker model (lince train DIR train.jsonl --dev dev.jsonl)")
             else:
                 card = self.model_card("ranker")
                 if card.get("dense_model") and not self.has("dense"):
-                    out.append("dense vectors the ranker was trained with (rebuild: agdistis-ng build)")
+                    out.append("dense vectors the ranker was trained with (rebuild: lince build)")
                 if card.get("kge") and not self.has("fastrp"):
-                    out.append("FastRP vectors the ranker was trained with (rebuild: agdistis-ng build)")
+                    out.append("FastRP vectors the ranker was trained with (rebuild: lince build)")
         return out
 
     def model_card(self, name: str) -> dict:
@@ -308,7 +308,7 @@ class Project:
         return dis
 
     def check_static(self, kb: KnowledgeBase, settings) -> None:
-        """Static artefacts are rows per entity id: new entities (deltas) need ``agdistis-ng refresh``."""
+        """Static artefacts are rows per entity id: new entities (deltas) need ``lince refresh``."""
         need = kb.n_entities()  # entity ids are 0..need-1
         for label, path in (("dense", settings.dense_path), ("kge", settings.kge_path)):
             if path:
@@ -316,7 +316,7 @@ class Project:
                 rows = np.load(Path(path) / "vectors.npy", mmap_mode="r").shape[0]
                 if rows < need:
                     raise ProjectError(f"the KB has {need} entities but the {label} vectors cover {rows}: "
-                                       f"run `agdistis-ng refresh {self.root}` after a delta")
+                                       f"run `lince refresh {self.root}` after a delta")
 
     def refresh(self, kb: KnowledgeBase | None = None, compact: bool = False, log=print) -> dict:
         """Bring the static artefacts in line with a KB that changed by deltas.
@@ -390,7 +390,7 @@ class Project:
         return out
 
     def describe(self) -> dict:
-        """Manifest summary and readiness of every profile (``agdistis-ng info``)."""
+        """Manifest summary and readiness of every profile (``lince info``)."""
         return {"root": str(self.root), "name": self.config["name"], "config_hash": self.manifest["config_hash"],
                 "created": self.manifest.get("created"), "kb": self.manifest.get("kb", {}).get("stats"),
                 "artefacts": {k: v.get("summary", "") for k, v in self.manifest.get("artefacts", {}).items()},
@@ -738,8 +738,8 @@ def build_project(config_path: str | Path, out: str | Path | None = None, force:
     b.manifest.setdefault("created", time.strftime("%Y-%m-%dT%H:%M:%S%z"))
     try:
         from importlib.metadata import version
-        b.manifest["agdistis_ng"] = version("agdistis-ng")
+        b.manifest["lince"] = version("lince")
     except Exception:  # noqa: BLE001
-        b.manifest["agdistis_ng"] = "unknown"
+        b.manifest["lince"] = "unknown"
     steps = b.run(force, only)
     return Project(root), steps

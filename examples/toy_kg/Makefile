@@ -1,7 +1,7 @@
 # End to end on the toy KG: build -> prior -> train -> evaluate -> serve smoke test.
 #   make -C examples/toy_kg all        (about 10 s on a laptop)
-# Set AGDISTIS to use another launcher, e.g. AGDISTIS="uv run agdistis-ng".
-AGDISTIS ?= agdistis-ng
+# Set LINCE to use another launcher, e.g. LINCE="uv run lince".
+LINCE ?= lince
 PYTHON   ?= python3
 P        ?= build/toy
 PORT     ?= 8099
@@ -13,24 +13,24 @@ data:            # regenerate kg/ and corpus/ (checked in; deterministic)
 	$(PYTHON) make_toy.py
 
 build:           # KB + descriptions + dense + types + FastRP + graph aux + manifest.json
-	$(AGDISTIS) build config.yaml
+	$(LINCE) build config.yaml
 
 prior:           # p(e|m) = aliases + the training corpus (an "editorial links" stand-in)
-	$(AGDISTIS) prior $(P) corpus/train.jsonl
+	$(LINCE) prior $(P) corpus/train.jsonl
 
 train:           # prune model + YetiRank ranker, model cards under $(P)/models
-	$(AGDISTIS) train $(P) corpus/train.jsonl --dev corpus/dev.jsonl
+	$(LINCE) train $(P) corpus/train.jsonl --dev corpus/dev.jsonl
 
 evaluate:        # classic (AGDISTIS, no training) vs fast (trained) on the held-out test split
-	$(AGDISTIS) evaluate $(P) corpus/test.jsonl --profiles classic,fast | $(PYTHON) summarize.py
+	$(LINCE) evaluate $(P) corpus/test.jsonl --profiles classic,fast | $(PYTHON) summarize.py
 
 smoke:           # start the server, post one request, stop it
-	sh smoke.sh "$(AGDISTIS)" $(P) $(PORT)
+	sh smoke.sh "$(LINCE)" $(P) $(PORT)
 
 delta:           # new entities without a rebuild: apply the delta, extend the static artefacts
-	$(AGDISTIS) --project $(P) delta --add kg/delta.nt --note "novo clube"
-	$(AGDISTIS) refresh $(P)
-	$(AGDISTIS) --project $(P) --profile fast disambiguate \
+	$(LINCE) --project $(P) delta --add kg/delta.nt --note "novo clube"
+	$(LINCE) refresh $(P)
+	$(LINCE) --project $(P) --profile fast disambiguate \
 	  "<entity>Inter de Limeira</entity> venceu com gol de <entity>Igor Limeira</entity>."
 
 clean:
