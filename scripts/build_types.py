@@ -1,6 +1,6 @@
 """Build the entity type vocabulary and per-entity multi-hot (data/kb/types/).
 
-    uv run --no-sync python scripts/build_types.py data/kb/wd5m.duckdb \
+    uv run python scripts/build_types.py data/kb/wd5m.duckdb \
         .tmp/refined-data/wikipedia_data/subclasses.lmdb --out data/kb/types
 
 P31 (instance of) comes from the KB ``types`` table; P279 (subclass of) parents come from an LMDB
@@ -11,6 +11,7 @@ carry no P279 edges). Writes vocab.json, indptr.npy, indices.npy (CSR over KB en
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gc
 import json
 import time
@@ -27,6 +28,7 @@ from lince.kb import KnowledgeBase
 def read_parents(lmdb_path: str, classes: set[str], hops: int) -> dict[str, list[str]]:
     """P279 parents for ``classes`` and, transitively, their ancestors."""
     import lmdb
+
     env = lmdb.open(lmdb_path, readonly=True, lock=False, subdir=False)
     parents: dict[str, list[str]] = {}
     frontier = set(classes)
@@ -67,21 +69,32 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     labels = {}
-    try:
-        labels = {k: v for k, v in json.loads(Path(".tmp/refined-data/wikipedia_data/class_to_label.json").read_text()).items()}
-    except OSError:
-        pass
+    with contextlib.suppress(OSError):
+        labels = dict(
+            json.loads(
+                Path(".tmp/refined-data/wikipedia_data/class_to_label.json").read_text()
+            ).items()
+        )
     (out / "vocab.json").write_text(json.dumps(vocab))
     np.save(out / "indptr.npy", indptr)
     np.save(out / "indices.npy", indices)
     typed = int((np.diff(indptr) > 0).sum())
-    card = {"vocab": len(vocab), "entities": n + 1, "entities_with_types": typed,
-            "mean_types": round(float(indices.size / max(1, typed)), 2),
-            "source": {"P31": "KB types table (Wikidata5M rdf:type)", "P279": args.subclasses_lmdb},
-            "hops": args.hops, "min_count": args.min_count, "max_frac": args.max_frac,
-            "generic_dropped": sorted(GENERIC), "p31_classes": len(classes), "kb": {"path": args.kb, "fingerprint": fp},
-            "top_labels": [labels.get(c, c) for c in vocab[:40]],
-            "seconds": round(time.time() - t0, 1), "created": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    card = {
+        "vocab": len(vocab),
+        "entities": n + 1,
+        "entities_with_types": typed,
+        "mean_types": round(float(indices.size / max(1, typed)), 2),
+        "source": {"P31": "KB types table (Wikidata5M rdf:type)", "P279": args.subclasses_lmdb},
+        "hops": args.hops,
+        "min_count": args.min_count,
+        "max_frac": args.max_frac,
+        "generic_dropped": sorted(GENERIC),
+        "p31_classes": len(classes),
+        "kb": {"path": args.kb, "fingerprint": fp},
+        "top_labels": [labels.get(c, c) for c in vocab[:40]],
+        "seconds": round(time.time() - t0, 1),
+        "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
     (out / "card.json").write_text(json.dumps(card, indent=1))
     print(json.dumps(card, indent=1))
 

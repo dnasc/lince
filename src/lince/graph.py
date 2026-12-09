@@ -135,8 +135,12 @@ class GraphVersion:
         return build_csr((k >> 32).astype(np.int32), (k & 0xFFFFFFFF).astype(np.int32), self.n)
 
     # ----- writes (return a new version) ----------------------------------------------------
-    def apply(self, add: Iterable[tuple[int, int]] = (), remove: Iterable[tuple[int, int]] = (),
-              n: int | None = None) -> GraphVersion:
+    def apply(
+        self,
+        add: Iterable[tuple[int, int]] = (),
+        remove: Iterable[tuple[int, int]] = (),
+        n: int | None = None,
+    ) -> GraphVersion:
         """New version with edges added/removed. ``n`` grows the id space (append-only ids)."""
         new_add = {u: set(arr.tolist()) for u, arr in self.add.items()}
         deleted = set(self.deleted)
@@ -154,8 +158,11 @@ class GraphVersion:
                 new_add.setdefault(u, set()).add(v)
         frozen = {u: np.array(sorted(s), dtype=np.int64) for u, s in new_add.items() if s}
         return GraphVersion(
-            base=self.base, n=max(n or self.n, self.n), version=self.version + 1,
-            add=MappingProxyType(frozen), deleted=frozenset(deleted),
+            base=self.base,
+            n=max(n or self.n, self.n),
+            version=self.version + 1,
+            add=MappingProxyType(frozen),
+            deleted=frozenset(deleted),
             n_add=sum(len(a) for a in frozen.values()),
         )
 
@@ -201,6 +208,7 @@ class GraphVersion:
 
 # ----- per-document subgraph and ranking --------------------------------------------------------
 
+
 @dataclass(frozen=True)
 class Subgraph:
     nodes: np.ndarray  # global ids; candidates first, in insertion order
@@ -208,8 +216,9 @@ class Subgraph:
     adj: sp.csr_matrix  # local binary adjacency
 
 
-def bfs_subgraph(g: GraphVersion, seeds: np.ndarray, max_depth: int,
-                 max_out_degree: int | None = None) -> Subgraph:
+def bfs_subgraph(
+    g: GraphVersion, seeds: np.ndarray, max_depth: int, max_out_degree: int | None = None
+) -> Subgraph:
     """``graph/BreadthFirstSearch.run`` as level-synchronous frontier expansion.
 
     Java expands every node with ``level < maxDepth`` and adds each out-edge
@@ -259,8 +268,12 @@ def bfs_subgraph(g: GraphVersion, seeds: np.ndarray, max_depth: int,
     return Subgraph(nodes, lv, adj)
 
 
-def hits(adj: sp.csr_matrix, iterations: int = 20, w_auth: np.ndarray | None = None,
-         w_hub: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+def hits(
+    adj: sp.csr_matrix,
+    iterations: int = 20,
+    w_auth: np.ndarray | None = None,
+    w_hub: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
     """``graph/HITS.runHits``: simultaneous update, L1 normalisation.
 
     a' = w_auth * (A^T h);  h' = w_hub * (A a);  a, h /= sum.
@@ -283,8 +296,9 @@ def hits(adj: sp.csr_matrix, iterations: int = 20, w_auth: np.ndarray | None = N
     return a, h
 
 
-def pagerank(adj: sp.csr_matrix, max_iterations: int = 50, threshold: float = 0.1,
-             damping: float = 0.85) -> np.ndarray:
+def pagerank(
+    adj: sp.csr_matrix, max_iterations: int = 50, threshold: float = 0.1, damping: float = 0.85
+) -> np.ndarray:
     """``graph/PageRank.runPr`` (AGDISTIS calls it with 50 iterations, threshold 0.1)."""
     n = adj.shape[0]
     if n == 0:
@@ -304,8 +318,13 @@ def pagerank(adj: sp.csr_matrix, max_iterations: int = 50, threshold: float = 0.
     return pr
 
 
-def global_pagerank(g: GraphVersion, damping: float = 0.85, tol: float = 1e-8,
-                    max_iterations: int = 100, start: np.ndarray | None = None) -> tuple[np.ndarray, int]:
+def global_pagerank(
+    g: GraphVersion,
+    damping: float = 0.85,
+    tol: float = 1e-8,
+    max_iterations: int = 100,
+    start: np.ndarray | None = None,
+) -> tuple[np.ndarray, int]:
     """PageRank over the whole effective graph via base - del + add mat-vecs.
 
     ``start`` warm-starts from a previous version's vector (pad new ids with the mean).
@@ -326,8 +345,9 @@ def global_pagerank(g: GraphVersion, damping: float = 0.85, tol: float = 1e-8,
     return pr, max_iterations
 
 
-def coherence(adj: sp.csr_matrix, cand_local: np.ndarray, cand_mention: np.ndarray,
-              n_mentions: int) -> np.ndarray:
+def coherence(
+    adj: sp.csr_matrix, cand_local: np.ndarray, cand_mention: np.ndarray, n_mentions: int
+) -> np.ndarray:
     """For each candidate, how many *other* mentions have a candidate within 2 hops.
 
     ``R = U + U^2`` with ``U = A + A^T`` (undirected), restricted to candidate
@@ -340,8 +360,10 @@ def coherence(adj: sp.csr_matrix, cand_local: np.ndarray, cand_mention: np.ndarr
     u = ((adj + adj.T) > 0).astype(np.float32).tocsr()
     uc = u[cand_local]  # candidates x nodes
     r = (uc[:, cand_local] + uc @ u[:, cand_local]) > 0  # 1 or 2 hops between candidates
-    inc = sp.csr_matrix((np.ones(len(cand_mention)), (np.arange(len(cand_mention)), cand_mention)),
-                        shape=(len(cand_mention), n_mentions))
+    inc = sp.csr_matrix(
+        (np.ones(len(cand_mention)), (np.arange(len(cand_mention)), cand_mention)),
+        shape=(len(cand_mention), n_mentions),
+    )
     hit = (r.astype(np.float32) @ inc) > 0  # candidate reaches mention
     hit = hit.toarray()
     hit[np.arange(len(cand_mention)), cand_mention] = False  # not its own mention

@@ -1,6 +1,6 @@
 """Rust Engine.annotate on AIDA testb: accuracy and docs/s per thread count.
 
-    uv run --no-sync python bench/rust_annotate.py --model data/kb/ranker_team_yeti.cbm --threads 1,2,4,8
+uv run python bench/rust_annotate.py --model data/kb/ranker_team_yeti.cbm --threads 1,2,4,8
 """
 
 from __future__ import annotations
@@ -27,10 +27,22 @@ def main() -> None:
     args = ap.parse_args()
     kb = KnowledgeBase("data/kb/wd5m.duckdb", WIKIDATA, read_only=True)
     kb.load_index()
-    eng = make_engine(kb, dense_path="data/kb/dense/potion-base-8M", model_dir="data/raw/models/potion-base-8M",
-                      kge_path="data/kb/kge/fastrp64", model_path=args.model, prune_model_path=args.prune_model,
-                      prior_k=30, dense_k=10, dense_pool=5000, dense_pop=0.05, dense_gate=0.9, context_chars=150,
-                      prune_k=10, max_out_degree=200)
+    eng = make_engine(
+        kb,
+        dense_path="data/kb/dense/potion-base-8M",
+        model_dir="data/raw/models/potion-base-8M",
+        kge_path="data/kb/kge/fastrp64",
+        model_path=args.model,
+        prune_model_path=args.prune_model,
+        prior_k=30,
+        dense_k=10,
+        dense_pool=5000,
+        dense_pop=0.05,
+        dense_gate=0.9,
+        context_chars=150,
+        prune_k=10,
+        max_out_degree=200,
+    )
     docs = read_aida("testb")
     work = [annotate_args(d) for d in docs]
     in_kb = set(kb.ids({m.gold for d in docs for m in d.mentions if m.gold}))
@@ -52,8 +64,12 @@ def main() -> None:
             with ThreadPoolExecutor(nt) as ex:
                 list(ex.map(lambda w: eng.annotate(*w), work))
             best = min(best, time.perf_counter() - t)
-        row = {"threads": nt, "docs_per_s": round(len(docs) / best, 1), "ms_per_doc": round(best / len(docs) * 1e3, 2),
-               "load_before": [round(x, 2) for x in load]}
+        row = {
+            "threads": nt,
+            "docs_per_s": round(len(docs) / best, 1),
+            "ms_per_doc": round(best / len(docs) * 1e3, 2),
+            "load_before": [round(x, 2) for x in load],
+        }
         out["levels"].append(row)
         print(json.dumps(row), flush=True)
     out["cpus"] = os.cpu_count()

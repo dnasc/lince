@@ -14,7 +14,8 @@ use pyo3::prelude::*;
 use std::collections::HashMap;
 
 fn sl<'a, T: numpy::Element>(a: &'a PyReadonlyArray1<'a, T>) -> PyResult<&'a [T]> {
-    a.as_slice().map_err(|e| PyValueError::new_err(format!("array must be contiguous: {e}")))
+    a.as_slice()
+        .map_err(|e| PyValueError::new_err(format!("array must be contiguous: {e}")))
 }
 
 type BfsOut = (Vec<i64>, Vec<i8>, Vec<i32>, Vec<i32>);
@@ -29,7 +30,12 @@ fn bfs_subgraph<'py>(
     seeds: PyReadonlyArray1<'py, i64>,
     max_depth: usize,
     max_out_degree: Option<usize>,
-) -> PyResult<(Bound<'py, PyArray1<i64>>, Bound<'py, PyArray1<i8>>, Bound<'py, PyArray1<i32>>, Bound<'py, PyArray1<i32>>)> {
+) -> PyResult<(
+    Bound<'py, PyArray1<i64>>,
+    Bound<'py, PyArray1<i8>>,
+    Bound<'py, PyArray1<i32>>,
+    Bound<'py, PyArray1<i32>>,
+)> {
     let (ip, ix, sd) = (sl(&indptr)?, sl(&indices)?, sl(&seeds)?);
     let nb = ip.len() as i64 - 1;
     let out: BfsOut = py.allow_threads(|| {
@@ -84,7 +90,12 @@ fn bfs_subgraph<'py>(
         }
         (nodes, level, ls, ld)
     });
-    Ok((out.0.into_pyarray(py), out.1.into_pyarray(py), out.2.into_pyarray(py), out.3.into_pyarray(py)))
+    Ok((
+        out.0.into_pyarray(py),
+        out.1.into_pyarray(py),
+        out.2.into_pyarray(py),
+        out.3.into_pyarray(py),
+    ))
 }
 
 /// Core of MemIndex.entities_with_tokens: AND of posting lists (rarest first), kind filter, unique entities.
@@ -138,11 +149,16 @@ fn dense_topk<'py>(
     bonus: Option<PyReadonlyArray1<'py, f32>>,
     k: usize,
 ) -> PyResult<(Bound<'py, PyArray1<i64>>, Bound<'py, PyArray1<f32>>)> {
-    let vs = vectors.as_slice().map_err(|e| PyValueError::new_err(format!("vectors must be C-contiguous: {e}")))?;
+    let vs = vectors
+        .as_slice()
+        .map_err(|e| PyValueError::new_err(format!("vectors must be C-contiguous: {e}")))?;
     let d = vectors.shape()[1];
     let n = vectors.shape()[0];
     let (ids, q) = (sl(&ids)?, sl(&q)?);
-    let bonus = match &bonus { Some(b) => Some(sl(b)?), None => None };
+    let bonus = match &bonus {
+        Some(b) => Some(sl(b)?),
+        None => None,
+    };
     if q.len() != d || bonus.is_some_and(|b| b.len() != ids.len()) {
         return Err(PyValueError::new_err("shape mismatch"));
     }

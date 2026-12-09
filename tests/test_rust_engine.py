@@ -1,4 +1,5 @@
 """Parity of lince_core.Engine.candidates with Disambiguator._candidates (ranker settings)."""
+
 import json
 from pathlib import Path
 
@@ -16,23 +17,40 @@ from lince.nif import Document, Mention
 from lince.rust_engine import make_engine
 from tests.test_memindex import WORDS, make_kb
 
-SETTINGS = Settings(algorithm="ranker", prior_k=30, max_out_degree=200, fuzzy_kind=LABEL, common_entities=True,
-                    heuristic_expansion=True, threshold_trigram=0.87, search_limit=100, partial_names_k=0,
-                    dense_path=None)
+SETTINGS = Settings(
+    algorithm="ranker",
+    prior_k=30,
+    max_out_degree=200,
+    fuzzy_kind=LABEL,
+    common_entities=True,
+    heuristic_expansion=True,
+    threshold_trigram=0.87,
+    search_limit=100,
+    partial_names_k=0,
+    dense_path=None,
+)
 DB = Path("data/kb/wd5m.duckdb")
 
 
 def py_meta(d):
     flags = {}
     for k, m in d._tl.meta.items():
-        flags[k] = (m.get("exact", 0) | 2 * m.get("fuzzy", 0) | 4 * m.get("prior", 0) | 8 * m.get("partial", 0)
-                    | 16 * m.get("dense", 0), m.get("sim", -1.0))
+        flags[k] = (
+            m.get("exact", 0)
+            | 2 * m.get("fuzzy", 0)
+            | 4 * m.get("prior", 0)
+            | 8 * m.get("partial", 0)
+            | 16 * m.get("dense", 0),
+            m.get("sim", -1.0),
+        )
     return flags
 
 
 def check(eng, d, doc):
     per, seeds, priors = d._candidates(doc)
-    rper, rseeds, rpriors, rmeta, rq = eng.candidates(doc.text, [(m.start, m.end) for m in doc.mentions])
+    rper, rseeds, rpriors, rmeta, rq = eng.candidates(
+        doc.text, [(m.start, m.end) for m in doc.mentions]
+    )
     assert rper == per
     assert rseeds == seeds
     assert rpriors == priors
@@ -52,12 +70,21 @@ def test_synthetic_edge_cases(tmp_path):
     import duckdb
 
     kb, _, rng = make_kb(tmp_path)
-    rows = [(rng.choice(["Paris", "New York", "Saint Louis", "Lake", "berlin"]), f"E{rng.randrange(300)}", rng.random())
-            for _ in range(400)]
+    rows = [
+        (
+            rng.choice(["Paris", "New York", "Saint Louis", "Lake", "berlin"]),
+            f"E{rng.randrange(300)}",
+            rng.random(),
+        )
+        for _ in range(400)
+    ]
     rows.append(("Paris", "NotInKB", 0.9))
     pq = tmp_path / "pem.parquet"
-    duckdb.sql("SELECT * FROM (VALUES " + ",".join(f"('{m}','{q}',{p})" for m, q, p in rows)
-               + ") t(mention, qid, p)").write_parquet(str(pq))
+    duckdb.sql(
+        "SELECT * FROM (VALUES "
+        + ",".join(f"('{m}','{q}',{p})" for m, q, p in rows)
+        + ") t(mention, qid, p)"
+    ).write_parquet(str(pq))
     kb.load_pem(pq)
     kb.load_index(cache=None)
     d = Disambiguator(kb, SETTINGS)
@@ -75,8 +102,10 @@ def test_synthetic_edge_cases(tmp_path):
         spans = [x for x in words if x[1] > x[0]]
         spans += [(0, 0), (0, len(text)), (3, 1)] if text else [(0, 0)]
         doc = doc_from(text, [(s, min(e, len(text))) for s, e in spans if s <= len(text)])
-        for m in doc.mentions:  # Python slices clamp; the engine must agree with the Mention surface
-            assert m.surface == text[m.start:m.end]
+        for (
+            m
+        ) in doc.mentions:  # Python slices clamp; the engine must agree with the Mention surface
+            assert m.surface == text[m.start : m.end]
         eng = make_engine(kb, prior_k=30)
         check(eng, d, doc)
     assert np.all(kb.in_degree() >= 0)
@@ -84,7 +113,10 @@ def test_synthetic_edge_cases(tmp_path):
     (tmp_path / "add.nt").write_text("")
     from tests.test_kb import LABEL as LABEL_P
     from tests.test_kb import O, R, nt
-    (tmp_path / "add.nt").write_text(nt([(R + "Z1", LABEL_P, "@Zeta"), (R + "Z1", O + "rel", R + "E1")]))
+
+    (tmp_path / "add.nt").write_text(
+        nt([(R + "Z1", LABEL_P, "@Zeta"), (R + "Z1", O + "rel", R + "E1")])
+    )
     kb.apply_delta(added=[tmp_path / "add.nt"])
     with pytest.raises(ValueError):
         make_engine(kb)
@@ -111,15 +143,25 @@ def test_aida_testb_parity(real_kb):
     eng = make_engine(real_kb, prior_k=30)
     n = 0
     for doc in docs:
-        assert all(m.surface == doc.text[m.start:m.end] for m in doc.mentions)
+        assert all(m.surface == doc.text[m.start : m.end] for m in doc.mentions)
         check(eng, d, doc)
         n += len(doc.mentions)
     assert n > 1000
 
 
-DENSE = Settings(algorithm="ranker", prior_k=30, max_out_degree=200, fuzzy_kind=LABEL, common_entities=True,
-                 dense_path="data/kb/dense/potion-base-8M", dense_k=10, dense_pool=5000, dense_pop=0.05,
-                 dense_gate=0.9, context_chars=150)
+DENSE = Settings(
+    algorithm="ranker",
+    prior_k=30,
+    max_out_degree=200,
+    fuzzy_kind=LABEL,
+    common_entities=True,
+    dense_path="data/kb/dense/potion-base-8M",
+    dense_k=10,
+    dense_pool=5000,
+    dense_pop=0.05,
+    dense_gate=0.9,
+    context_chars=150,
+)
 MODEL_DIR = Path("data/raw/models/potion-base-8M")
 
 
@@ -133,8 +175,17 @@ def test_aida_testb_dense_parity(real_kb):
     except (OSError, ValueError) as e:
         pytest.skip(f"AIDA testb unavailable: {e}")
     d = Disambiguator(real_kb, DENSE)
-    eng = make_engine(real_kb, dense_path=DENSE.dense_path, model_dir=str(MODEL_DIR), prior_k=30, dense_k=10,
-                      dense_pool=5000, dense_pop=0.05, dense_gate=0.9, context_chars=150)
+    eng = make_engine(
+        real_kb,
+        dense_path=DENSE.dense_path,
+        model_dir=str(MODEL_DIR),
+        prior_k=30,
+        dense_k=10,
+        dense_pool=5000,
+        dense_pop=0.05,
+        dense_gate=0.9,
+        context_chars=150,
+    )
     n_dense = 0
     for doc in docs:
         per = check(eng, d, doc)
@@ -147,7 +198,16 @@ def test_aida_testb_dense_parity(real_kb):
 RANKER = "data/kb/ranker_p10_fast.cbm"
 PRUNE = "data/kb/prune_potion.cbm"
 KGE = "data/kb/kge/fastrp64"
-FLOAT_TOL = {"dense_sim": 1e-6, "dense_gap": 1e-6, "doc_sim": 1e-6, "doc_sim_gap": 1e-6, "dense_rank": 1.0, "kge_coh": 1e-6, "kge_coh_w": 1e-6, "kge_gap": 1e-6}
+FLOAT_TOL = {
+    "dense_sim": 1e-6,
+    "dense_gap": 1e-6,
+    "doc_sim": 1e-6,
+    "doc_sim_gap": 1e-6,
+    "dense_rank": 1.0,
+    "kge_coh": 1e-6,
+    "kge_coh_w": 1e-6,
+    "kge_gap": 1e-6,
+}
 
 
 TEAM = "data/kb/team"
@@ -166,21 +226,49 @@ def test_aida_testb_annotate_parity(real_kb, name):
     from lince.rust_engine import annotate_args
 
     ranker, team, doc_ctx = CONFIGS[name]
-    needed = [MODEL_DIR / "model.safetensors", Path(DENSE.dense_path), Path(ranker), Path(ranker + ".json"),
-              Path(PRUNE), Path(PRUNE + ".json"), Path(KGE)] + ([Path(TEAM) / "flags.npy"] if team else [])
+    needed = [
+        MODEL_DIR / "model.safetensors",
+        Path(DENSE.dense_path),
+        Path(ranker),
+        Path(ranker + ".json"),
+        Path(PRUNE),
+        Path(PRUNE + ".json"),
+        Path(KGE),
+    ] + ([Path(TEAM) / "flags.npy"] if team else [])
     if not all(p.exists() for p in needed):
         pytest.skip("ranker, prune model, KGE, team flags, dense index or model2vec model missing")
     try:
         docs = read_aida("testb")
     except (OSError, ValueError) as e:
         pytest.skip(f"AIDA testb unavailable: {e}")
-    s = dataclasses.replace(DENSE, model_path=ranker, prune_model_path=PRUNE, prune_k=10, kge_path=KGE,
-                            graph_mode="fast", team_path=team, doc_context=doc_ctx)
+    s = dataclasses.replace(
+        DENSE,
+        model_path=ranker,
+        prune_model_path=PRUNE,
+        prune_k=10,
+        kge_path=KGE,
+        graph_mode="fast",
+        team_path=team,
+        doc_context=doc_ctx,
+    )
     d = Disambiguator(real_kb, s)
     # team_path / doc_context come from the ranker card
-    eng = make_engine(real_kb, dense_path=s.dense_path, model_dir=str(MODEL_DIR), kge_path=KGE, model_path=ranker,
-                      prune_model_path=PRUNE, prior_k=30, dense_k=10, dense_pool=5000, dense_pop=0.05,
-                      dense_gate=0.9, context_chars=150, prune_k=10, max_out_degree=200)
+    eng = make_engine(
+        real_kb,
+        dense_path=s.dense_path,
+        model_dir=str(MODEL_DIR),
+        kge_path=KGE,
+        model_path=ranker,
+        prune_model_path=PRUNE,
+        prior_k=30,
+        dense_k=10,
+        dense_pool=5000,
+        dense_pop=0.05,
+        dense_gate=0.9,
+        context_chars=150,
+        prune_k=10,
+        max_out_degree=200,
+    )
     g = real_kb.graph
     feats = d.feature_names()
     assert tuple(json.loads(Path(ranker + ".json").read_text())["features"]) == feats
@@ -225,16 +313,32 @@ def test_engine_refuses_unknown_features(real_kb, tmp_path):
     model.write_bytes(Path(RANKER).read_bytes())
     Path(str(model) + ".json").write_text(json.dumps(card))
     with pytest.raises(ValueError, match="no_such_feature"):
-        make_engine(real_kb, dense_path=DENSE.dense_path, model_dir=str(MODEL_DIR), kge_path=KGE,
-                    model_path=str(model), prune_model_path=PRUNE, prune_k=10, max_out_degree=200)
+        make_engine(
+            real_kb,
+            dense_path=DENSE.dense_path,
+            model_dir=str(MODEL_DIR),
+            kge_path=KGE,
+            model_path=str(model),
+            prune_model_path=PRUNE,
+            prune_k=10,
+            max_out_degree=200,
+        )
     # team features without team flags are refused too
     card = json.loads(Path("data/kb/ranker_team_yeti.cbm.json").read_text())
     card["settings"]["team_path"] = None
     model.write_bytes(Path("data/kb/ranker_team_yeti.cbm").read_bytes())
     Path(str(model) + ".json").write_text(json.dumps(card))
     with pytest.raises(ValueError, match="cand_is_team"):
-        make_engine(real_kb, dense_path=DENSE.dense_path, model_dir=str(MODEL_DIR), kge_path=KGE,
-                    model_path=str(model), prune_model_path=PRUNE, prune_k=10, max_out_degree=200)
+        make_engine(
+            real_kb,
+            dense_path=DENSE.dense_path,
+            model_dir=str(MODEL_DIR),
+            kge_path=KGE,
+            model_path=str(model),
+            prune_model_path=PRUNE,
+            prune_k=10,
+            max_out_degree=200,
+        )
 
 
 # ----- performance paths: same outputs as the plain paths ---------------------------------------
@@ -260,33 +364,76 @@ def test_fast_paths_identical(real_kb):
     from lince.rust_engine import annotate_args
 
     ranker = "data/kb/ranker_team_yeti.cbm"
-    needed = [MODEL_DIR / "model.safetensors", Path(DENSE.dense_path), Path(ranker), Path(ranker + ".json"),
-              Path(PRUNE), Path(PRUNE + ".json"), Path(KGE), Path(TEAM) / "flags.npy"]
+    needed = [
+        MODEL_DIR / "model.safetensors",
+        Path(DENSE.dense_path),
+        Path(ranker),
+        Path(ranker + ".json"),
+        Path(PRUNE),
+        Path(PRUNE + ".json"),
+        Path(KGE),
+        Path(TEAM) / "flags.npy",
+    ]
     if not all(p.exists() for p in needed):
         pytest.skip("models or indexes missing")
     try:
         docs = read_aida("testb")[:80]
     except (OSError, ValueError) as e:
         pytest.skip(f"AIDA testb unavailable: {e}")
-    eng = make_engine(real_kb, dense_path=DENSE.dense_path, model_dir=str(MODEL_DIR), kge_path=KGE, model_path=ranker,
-                      prune_model_path=PRUNE, prior_k=30, dense_k=10, dense_pool=5000, dense_pop=0.05,
-                      dense_gate=0.9, context_chars=150, prune_k=10, max_out_degree=200)
+    eng = make_engine(
+        real_kb,
+        dense_path=DENSE.dense_path,
+        model_dir=str(MODEL_DIR),
+        kge_path=KGE,
+        model_path=ranker,
+        prune_model_path=PRUNE,
+        prior_k=30,
+        dense_k=10,
+        dense_pool=5000,
+        dense_pop=0.05,
+        dense_gate=0.9,
+        context_chars=150,
+        prune_k=10,
+        max_out_degree=200,
+    )
     work = [annotate_args(d) for d in docs]
-    plain = {"prefix_encode": False, "block_gbdt": False, "prune_skip": False, "prune_early_exit": False, "cache": False}
-    fast = {"prefix_encode": True, "block_gbdt": True, "prune_skip": True, "prune_early_exit": True, "cache": True}
+    plain = {
+        "prefix_encode": False,
+        "block_gbdt": False,
+        "prune_skip": False,
+        "prune_early_exit": False,
+        "cache": False,
+    }
+    fast = {
+        "prefix_encode": True,
+        "block_gbdt": True,
+        "prune_skip": True,
+        "prune_early_exit": True,
+        "cache": True,
+    }
     try:
         rc.set_opts(**plain)
         ref = [eng.annotate(*w) for w in work]
-        qref = [eng.candidates(d.text, [(m.start, m.end) for m in d.mentions])[4] for d in docs if d.mentions]
+        qref = [
+            eng.candidates(d.text, [(m.start, m.end) for m in d.mentions])[4]
+            for d in docs
+            if d.mentions
+        ]
         rc.set_opts(**fast)
         eng.clear_cache()
         first = [eng.annotate(*w) for w in work]
         again = [eng.annotate(*w) for w in work]  # served from the cache
         batch = eng.annotate_batch(work, 4)
-        qfast = [eng.candidates(d.text, [(m.start, m.end) for m in d.mentions])[4] for d in docs if d.mentions]
+        qfast = [
+            eng.candidates(d.text, [(m.start, m.end) for m in d.mentions])[4]
+            for d in docs
+            if d.mentions
+        ]
         stats = eng.cache_stats()
     finally:
-        rc.set_opts(prefix_encode=True, block_gbdt=True, prune_skip=True, prune_early_exit=False, cache=True)
+        rc.set_opts(
+            prefix_encode=True, block_gbdt=True, prune_skip=True, prune_early_exit=False, cache=True
+        )
     for got in (first, again, batch):
         assert [[e for e, _ in r] for r in got] == [[e for e, _ in r] for r in ref]
         assert max(abs(a - b) for r, q in zip(ref, got) for (_, a), (_, b) in zip(r, q)) <= 1e-6

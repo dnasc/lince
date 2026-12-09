@@ -42,7 +42,9 @@ def mmap_default() -> bool:
 class Encoder:
     """model2vec static models (``minishlab/…``) or sentence-transformers models."""
 
-    def __init__(self, name: str, device: str | None = None, max_seq: int = 128, fp16: bool = False):
+    def __init__(
+        self, name: str, device: str | None = None, max_seq: int = 128, fp16: bool = False
+    ):
         self.name = name
         self._dim = 0
         if name.startswith("hash:"):  # offline bag-of-words hashing encoder (tests, toy example)
@@ -50,10 +52,12 @@ class Encoder:
             self._m2v = self._st = None
         elif name.startswith("minishlab/"):
             from model2vec import StaticModel
+
             self._m2v = StaticModel.from_pretrained(name)
             self._st = None
         else:
             from sentence_transformers import SentenceTransformer
+
             self._st = SentenceTransformer(name, device=device)
             self._st.max_seq_length = max_seq
             if fp16:
@@ -68,8 +72,9 @@ class Encoder:
         elif self._m2v is not None:
             v = np.asarray(self._m2v.encode(texts, batch_size=batch_size), dtype=np.float32)
         else:
-            v = self._st.encode(texts, batch_size=batch_size, convert_to_numpy=True,
-                                normalize_embeddings=False).astype(np.float32)
+            v = self._st.encode(
+                texts, batch_size=batch_size, convert_to_numpy=True, normalize_embeddings=False
+            ).astype(np.float32)
         n = np.linalg.norm(v, axis=1, keepdims=True)
         return v / np.maximum(n, 1e-12)
 
@@ -86,9 +91,12 @@ def _hash_encode(texts: list[str], dim: int) -> np.ndarray:
     """Signed hashed bag of accent-folded words and word bigrams (no model download, deterministic)."""
     import unicodedata
     import zlib
+
     out = np.zeros((len(texts), dim), dtype=np.float32)
     for i, t in enumerate(texts):
-        folded = "".join(c for c in unicodedata.normalize("NFKD", t.lower()) if not unicodedata.combining(c))
+        folded = "".join(
+            c for c in unicodedata.normalize("NFKD", t.lower()) if not unicodedata.combining(c)
+        )
         words = re.findall(r"[a-z0-9]+", folded)
         for tok in words + [f"{a}_{b}" for a, b in itertools.pairwise(words)]:
             h = zlib.crc32(tok.encode())
@@ -108,7 +116,7 @@ def encoder(name: str, max_seq: int = 128) -> Encoder:
 @dataclass(frozen=True)
 class DenseIndex:
     vectors: np.ndarray  # (n_entities + 1, d) float16, L2-normalised; zero rows = no description
-    has: np.ndarray      # bool per entity id
+    has: np.ndarray  # bool per entity id
     card: dict
 
     @property
@@ -127,12 +135,16 @@ class DenseIndex:
                 p = Path(path)
                 mode = "r" if mmap else None  # RAM by default: cold mmap pages fault on random rows
                 vec = np.load(p / "vectors.npy", mmap_mode=mode)
-                _INDEXES[key] = cls(vec, np.load(p / "has.npy", mmap_mode=mode),
-                                    json.loads((p / "card.json").read_text()))
+                _INDEXES[key] = cls(
+                    vec,
+                    np.load(p / "has.npy", mmap_mode=mode),
+                    json.loads((p / "card.json").read_text()),
+                )
         return _INDEXES[key]
 
     def prewarm(self) -> float:
         from .memindex import prewarm
+
         return prewarm([self.vectors, self.has])
 
     def similarity(self, q: np.ndarray, ids: np.ndarray) -> np.ndarray:
@@ -155,10 +167,10 @@ _WS = re.compile(r"\s+")
 
 def context_window(doc: Document, m: Mention, chars: int = 150) -> str:
     """The mention with up to ``chars`` characters each side, cut at word boundaries."""
-    left = doc.text[max(0, m.start - chars):m.start]
-    right = doc.text[m.end:m.end + chars]
+    left = doc.text[max(0, m.start - chars) : m.start]
+    right = doc.text[m.end : m.end + chars]
     if m.start - chars > 0 and " " in left:
-        left = left[left.index(" ") + 1:]
+        left = left[left.index(" ") + 1 :]
     if m.end + chars < len(doc.text) and " " in right:
-        right = right[:right.rindex(" ")]
-    return _WS.sub(" ", f"{left}{doc.text[m.start:m.end]}{right}").strip()
+        right = right[: right.rindex(" ")]
+    return _WS.sub(" ", f"{left}{doc.text[m.start : m.end]}{right}").strip()

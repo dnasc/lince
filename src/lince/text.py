@@ -42,11 +42,14 @@ def preprocess(label: str) -> str:
 # strip_accents = utf8proc STABLE|COMPOSE|STRIPMARK: NFD, drop Mn/Mc/Me, NFC.
 # lower = per code point simple lowercase (first char of Python's full mapping).
 
+
 def _strip_accents(s: str) -> str:
     if s.isascii():
         return s
     d = unicodedata.normalize("NFD", s)
-    return unicodedata.normalize("NFC", "".join(c for c in d if unicodedata.category(c) not in ("Mn", "Mc", "Me")))
+    return unicodedata.normalize(
+        "NFC", "".join(c for c in d if unicodedata.category(c) not in ("Mn", "Mc", "Me"))
+    )
 
 
 def _lower(s: str) -> str:
@@ -121,10 +124,7 @@ def ngram_similarity(source: str, target: str, n: int = 3) -> float:
     p = [float(i) for i in range(sl + 1)]
     d = [0.0] * (sl + 1)
     for j in range(1, tl + 1):
-        if j < n:
-            t_j = "\0" * (n - j) + target[:j]
-        else:
-            t_j = target[j - n : j]
+        t_j = "\x00" * (n - j) + target[:j] if j < n else target[j - n : j]
         d[0] = float(j)
         for i in range(1, sl + 1):
             cost = 0

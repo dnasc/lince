@@ -71,8 +71,12 @@ def candidate_relation(g: GraphVersion, cand_ids: np.ndarray, max_out_degree: in
     # M: rows = candidates, cols = [candidates | L1]
     i0 = np.searchsorted(cands, s0)  # source candidate row
     rows = [i0[d_is_c], pos[d_is_c], i0[~d_is_c], d1]
-    cols = [pos[d_is_c], i0[d_is_c], nc + np.searchsorted(l1, d0[~d_is_c]),
-            nc + np.searchsorted(l1, s1)]
+    cols = [
+        pos[d_is_c],
+        i0[d_is_c],
+        nc + np.searchsorted(l1, d0[~d_is_c]),
+        nc + np.searchsorted(l1, s1),
+    ]
     rows, cols = np.concatenate(rows), np.concatenate(cols)
     m = sp.csr_matrix((np.ones(len(rows), np.float32), (rows, cols)), shape=(nc, nc + len(l1)))
     m.data[:] = 1.0
@@ -80,15 +84,22 @@ def candidate_relation(g: GraphVersion, cand_ids: np.ndarray, max_out_degree: in
     return cands, inv, r
 
 
-def candidate_coherence(g: GraphVersion, cand_ids: np.ndarray, cand_mention: np.ndarray,
-                        n_mentions: int, max_out_degree: int | None = None) -> np.ndarray:
+def candidate_coherence(
+    g: GraphVersion,
+    cand_ids: np.ndarray,
+    cand_mention: np.ndarray,
+    n_mentions: int,
+    max_out_degree: int | None = None,
+) -> np.ndarray:
     cand_ids = np.asarray(cand_ids, dtype=np.int64)
     cand_mention = np.asarray(cand_mention)
     if len(cand_ids) == 0:
         return np.empty(0)
     _, inv, r = candidate_relation(g, cand_ids, max_out_degree)
-    inc = sp.csr_matrix((np.ones(len(cand_mention)), (np.arange(len(cand_mention)), cand_mention)),
-                        shape=(len(cand_mention), n_mentions))
+    inc = sp.csr_matrix(
+        (np.ones(len(cand_mention)), (np.arange(len(cand_mention)), cand_mention)),
+        shape=(len(cand_mention), n_mentions),
+    )
     ru = r.astype(np.float32).tocsr()[inv]  # expand to input rows
     hit = (ru[:, inv].astype(np.float32) @ inc) > 0
     hit = hit.toarray()

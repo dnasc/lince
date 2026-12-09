@@ -77,6 +77,7 @@ def build_pairs(mention: str, candidates: Sequence[str]) -> list[tuple[str, str]
 
 # ----- gating and combination -----------------------------------------------------------------
 
+
 def gate(top_scores: Sequence[float], threshold: float) -> list[int]:
     """Indices of mentions whose top ranker score is below ``threshold`` (uncertain ones)."""
     return [i for i, s in enumerate(top_scores) if s < threshold]
@@ -94,8 +95,9 @@ def argmax(xs: Sequence[float]) -> int:
     return bi
 
 
-def rerank_choice(ranker: Sequence[float], ce: Sequence[float] | None, w: float,
-                  threshold: float) -> int:
+def rerank_choice(
+    ranker: Sequence[float], ce: Sequence[float] | None, w: float, threshold: float
+) -> int:
     """Index of the chosen candidate. ``ranker`` is sorted desc by convention but not required;
     ``ce`` is None (or the gate closed) to keep the ranker's top."""
     if not ranker:
@@ -126,6 +128,10 @@ class CrossEncoder:
 
         if not pairs:
             return []
-        out = self.model.predict(list(pairs), batch_size=self.batch_size,
-                                 activation_fn=torch.nn.Identity(), show_progress_bar=False)
+        out = self.model.predict(
+            list(pairs),
+            batch_size=self.batch_size,
+            activation_fn=torch.nn.Identity(),
+            show_progress_bar=False,
+        )
         return [float(x) for x in out]

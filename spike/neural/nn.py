@@ -7,6 +7,7 @@ arch=attn  : same token encoder, then a small transformer over ALL candidate tok
     python nn.py --arch mlp --feats D --seeds 0,1,2
     python nn.py --arch attn --feats local --emb gnn,desc --seeds 0,1
 """
+
 from __future__ import annotations
 
 import argparse
@@ -20,7 +21,10 @@ from common import CATEGORICAL, MAIN, accuracy, feats, load_split, select
 from torch import nn
 
 torch.set_num_threads(4)
-EMB = {"gnn": ("data/kb/gnn/sign1/vectors.npy", 128), "desc": ("data/kb/dense/potion-base-8M/vectors.npy", 256)}
+EMB = {
+    "gnn": ("data/kb/gnn/sign1/vectors.npy", 128),
+    "desc": ("data/kb/dense/potion-base-8M/vectors.npy", 256),
+}
 
 
 class Data:
@@ -37,8 +41,12 @@ class Data:
             stats = (xn.mean(0), xn.std(0) + 1e-6)
         self.stats = stats
         xn = (xn - stats[0]) / stats[1]
-        oh = [np.eye(CATEGORICAL[cols[i]], dtype=np.float32)[x[:, i].astype(int).clip(0, CATEGORICAL[cols[i]] - 1)]
-              for i in cat_ix]
+        oh = [
+            np.eye(CATEGORICAL[cols[i]], dtype=np.float32)[
+                x[:, i].astype(int).clip(0, CATEGORICAL[cols[i]] - 1)
+            ]
+            for i in cat_ix
+        ]
         self.x = torch.tensor(np.concatenate([xn.astype(np.float32)] + oh, axis=1))
         self.y = torch.tensor(d["y"], dtype=torch.float32)
         self.emb = {}
@@ -103,7 +111,9 @@ class Block(nn.Module):
         self.h = h
         self.qkv = nn.Linear(d, 3 * d)
         self.o = nn.Linear(d, d)
-        self.ff = nn.Sequential(nn.Linear(d, 2 * d), nn.GELU(), nn.Dropout(drop), nn.Linear(2 * d, d))
+        self.ff = nn.Sequential(
+            nn.Linear(d, 2 * d), nn.GELU(), nn.Dropout(drop), nn.Linear(2 * d, d)
+        )
         self.n1, self.n2 = nn.LayerNorm(d), nn.LayerNorm(d)
         self.same = nn.Parameter(torch.zeros(h))  # bias for tokens of the same mention
         self.drop = nn.Dropout(drop)
@@ -123,7 +133,9 @@ class Scorer(nn.Module):
         super().__init__()
         self.arch = arch
         self.proj = nn.ModuleDict({k: nn.Linear(v, d) for k, v in emb_dims.items()})
-        self.inp = nn.Sequential(nn.Linear(n_in, 2 * d), nn.GELU(), nn.Dropout(drop), nn.Linear(2 * d, d))
+        self.inp = nn.Sequential(
+            nn.Linear(n_in, 2 * d), nn.GELU(), nn.Dropout(drop), nn.Linear(2 * d, d)
+        )
         self.skip = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
         if arch == "attn":
             self.blocks = nn.ModuleList(Block(d, heads, drop) for _ in range(layers))
@@ -164,7 +176,7 @@ def predict(model, data: Data):
     model.eval()
     out = np.zeros(len(data.y), dtype=np.float32)
     with torch.no_grad():
-        for ch, (x, y, ml, pad, embs) in data.batches(20000, False, None):
+        for ch, (x, _y, ml, pad, embs) in data.batches(20000, False, None):
             s = model(x, ml, pad, embs)
             for b, i in enumerate(ch):
                 lo, hi = data.docs[i]
@@ -192,7 +204,9 @@ def main():
     ap.add_argument("--drop", type=float, default=0.1)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--budget", type=int, default=6000)
-    ap.add_argument("--cosine", action="store_true", help="one-cycle LR, fixed epochs, keep the LAST epoch")
+    ap.add_argument(
+        "--cosine", action="store_true", help="one-cycle LR, fixed epochs, keep the LAST epoch"
+    )
     ap.add_argument("--tag", default="")
     ap.add_argument("--json", default=None)
     a = ap.parse_args()
@@ -210,11 +224,17 @@ def main():
         model = Scorer(tr.x.shape[1], emb_dims, a.arch, a.d, a.layers, drop=a.drop)
         opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-2)
         best, best_state, bad, t0 = -1, None, 0, time.time()
-        sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=a.epochs * tr.n_batches(a.budget), pct_start=0.1) if a.cosine else None
+        sched = (
+            torch.optim.lr_scheduler.OneCycleLR(
+                opt, a.lr, total_steps=a.epochs * tr.n_batches(a.budget), pct_start=0.1
+            )
+            if a.cosine
+            else None
+        )
         for ep in range(a.epochs):
             model.train()
             tot = n = 0
-            for ch, (x, y, ml, pad, embs) in tr.batches(a.budget, True, rng):
+            for _ch, (x, y, ml, pad, embs) in tr.batches(a.budget, True, rng):
                 loss = mention_loss(model(x, ml, pad, embs), y, ml)
                 opt.zero_grad()
                 loss.backward()
@@ -225,7 +245,10 @@ def main():
                 tot += loss.item()
                 n += 1
             acc = accuracy(raw["testa"], predict(model, va))
-            print(f"seed {seed} ep {ep} loss {tot / n:.4f} testa {acc:.4f} ({time.time() - t0:.0f}s)", flush=True)
+            print(
+                f"seed {seed} ep {ep} loss {tot / n:.4f} testa {acc:.4f} ({time.time() - t0:.0f}s)",
+                flush=True,
+            )
             if a.cosine:
                 best_state = {k: v.clone() for k, v in model.state_dict().items()}
                 continue
@@ -247,8 +270,18 @@ def main():
                 x, y, ml, pad, embs = te.collate([i])
                 model(x, ml, pad, embs)
         ms = (time.perf_counter() - t) / len(te.docs) * 1e3
-        r = {"tag": a.tag, "arch": a.arch, "feats": a.feats, "emb": a.emb, "seed": seed, "testa": round(sa, 4), "testb": round(sb, 4),
-                 "params": model.n_params(), "ms_per_doc_cpu": round(ms, 2), "epochs": ep + 1}
+        r = {
+            "tag": a.tag,
+            "arch": a.arch,
+            "feats": a.feats,
+            "emb": a.emb,
+            "seed": seed,
+            "testa": round(sa, 4),
+            "testb": round(sb, 4),
+            "params": model.n_params(),
+            "ms_per_doc_cpu": round(ms, 2),
+            "epochs": ep + 1,
+        }
         print("RESULT", json.dumps(r), flush=True)
         res.append(r)
     if a.json:

@@ -1,9 +1,10 @@
 """Spike: Rust (PyO3) hot-path kernels vs Python on AIDA testb, equivalence + thread scaling.
 
-Build:  uv run --no-sync --with maturin maturin build --release -m rust/lince_core/Cargo.toml -o .tmp/wheels
+Build:  uv run --with maturin maturin build --release -m rust/lince_core/Cargo.toml -o .tmp/wheels
         uv pip install --reinstall .tmp/wheels/lince_core-*.whl
-Run:    uv run --no-sync python bench/rust_spike.py [--limit N]
+Run:    uv run python bench/rust_spike.py [--limit N]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -59,20 +60,28 @@ def main():
     kb.load_index()
     idx = kb.index
     dense = DenseIndex.load("data/kb/dense/potion-base-8M")
-    s = Settings(algorithm="hits", prior_k=30, max_out_degree=200, fuzzy_kind=LABEL, common_entities=True)
+    s = Settings(
+        algorithm="hits", prior_k=30, max_out_degree=200, fuzzy_kind=LABEL, common_entities=True
+    )
     dis = Disambiguator(kb, s)
     docs = read_aida("testb")
     if a.limit:
-        docs = docs[:a.limit]
+        docs = docs[: a.limit]
     g = kb.graph
     assert not g.deleted and not g.add
     ip, ix = g.base.indptr, g.base.indices
 
     t = time.perf_counter()
     seeds = [np.array(dis._candidates(d)[1], dtype=np.int64) for d in docs]
-    print(f"candidates for {len(docs)} docs: {time.perf_counter() - t:.1f}s; mean seeds {np.mean([len(x) for x in seeds]):.0f}")
+    print(
+        f"candidates for {len(docs)} docs: {time.perf_counter() - t:.1f}s; mean seeds {np.mean([len(x) for x in seeds]):.0f}"
+    )
 
-    res: dict = {"n_docs": len(docs), "repeats": REPEATS, "load_avg_note": "shared machine; min over repeats"}
+    res: dict = {
+        "n_docs": len(docs),
+        "repeats": REPEATS,
+        "load_avg_note": "shared machine; min over repeats",
+    }
 
     # ---------------- BFS ----------------
     def py_bfs(sd):
@@ -84,21 +93,30 @@ def main():
     bad = 0
     for sd in seeds:
         p, r = py_bfs(sd), rs_bfs(sd)
-        ok = (np.array_equal(p.nodes, r[0]) and np.array_equal(p.level, r[1])
-              and (build_csr(r[2], r[3], len(r[0])) != p.adj).nnz == 0)
+        ok = (
+            np.array_equal(p.nodes, r[0])
+            and np.array_equal(p.level, r[1])
+            and (build_csr(r[2], r[3], len(r[0])) != p.adj).nnz == 0
+        )
         bad += not ok
-    res["bfs"] = {"equivalent_docs": len(seeds) - bad, "mismatch_docs": bad,
-                  "python": per_doc(py_bfs, seeds), "rust": per_doc(rs_bfs, seeds),
-                  "mean_nodes": float(np.mean([len(py_bfs(x).nodes) for x in seeds]))}
+    res["bfs"] = {
+        "equivalent_docs": len(seeds) - bad,
+        "mismatch_docs": bad,
+        "python": per_doc(py_bfs, seeds),
+        "rust": per_doc(rs_bfs, seeds),
+        "mean_nodes": float(np.mean([len(py_bfs(x).nodes) for x in seeds])),
+    }
 
     # thread scaling (wall time for all docs)
     scal = {}
     for name, fn in (("python", py_bfs), ("rust", rs_bfs)):
         scal[name] = {}
         for nt in (1, 2, 4):
+
             def run():
                 with ThreadPoolExecutor(nt) as ex:
                     list(ex.map(fn, seeds))
+
             scal[name][nt] = timeit(run) * 1e3
     res["bfs_thread_scaling_wall_ms"] = scal
 
@@ -109,8 +127,12 @@ def main():
             ts = sorted(set(tokens(m.surface)))
             if ts:
                 queries.append(ts)
-    th = {t: h for t, h in zip(sorted({t for q in queries for t in q}),
-                               duck_hash(sorted({t for q in queries for t in q})).tolist())}
+    th = dict(
+        zip(
+            sorted({t for q in queries for t in q}),
+            duck_hash(sorted({t for q in queries for t in q})).tolist(),
+        )
+    )
 
     def slots(ts):
         out = []
@@ -121,6 +143,7 @@ def main():
         return out
 
     qs = [(q, slots(q), kind) for q in queries for kind in (LABEL,)]
+
     def py_pa(it):
         return idx.entities_with_tokens(" ".join(it[0]), it[2])
 
@@ -129,10 +152,18 @@ def main():
 
     bad = sum(not np.array_equal(py_pa(q), rs_pa(q)) for q in qs)
     nonempty = sum(len(rs_pa(q)) > 0 for q in qs)
+
     # python timing includes tokenisation+hash+searchsorted, rust only the AND (slots precomputed): report both
     def py_core(it):  # python AND core only, slots precomputed
-        lists = sorted((idx.tok_lid[idx.tok_ptr[i]:idx.tok_ptr[i + 1]] if i >= 0 else np.empty(0, np.int32)
-                        for i in it[1]), key=len)
+        lists = sorted(
+            (
+                idx.tok_lid[idx.tok_ptr[i] : idx.tok_ptr[i + 1]]
+                if i >= 0
+                else np.empty(0, np.int32)
+                for i in it[1]
+            ),
+            key=len,
+        )
         lids = lists[0]
         for o in lists[1:]:
             if not len(lids):
@@ -140,15 +171,19 @@ def main():
             lids = lids[np.isin(lids, o, assume_unique=True)]
         lids = lids[idx.l_kind[lids] == it[2]]
         return np.unique(idx.l_entity[lids].astype(np.int64))
+
     bad_core = sum(not np.array_equal(py_core(q), rs_pa(q)) for q in qs)
     # per-document aggregation: all queries in a document
     by_doc = []
     k0 = 0
     for d in docs:
         n = sum(1 for m in d.mentions if sorted(set(tokens(m.surface))))
-        by_doc.append(qs[k0:k0 + n]); k0 += n
+        by_doc.append(qs[k0 : k0 + n])
+        k0 += n
     res["postings_and"] = {
-        "n_queries": len(qs), "nonempty": nonempty, "mismatch_vs_entities_with_tokens": bad,
+        "n_queries": len(qs),
+        "nonempty": nonempty,
+        "mismatch_vs_entities_with_tokens": bad,
         "mismatch_vs_python_core": bad_core,
         "per_doc_python_full": per_doc(lambda b: [py_pa(q) for q in b], by_doc),
         "per_doc_python_core": per_doc(lambda b: [py_core(q) for q in b], by_doc),
@@ -180,8 +215,13 @@ def main():
         (pi, ps), (ri, rs_) = py_dk(w), rs_dk(w)
         id_bad += not np.array_equal(pi, ri)
         sc_err = max(sc_err, float(np.abs(ps - rs_).max()))
-    res["dense_topk"] = {"n_docs": len(work), "id_mismatch_docs": int(id_bad), "max_abs_score_err": sc_err,
-                         "python": per_doc(py_dk, work), "rust": per_doc(rs_dk, work)}
+    res["dense_topk"] = {
+        "n_docs": len(work),
+        "id_mismatch_docs": int(id_bad),
+        "max_abs_score_err": sc_err,
+        "python": per_doc(py_dk, work),
+        "rust": per_doc(rs_dk, work),
+    }
 
     for k in ("bfs", "postings_and", "dense_topk"):
         print(k, json.dumps(res[k], indent=1))

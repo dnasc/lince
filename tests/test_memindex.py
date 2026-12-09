@@ -1,4 +1,5 @@
 """The in-memory index must answer exactly like the SQL reference, before and after deltas."""
+
 import itertools
 import random
 
@@ -51,11 +52,20 @@ def compare(kb, queries, n_ent):
 def test_memindex_matches_sql_through_deltas(tmp_path):
     kb, triples, rng = make_kb(tmp_path)
     kb.load_index()
-    queries = WORDS + ["New York", "Saint Louis City", "berlin", "Berlin, New Hampshire", "Nowhere", "???"]
+    queries = WORDS + [
+        "New York",
+        "Saint Louis City",
+        "berlin",
+        "Berlin, New Hampshire",
+        "Nowhere",
+        "???",
+    ]
     compare(kb, queries, kb.n_entities())
     for step in range(4):
         rem = rng.sample([t for t in triples if t[1] != O + "rel"], 25)
-        add = [(R + f"N{step}_{i}", LABEL_P, "@" + " ".join(rng.sample(WORDS, 2))) for i in range(15)]
+        add = [
+            (R + f"N{step}_{i}", LABEL_P, "@" + " ".join(rng.sample(WORDS, 2))) for i in range(15)
+        ]
         add += [(R + f"N{step}_{i}", TYPE, O + "Place") for i in range(5)]
         add += [(R + f"E{rng.randrange(300)}", O + "wikiPageRedirects", R + f"N{step}_0")]
         add += rem[:3]  # re-add some removed rows in the next file
@@ -82,7 +92,9 @@ def test_index_and_csr_caches_roundtrip(tmp_path):
     g2 = kb._build_graph(0)  # from <db>.csr
     assert (g1.base != g2.base).nnz == 0
     # a delta + compaction changes the fingerprint: caches are rebuilt, not reused
-    (tmp_path / "add.nt").write_text(nt([(R + "Z1", LABEL_P, "@Zeta"), (R + "Z1", O + "rel", R + "E1")]))
+    (tmp_path / "add.nt").write_text(
+        nt([(R + "Z1", LABEL_P, "@Zeta"), (R + "Z1", O + "rel", R + "E1")])
+    )
     kb.apply_delta(added=[tmp_path / "add.nt"])
     kb.compact()
     assert kb.index.search_exact(["Zeta"], LABEL)[0]
@@ -95,12 +107,17 @@ def test_prior_matches_sql(tmp_path):
     kb, _, rng = make_kb(tmp_path)
     rows = []
     for _ in range(400):
-        mention = rng.choice(["Paris", "paris", "PARIS!", "New York", "new-york", "Saint Louis", "Lake"])
+        mention = rng.choice(
+            ["Paris", "paris", "PARIS!", "New York", "new-york", "Saint Louis", "Lake"]
+        )
         rows.append((mention, f"E{rng.randrange(300)}", rng.random()))
     rows.append(("Paris", "NotInKB", 0.9))
     pq = tmp_path / "pem.parquet"
-    duckdb.sql("SELECT * FROM (VALUES " + ",".join(f"('{m}','{q}',{p})" for m, q, p in rows)
-               + ") t(mention, qid, p)").write_parquet(str(pq))
+    duckdb.sql(
+        "SELECT * FROM (VALUES "
+        + ",".join(f"('{m}','{q}',{p})" for m, q, p in rows)
+        + ") t(mention, qid, p)"
+    ).write_parquet(str(pq))
     info = kb.load_pem(pq)
     assert info["pairs"] > 0
     kb.load_index(cache=None)
@@ -119,7 +136,7 @@ def test_entities_with_tokens_matches_search_tokens(tmp_path):
     for q in ["Paris", "New York", "saint louis", "Lake City", "Nowhere"]:
         for kind in (LABEL, ALT, None):
             ref = set()
-            for k in ([kind] if kind is not None else [LABEL, ALT]):
+            for k in [kind] if kind is not None else [LABEL, ALT]:
                 ref |= {e for e, _ in kb._sql_search_tokens([q], k, limit=10**6)[0]}
             assert set(kb.index.entities_with_tokens(q, kind).tolist()) == ref
 
@@ -128,6 +145,7 @@ def test_mmap_matches_ram(tmp_path):
     import numpy as np
 
     from lince.dense import DenseIndex
+
     kb, _, _ = make_kb(tmp_path)
     ram = kb.load_index()  # writes the cache
     n = kb.n_entities()
@@ -139,8 +157,16 @@ def test_mmap_matches_ram(tmp_path):
     for kind in (LABEL, ALT):
         assert mm.search_exact(queries, kind) == ram.search_exact(queries, kind)
         for lw in (None, 0.3):
-            a = mm.search_tokens(queries, kind, length_window=lw) if lw else mm.search_tokens(queries, kind)
-            b = ram.search_tokens(queries, kind, length_window=lw) if lw else ram.search_tokens(queries, kind)
+            a = (
+                mm.search_tokens(queries, kind, length_window=lw)
+                if lw
+                else mm.search_tokens(queries, kind)
+            )
+            b = (
+                ram.search_tokens(queries, kind, length_window=lw)
+                if lw
+                else ram.search_tokens(queries, kind)
+            )
             assert [sorted(x) for x in a] == [sorted(x) for x in b]
     assert mm.entity_facts(ids) == ram.entity_facts(ids)
     assert mm.uris(ids) == ram.uris(ids)

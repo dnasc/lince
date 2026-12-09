@@ -25,9 +25,21 @@ pub const S2_OTHER: usize = 12;
 pub const S2_GBDT: usize = 13;
 pub const TOTAL: usize = 14;
 const NAMES: [&str; 15] = [
-    "dense_encode_ctx", "dense_encode_doc", "labels", "candidates_exact_fuzzy", "prior", "dense_pool",
-    "dense_score_topk", "s1_features", "s1_prune_gbdt", "s2_features", "s2_coherence", "s2_kge", "s2_other_cols",
-    "s2_gbdt", "total_annotate",
+    "dense_encode_ctx",
+    "dense_encode_doc",
+    "labels",
+    "candidates_exact_fuzzy",
+    "prior",
+    "dense_pool",
+    "dense_score_topk",
+    "s1_features",
+    "s1_prune_gbdt",
+    "s2_features",
+    "s2_coherence",
+    "s2_kge",
+    "s2_other_cols",
+    "s2_gbdt",
+    "total_annotate",
 ];
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -35,7 +47,11 @@ static NS: [AtomicU64; 15] = [const { AtomicU64::new(0) }; 15];
 
 #[inline]
 pub fn start() -> Option<Instant> {
-    if ON.load(Relaxed) { Some(Instant::now()) } else { None }
+    if ON.load(Relaxed) {
+        Some(Instant::now())
+    } else {
+        None
+    }
 }
 
 #[inline]
@@ -79,17 +95,32 @@ pub static POOL_CAP: AtomicUsize = AtomicUsize::new(8_000);
 /// prune_early_exit, cache.
 #[pyfunction]
 #[pyo3(signature = (prefix_encode=None, block_gbdt=None, prune_skip=None, prune_early_exit=None, cache=None, cache_entries=None, pool_entries=None))]
-pub fn set_opts(prefix_encode: Option<bool>, block_gbdt: Option<bool>, prune_skip: Option<bool>,
-                prune_early_exit: Option<bool>, cache: Option<bool>, cache_entries: Option<usize>,
-                pool_entries: Option<usize>) {
-    for (v, a) in [(prefix_encode, &PREFIX_ENCODE), (block_gbdt, &BLOCK_GBDT), (prune_skip, &PRUNE_SKIP),
-                   (prune_early_exit, &PRUNE_EARLY_EXIT), (cache, &CACHE_ON)] {
+pub fn set_opts(
+    prefix_encode: Option<bool>,
+    block_gbdt: Option<bool>,
+    prune_skip: Option<bool>,
+    prune_early_exit: Option<bool>,
+    cache: Option<bool>,
+    cache_entries: Option<usize>,
+    pool_entries: Option<usize>,
+) {
+    for (v, a) in [
+        (prefix_encode, &PREFIX_ENCODE),
+        (block_gbdt, &BLOCK_GBDT),
+        (prune_skip, &PRUNE_SKIP),
+        (prune_early_exit, &PRUNE_EARLY_EXIT),
+        (cache, &CACHE_ON),
+    ] {
         if let Some(b) = v {
             a.store(b, Relaxed);
         }
     }
-    if let Some(n) = cache_entries { CACHE_CAP.store(n, Relaxed); }
-    if let Some(n) = pool_entries { POOL_CAP.store(n, Relaxed); }
+    if let Some(n) = cache_entries {
+        CACHE_CAP.store(n, Relaxed);
+    }
+    if let Some(n) = pool_entries {
+        POOL_CAP.store(n, Relaxed);
+    }
 }
 
 /// Counters of the fast paths: prefix-sum windows / exact fallbacks, prune rows scored / total.
@@ -97,9 +128,20 @@ pub fn set_opts(prefix_encode: Option<bool>, block_gbdt: Option<bool>, prune_ski
 #[pyo3(signature = (reset=false))]
 pub fn counters<'py>(py: Python<'py>, reset: bool) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
-    for (n, a) in [("prefix_windows", &PREFIX_WINDOWS), ("prefix_fallback", &PREFIX_FALLBACK),
-                   ("prune_rows_total", &PRUNE_ROWS_TOTAL), ("prune_rows_scored", &PRUNE_ROWS_SCORED)] {
-        d.set_item(n, if reset { a.swap(0, Relaxed) } else { a.load(Relaxed) })?;
+    for (n, a) in [
+        ("prefix_windows", &PREFIX_WINDOWS),
+        ("prefix_fallback", &PREFIX_FALLBACK),
+        ("prune_rows_total", &PRUNE_ROWS_TOTAL),
+        ("prune_rows_scored", &PRUNE_ROWS_SCORED),
+    ] {
+        d.set_item(
+            n,
+            if reset {
+                a.swap(0, Relaxed)
+            } else {
+                a.load(Relaxed)
+            },
+        )?;
     }
     Ok(d)
 }
@@ -130,7 +172,8 @@ fn hash_key(gen: u64, tag: u8, a: &str, b: &str) -> u64 {
     for chunk in [a.as_bytes(), &[0xffu8], b.as_bytes()] {
         let mut it = chunk.chunks_exact(8);
         for c in &mut it {
-            h = (h.rotate_left(5) ^ u64::from_le_bytes(c.try_into().unwrap())).wrapping_mul(0x517cc1b727220a95);
+            h = (h.rotate_left(5) ^ u64::from_le_bytes(c.try_into().unwrap()))
+                .wrapping_mul(0x517cc1b727220a95);
         }
         for &x in it.remainder() {
             h = (h.rotate_left(5) ^ x as u64).wrapping_mul(0x517cc1b727220a95);
@@ -141,7 +184,12 @@ fn hash_key(gen: u64, tag: u8, a: &str, b: &str) -> u64 {
 
 impl<V: Clone> Cache<V> {
     pub fn new(cap: &'static AtomicUsize) -> Self {
-        Cache { shards: (0..SHARDS).map(|_| Mutex::new(HashMap::new())).collect(), cap, hits: AtomicU64::new(0), misses: AtomicU64::new(0) }
+        Cache {
+            shards: (0..SHARDS).map(|_| Mutex::new(HashMap::new())).collect(),
+            cap,
+            hits: AtomicU64::new(0),
+            misses: AtomicU64::new(0),
+        }
     }
 
     pub fn get_or_insert(&self, gen: u64, tag: u8, a: &str, b: &str, f: impl FnOnce() -> V) -> V {
@@ -163,7 +211,16 @@ impl<V: Clone> Cache<V> {
         if g.len() >= cap {
             g.clear();
         }
-        g.insert(h, Entry { gen, a: a.into(), b: b.into(), tag, v: v.clone() });
+        g.insert(
+            h,
+            Entry {
+                gen,
+                a: a.into(),
+                b: b.into(),
+                tag,
+                v: v.clone(),
+            },
+        );
         v
     }
 
@@ -195,7 +252,12 @@ pub struct Caches {
 
 impl Caches {
     pub fn new() -> Self {
-        Caches { gen: AtomicU64::new(1), phase: Cache::new(&CACHE_CAP), prior: Cache::new(&CACHE_CAP), pool: Cache::new(&POOL_CAP) }
+        Caches {
+            gen: AtomicU64::new(1),
+            phase: Cache::new(&CACHE_CAP),
+            prior: Cache::new(&CACHE_CAP),
+            pool: Cache::new(&POOL_CAP),
+        }
     }
     pub fn clear(&self) {
         self.gen.fetch_add(1, Relaxed);

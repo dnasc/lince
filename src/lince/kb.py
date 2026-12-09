@@ -10,6 +10,7 @@ and type check was a separate index query.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
 import time
@@ -103,10 +104,8 @@ class KnowledgeBase:
         if idx is None:
             idx = MemIndex.build(self.con, self.n_entities())
             if path is not None:
-                try:
+                with contextlib.suppress(OSError):  # read-only location: serve without a cache
                     idx.save(path, fp)
-                except OSError:
-                    pass  # read-only location: serve without a cache
         self._index = idx
         return idx
 
@@ -114,12 +113,18 @@ class KnowledgeBase:
         """Content fingerprint for derived caches (version alone survives compaction)."""
         cur = self.con.cursor()
         q = lambda sql: cur.execute(sql).fetchone()[0]
-        return {"version": q("SELECT coalesce(max(version), 0) FROM versions"), "entities": self.n_entities(),
-                "labels": q("SELECT count(*) FROM labels"), "edges": q("SELECT count(*) FROM edges"),
-                "types": q("SELECT count(*) FROM types"), "redirects": q("SELECT count(*) FROM redirects"),
-                "label_chars": q("SELECT coalesce(sum(length(label)), 0) FROM labels"),
-                "pem": q("SELECT count(*) FROM pem") if q(
-                    "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'pem'") else 0}
+        return {
+            "version": q("SELECT coalesce(max(version), 0) FROM versions"),
+            "entities": self.n_entities(),
+            "labels": q("SELECT count(*) FROM labels"),
+            "edges": q("SELECT count(*) FROM edges"),
+            "types": q("SELECT count(*) FROM types"),
+            "redirects": q("SELECT count(*) FROM redirects"),
+            "label_chars": q("SELECT coalesce(sum(length(label)), 0) FROM labels"),
+            "pem": q("SELECT count(*) FROM pem")
+            if q("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'pem'")
+            else 0,
+        }
 
     @property
     def index(self) -> MemIndex | None:
@@ -174,12 +179,12 @@ class KnowledgeBase:
         derived = {
             "labels": f"""SELECT DISTINCT sid AS entity,
                        CASE WHEN p = '{RDFS_LABEL}' THEN {LABEL} ELSE {ALT} END AS kind, o AS label,
-                       len(list_filter({_TOKENS_SQL.format(col='o')}, lambda t: t <> '')) AS ntok,
-                       {_KEY_SQL.format(col='o')} AS key
+                       len(list_filter({_TOKENS_SQL.format(col="o")}, lambda t: t <> '')) AS ntok,
+                       {_KEY_SQL.format(col="o")} AS key
                 FROM raw_ids WHERE is_lit AND p IN ('{RDFS_LABEL}', '{SKOS_ALT}')""",
             "label_tokens": f"""SELECT DISTINCT entity, kind, label, tok AS token FROM (
                   SELECT sid AS entity, CASE WHEN p = '{RDFS_LABEL}' THEN {LABEL} ELSE {ALT} END AS kind,
-                         o AS label, unnest({_TOKENS_SQL.format(col='o')}) AS tok
+                         o AS label, unnest({_TOKENS_SQL.format(col="o")}) AS tok
                   FROM raw_ids WHERE is_lit AND p IN ('{RDFS_LABEL}', '{SKOS_ALT}')
                 ) WHERE tok <> ''""",
             "redirects": f"SELECT DISTINCT sid AS src, oid AS dst FROM raw_ids WHERE p = '{REDIRECT}' AND oid IS NOT NULL",
@@ -189,23 +194,37 @@ class KnowledgeBase:
                 WHERE NOT is_lit AND starts_with(p, '{et}') AND starts_with(s, '{nt}')
                   AND starts_with(o, '{nt}')""",
         }
-        cols = {"labels": "entity, kind, label", "label_tokens": "entity, kind, label, token",
-                "redirects": "src, dst", "disamb": "entity, target", "types": "entity, type",
-                "edges": "src, pred, dst"}
+        cols = {
+            "labels": "entity, kind, label",
+            "label_tokens": "entity, kind, label, token",
+            "redirects": "src, dst",
+            "disamb": "entity, target",
+            "types": "entity, type",
+            "edges": "src, pred, dst",
+        }
         for table, sql in derived.items():
             if initial:
                 c.execute(f"INSERT INTO {table} {sql}")
             else:  # deltas: skip rows that already exist (keeps tables duplicate-free)
-                c.execute(f"INSERT INTO {table} SELECT n.* FROM ({sql}) n ANTI JOIN {table} USING ({cols[table]})")
+                c.execute(
+                    f"INSERT INTO {table} SELECT n.* FROM ({sql}) n ANTI JOIN {table} USING ({cols[table]})"
+                )
         if initial:
             self._cluster_and_index()
 
     def _cluster_and_index(self) -> None:
         """Sort lookup tables by their key (zone maps) and add ART indexes for point lookups."""
         c = self.con
-        for table, key in (("labels", "key"), ("label_tokens", "token"), ("types", "entity"),
-                           ("redirects", "src"), ("disamb", "entity")):
-            c.execute(f"CREATE OR REPLACE TEMP TABLE _sorted AS SELECT * FROM {table} ORDER BY {key}")
+        for table, key in (
+            ("labels", "key"),
+            ("label_tokens", "token"),
+            ("types", "entity"),
+            ("redirects", "src"),
+            ("disamb", "entity"),
+        ):
+            c.execute(
+                f"CREATE OR REPLACE TEMP TABLE _sorted AS SELECT * FROM {table} ORDER BY {key}"
+            )
             c.execute(f"DELETE FROM {table}")
             c.execute(f"INSERT INTO {table} SELECT * FROM _sorted")
             c.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_{key} ON {table}({key})")
@@ -221,15 +240,20 @@ class KnowledgeBase:
         n = self.n_entities()
         path = Path(self.path + ".csr")
         fp = self.fingerprint() if use_cache and self.path != ":memory:" else None
-        if fp is not None and (path / "fingerprint.json").exists() \
-                and json.loads((path / "fingerprint.json").read_text()) == fp:
+        if (
+            fp is not None
+            and (path / "fingerprint.json").exists()
+            and json.loads((path / "fingerprint.json").read_text()) == fp
+        ):
             mode = "r" if self.mmap else None
             indptr = np.load(path / "indptr.npy", mmap_mode=mode)
             indices = np.load(path / "indices.npy", mmap_mode=mode)
             data = np.ones(len(indices), dtype=np.float32)
             base = sp.csr_matrix((data, indices, indptr), shape=(n, n))
             return GraphVersion(base, n, version)
-        src, dst = self.con.cursor().execute("SELECT DISTINCT src, dst FROM edges").fetchnumpy().values()
+        src, dst = (
+            self.con.cursor().execute("SELECT DISTINCT src, dst FROM edges").fetchnumpy().values()
+        )
         g = GraphVersion.from_edges(src.astype(np.int32), dst.astype(np.int32), n, version)
         if fp is not None:
             try:
@@ -253,8 +277,9 @@ class KnowledgeBase:
     def version(self) -> int:
         return self.graph.version
 
-    def apply_delta(self, added: Iterable[str | Path] = (), removed: Iterable[str | Path] = (),
-                    note: str = "") -> dict:
+    def apply_delta(
+        self, added: Iterable[str | Path] = (), removed: Iterable[str | Path] = (), note: str = ""
+    ) -> dict:
         """Apply N-Triples files of added/removed triples as one new KB version.
 
         DuckDB tables change inside one transaction; the CSR gets a new delta
@@ -273,19 +298,27 @@ class KnowledgeBase:
                 n_added = 0
                 if added:
                     src = "[" + ", ".join(f"'{Path(f).as_posix()}'" for f in added) + "]"
-                    c.execute(f"CREATE OR REPLACE TEMP TABLE raw AS SELECT DISTINCT * FROM ({_PARSE_NT.format(src=src)})")
+                    c.execute(
+                        f"CREATE OR REPLACE TEMP TABLE raw AS SELECT DISTINCT * FROM ({_PARSE_NT.format(src=src)})"
+                    )
                     n_added = c.execute("SELECT count(*) FROM raw").fetchone()[0]
                     before = c.execute("SELECT count(*) FROM edges").fetchone()[0]
                     self._load_from_raw(initial=False)
-                    add_pairs = [tuple(r) for r in c.execute(
-                        f"""SELECT DISTINCT eo.sid, eo.oid FROM raw_ids eo
+                    add_pairs = [
+                        tuple(r)
+                        for r in c.execute(
+                            f"""SELECT DISTINCT eo.sid, eo.oid FROM raw_ids eo
                             WHERE NOT eo.is_lit AND starts_with(eo.p, '{self.config.edge_type}')
                               AND starts_with(eo.s, '{self.config.node_type}')
-                              AND starts_with(eo.o, '{self.config.node_type}')""").fetchall()]
+                              AND starts_with(eo.o, '{self.config.node_type}')"""
+                        ).fetchall()
+                    ]
                     del before
                 new_version = g.version + 1
-                c.execute("INSERT INTO versions VALUES (?, now(), ?, ?, ?)",
-                          [new_version, n_added, len(rem_pairs), note])
+                c.execute(
+                    "INSERT INTO versions VALUES (?, now(), ?, ?, ?)",
+                    [new_version, n_added, len(rem_pairs), note],
+                )
                 c.execute("COMMIT")
             except Exception:
                 c.execute("ROLLBACK")
@@ -293,16 +326,23 @@ class KnowledgeBase:
             # edge pairs that still exist via another predicate must not be tombstoned
             still = set()
             if rem_pairs:
-                still = {tuple(r) for r in c.execute(
-                    "SELECT DISTINCT src, dst FROM edges WHERE (src, dst) IN (SELECT * FROM rem_pairs)"
-                ).fetchall()}
+                still = {
+                    tuple(r)
+                    for r in c.execute(
+                        "SELECT DISTINCT src, dst FROM edges WHERE (src, dst) IN (SELECT * FROM rem_pairs)"
+                    ).fetchall()
+                }
             gone = [p for p in rem_pairs if p not in still]
             self._graph = g.apply(add=add_pairs, remove=gone, n=self.n_entities())
             if self._index is not None:
                 self._index = self._index_delta(n_before, bool(added), bool(removed))
-            return {"version": self._graph.version, "added_triples": n_added,
-                    "removed_edges": len(gone), "added_edges": len(add_pairs),
-                    "delta_ratio": round(self._graph.delta_ratio(), 6)}
+            return {
+                "version": self._graph.version,
+                "added_triples": n_added,
+                "removed_edges": len(gone),
+                "added_edges": len(add_pairs),
+                "delta_ratio": round(self._graph.delta_ratio(), 6),
+            }
 
     def _index_delta(self, n_before: int, had_add: bool, had_remove: bool) -> MemIndex:
         """Feed this delta's label rows, touched facts and new URIs into the index overlay."""
@@ -312,14 +352,26 @@ class KnowledgeBase:
         fact_pred = f"p IN ('{REDIRECT}', '{DISAMB}', '{RDF_TYPE}')"
         added_rows, removed_rows, touched = [], [], set()
         if had_add:
-            added_rows = [tuple(r) for r in c.execute(
-                f"SELECT DISTINCT sid, {kind_sql}, o, {_KEY_SQL.format(col='o')} FROM raw_ids WHERE {lab_pred}"
-            ).fetchall()]
-            touched |= {r[0] for r in c.execute(f"SELECT DISTINCT sid FROM raw_ids WHERE {fact_pred}").fetchall()}
+            added_rows = [
+                tuple(r)
+                for r in c.execute(
+                    f"SELECT DISTINCT sid, {kind_sql}, o, {_KEY_SQL.format(col='o')} FROM raw_ids WHERE {lab_pred}"
+                ).fetchall()
+            ]
+            touched |= {
+                r[0]
+                for r in c.execute(f"SELECT DISTINCT sid FROM raw_ids WHERE {fact_pred}").fetchall()
+            }
         if had_remove:
-            removed_rows = [tuple(r) for r in c.execute(
-                f"SELECT DISTINCT sid, {kind_sql}, o FROM rm WHERE {lab_pred}").fetchall()]
-            touched |= {r[0] for r in c.execute(f"SELECT DISTINCT sid FROM rm WHERE {fact_pred}").fetchall()}
+            removed_rows = [
+                tuple(r)
+                for r in c.execute(
+                    f"SELECT DISTINCT sid, {kind_sql}, o FROM rm WHERE {lab_pred}"
+                ).fetchall()
+            ]
+            touched |= {
+                r[0] for r in c.execute(f"SELECT DISTINCT sid FROM rm WHERE {fact_pred}").fetchall()
+            }
         n_now = self.n_entities()
         new_ids = list(range(n_before, n_now))
         facts = self._sql_entity_facts(touched | set(new_ids))
@@ -338,15 +390,25 @@ class KnowledgeBase:
         c.execute("""CREATE OR REPLACE TEMP TABLE rem_pairs AS
             SELECT DISTINCT e.src, e.dst FROM edges e JOIN rm ON e.src = rm.sid AND e.pred = rm.pid
             AND e.dst = rm.oid""")
-        c.execute("DELETE FROM edges WHERE (src, pred, dst) IN (SELECT sid, pid, oid FROM rm WHERE oid IS NOT NULL)")
+        c.execute(
+            "DELETE FROM edges WHERE (src, pred, dst) IN (SELECT sid, pid, oid FROM rm WHERE oid IS NOT NULL)"
+        )
         for table, kind in (("labels", LABEL), ("label_tokens", LABEL)):
             for pred, k in ((RDFS_LABEL, LABEL), (SKOS_ALT, ALT)):
-                c.execute(f"DELETE FROM {table} WHERE (entity, kind, label) IN "
-                          f"(SELECT sid, {k}, o FROM rm WHERE is_lit AND p = '{pred}')")
+                c.execute(
+                    f"DELETE FROM {table} WHERE (entity, kind, label) IN "
+                    f"(SELECT sid, {k}, o FROM rm WHERE is_lit AND p = '{pred}')"
+                )
             del kind
-        c.execute(f"DELETE FROM redirects WHERE (src, dst) IN (SELECT sid, oid FROM rm WHERE p = '{REDIRECT}')")
-        c.execute(f"DELETE FROM disamb WHERE (entity, target) IN (SELECT sid, oid FROM rm WHERE p = '{DISAMB}')")
-        c.execute(f"DELETE FROM types WHERE (entity, type) IN (SELECT sid, o FROM rm WHERE p = '{RDF_TYPE}')")
+        c.execute(
+            f"DELETE FROM redirects WHERE (src, dst) IN (SELECT sid, oid FROM rm WHERE p = '{REDIRECT}')"
+        )
+        c.execute(
+            f"DELETE FROM disamb WHERE (entity, target) IN (SELECT sid, oid FROM rm WHERE p = '{DISAMB}')"
+        )
+        c.execute(
+            f"DELETE FROM types WHERE (entity, type) IN (SELECT sid, o FROM rm WHERE p = '{RDF_TYPE}')"
+        )
         return [tuple(r) for r in c.execute("SELECT src, dst FROM rem_pairs").fetchall()]
 
     def compact(self) -> dict:
@@ -360,8 +422,12 @@ class KnowledgeBase:
             if self._index is not None:
                 self._index = None
                 self.load_index()  # fingerprint changed: rebuilds and re-caches
-            return {"version": fresh.version, "edges": fresh.n_edges(), "matches_delta": bool(same),
-                    "seconds": round(time.time() - t0, 3)}
+            return {
+                "version": fresh.version,
+                "edges": fresh.n_edges(),
+                "matches_delta": bool(same),
+                "seconds": round(time.time() - t0, 3),
+            }
 
     # ----- lookups used by disambiguation -----------------------------------------------------
     def _sql_search_exact(self, queries: Sequence[str], kind: int) -> list[list[tuple[int, str]]]:
@@ -380,7 +446,8 @@ class KnowledgeBase:
         res = self.con.execute(
             "SELECT key, entity, label FROM labels WHERE kind = ? AND key IN (SELECT unnest(?::VARCHAR[])) "
             "ORDER BY entity, label",
-            [kind, wanted]).fetchall()
+            [kind, wanted],
+        ).fetchall()
         by_key: dict[str, list[tuple[int, str]]] = {}
         for k, e, lab in res:
             by_key.setdefault(k, []).append((e, lab))
@@ -388,8 +455,13 @@ class KnowledgeBase:
             out[i] = by_key.get(k, [])
         return out
 
-    def _sql_search_tokens(self, queries: Sequence[str], kind: int, limit: int = 2000,
-                      length_window: float | None = None) -> list[list[tuple[int, str]]]:
+    def _sql_search_tokens(
+        self,
+        queries: Sequence[str],
+        kind: int,
+        limit: int = 2000,
+        length_window: float | None = None,
+    ) -> list[list[tuple[int, str]]]:
         """Lucene's conjunctive label query: labels containing every query token.
 
         Reads only the posting list of the query's rarest token (an index
@@ -402,9 +474,12 @@ class KnowledgeBase:
         all_toks = sorted({t for ts in qtoks for t in ts})
         if not all_toks:
             return out
-        df = dict(self.con.execute(
-            "SELECT token, df FROM token_df WHERE token IN (SELECT unnest(?::VARCHAR[]))",
-            [all_toks]).fetchall())
+        df = dict(
+            self.con.execute(
+                "SELECT token, df FROM token_df WHERE token IN (SELECT unnest(?::VARCHAR[]))",
+                [all_toks],
+            ).fetchall()
+        )
         # one statement for all mentions: DuckDB's fixed per-query cost (~4-5 ms on a
         # 69M-row posting table) dominates single-mention lookups
         qi_l, rare_l, toks_l, lo_l, hi_l = [], [], [], [], []
@@ -422,7 +497,8 @@ class KnowledgeBase:
             hi_l.append(hi)
         if not qi_l:
             return out
-        res = self.con.execute(f"""
+        res = self.con.execute(
+            f"""
             WITH q AS (SELECT unnest(?::INTEGER[]) AS qi, unnest(?::VARCHAR[]) AS rare,
                               unnest(?::VARCHAR[][]) AS toks, unnest(?::INTEGER[]) AS lo,
                               unnest(?::INTEGER[]) AS hi),
@@ -432,10 +508,12 @@ class KnowledgeBase:
               FROM label_tokens lt JOIN q ON lt.token = q.rare
               WHERE lt.kind = ? AND lt.token IN (SELECT unnest(?::VARCHAR[]))
                 AND length(lt.label) BETWEEN q.lo AND q.hi
-                AND list_has_all({_TOKENS_SQL.format(col='lt.label')}, q.toks)
+                AND list_has_all({_TOKENS_SQL.format(col="lt.label")}, q.toks)
             )
             SELECT qi, entity, label FROM hits WHERE r <= {limit} ORDER BY qi, r
-        """, [qi_l, rare_l, toks_l, lo_l, hi_l, kind, sorted(set(rare_l))]).fetchall()
+        """,
+            [qi_l, rare_l, toks_l, lo_l, hi_l, kind, sorted(set(rare_l))],
+        ).fetchall()
         for qi, e, lab in res:
             out[qi].append((e, lab))
         return out
@@ -446,14 +524,17 @@ class KnowledgeBase:
         if not ids:
             return {}
         # one round trip: redirects (0), disambiguation pages (1), types (2)
-        rows = self.con.execute("""
+        rows = self.con.execute(
+            """
             WITH q AS (SELECT unnest(?::INTEGER[]) AS id)
             SELECT 0 AS k, src AS e, dst AS v, NULL AS t FROM redirects WHERE src IN (SELECT id FROM q)
             UNION ALL
             SELECT DISTINCT 1, entity, NULL, NULL FROM disamb WHERE entity IN (SELECT id FROM q)
             UNION ALL
             SELECT 2, entity, NULL, type FROM types WHERE entity IN (SELECT id FROM q)
-        """, [ids]).fetchall()
+        """,
+            [ids],
+        ).fetchall()
         redirects: dict[int, list[int]] = {}
         disamb: set[int] = set()
         type_rows = []
@@ -479,7 +560,9 @@ class KnowledgeBase:
         return out
 
     # ----- mention prior p(e|m) -----------------------------------------------------------------
-    def load_pem(self, parquet: str | Path, min_count: float = 0, prefix: str | None = None) -> dict:
+    def load_pem(
+        self, parquet: str | Path, min_count: float = 0, prefix: str | None = None
+    ) -> dict:
         """Load anchor statistics (mention, qid, count[, p]) as p(e|m) over normalised keys.
 
         Mentions are grouped by ``label_key`` (case, accents and punctuation folded); per key
@@ -492,12 +575,17 @@ class KnowledgeBase:
         prefix = self.config.node_type if prefix is None else prefix
         t0 = time.time()
         c = self.con
-        cols = {r[0] for r in c.execute(f"DESCRIBE SELECT * FROM read_parquet('{Path(parquet).as_posix()}')").fetchall()}
+        cols = {
+            r[0]
+            for r in c.execute(
+                f"DESCRIBE SELECT * FROM read_parquet('{Path(parquet).as_posix()}')"
+            ).fetchall()
+        }
         weight = "count" if "count" in cols else "p"
         c.execute(f"""
             CREATE OR REPLACE TABLE pem AS
             WITH raw AS (
-              SELECT mention, {_KEY_SQL.format(col='mention')} AS key, '{prefix}' || qid AS uri,
+              SELECT mention, {_KEY_SQL.format(col="mention")} AS key, '{prefix}' || qid AS uri,
                      CAST({weight} AS DOUBLE) AS w
               FROM read_parquet('{Path(parquet).as_posix()}') WHERE qid IS NOT NULL
             ), canon AS (  -- per key, the raw anchor with most entities (rare variants dilute p)
@@ -524,15 +612,19 @@ class KnowledgeBase:
             return out
         by_key: dict[str, list[tuple[int, float]]] = {}
         for key, e, p in self.con.execute(
-                "SELECT key, entity, p FROM pem WHERE key IN (SELECT unnest(?::VARCHAR[])) "
-                "ORDER BY key, p DESC, entity", [wanted]).fetchall():
+            "SELECT key, entity, p FROM pem WHERE key IN (SELECT unnest(?::VARCHAR[])) "
+            "ORDER BY key, p DESC, entity",
+            [wanted],
+        ).fetchall():
             by_key.setdefault(key, []).append((e, p))
         return [by_key.get(x, [])[:k] for x in keys]
 
     def entities_with_tokens(self, query: str, kind: int | None = None) -> np.ndarray:
         """Entity ids with a label containing every token of ``query`` (needs the index)."""
         if self._index is None:
-            res = self._sql_search_tokens([query], kind if kind is not None else LABEL, limit=10**7)[0]
+            res = self._sql_search_tokens(
+                [query], kind if kind is not None else LABEL, limit=10**7
+            )[0]
             return np.unique(np.fromiter((e for e, _ in res), dtype=np.int64))
         return self._index.entities_with_tokens(query, kind)
 
@@ -556,7 +648,9 @@ class KnowledgeBase:
         if getattr(self, "_coarse", None) is None:
             arr = np.zeros(self.n_entities() + 1, dtype=np.int8)
             cur = self.con.cursor()
-            if cur.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'coarse'").fetchall()[0][0]:
+            if cur.execute(
+                "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'coarse'"
+            ).fetchall()[0][0]:
                 r = cur.execute("SELECT entity, coarse FROM coarse").fetchnumpy()
                 code = {k: i for i, k in enumerate(self.COARSE)}
                 arr[r["entity"]] = np.array([code[x] for x in r["coarse"]], dtype=np.int8)
@@ -575,8 +669,13 @@ class KnowledgeBase:
             return self._index.search_exact(queries, kind)
         return self._sql_search_exact(queries, kind)
 
-    def search_tokens(self, queries: Sequence[str], kind: int, limit: int = 2000,
-                      length_window: float | None = None) -> list[list[tuple[int, str]]]:
+    def search_tokens(
+        self,
+        queries: Sequence[str],
+        kind: int,
+        limit: int = 2000,
+        length_window: float | None = None,
+    ) -> list[list[tuple[int, str]]]:
         if self._index is not None:
             return self._index.search_tokens(queries, kind, limit, length_window)
         return self._sql_search_tokens(queries, kind, limit, length_window)
@@ -603,15 +702,22 @@ class KnowledgeBase:
         ids = sorted({int(i) for i in ids})
         if not ids:
             return {}
-        return dict(self.con.execute(
-            "SELECT id, uri FROM entities WHERE id IN (SELECT unnest(?::INTEGER[]))", [ids]).fetchall())
+        return dict(
+            self.con.execute(
+                "SELECT id, uri FROM entities WHERE id IN (SELECT unnest(?::INTEGER[]))", [ids]
+            ).fetchall()
+        )
 
     def ids(self, uris: Iterable[str]) -> dict[str, int]:
         uris = sorted(set(uris))
         if not uris:
             return {}
-        return {u: i for i, u in self.con.execute(
-            "SELECT id, uri FROM entities WHERE uri IN (SELECT unnest(?::VARCHAR[]))", [uris]).fetchall()}
+        return {
+            u: i
+            for i, u in self.con.execute(
+                "SELECT id, uri FROM entities WHERE uri IN (SELECT unnest(?::VARCHAR[]))", [uris]
+            ).fetchall()
+        }
 
     # ----- info -------------------------------------------------------------------------------
     def n_entities(self) -> int:

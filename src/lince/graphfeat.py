@@ -46,14 +46,18 @@ class GraphAux:
             card = json.loads((p / "card.json").read_text())
             if card.get("kb_fingerprint") != kb_fingerprint:
                 raise ValueError(f"{p} was built for another KB; rerun scripts/build_graph_aux.py")
-        return cls(np.load(p / "pagerank.npy"), np.load(p / "rev_indptr.npy", mmap_mode="r"),
-                   np.load(p / "rev_indices.npy", mmap_mode="r"), {})
+        return cls(
+            np.load(p / "pagerank.npy"),
+            np.load(p / "rev_indptr.npy", mmap_mode="r"),
+            np.load(p / "rev_indices.npy", mmap_mode="r"),
+            {},
+        )
 
     def in_deg(self, nodes: np.ndarray) -> np.ndarray:
         return (self.rev_indptr[nodes + 1] - self.rev_indptr[nodes]).astype(np.int64)
 
     def in_list(self, v: int) -> np.ndarray:
-        return self.rev_indices[self.rev_indptr[v]:self.rev_indptr[v + 1]]
+        return self.rev_indices[self.rev_indptr[v] : self.rev_indptr[v + 1]]
 
     def in_edges(self, nodes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """(node repeated, in-neighbour) pairs for every node in ``nodes``."""
@@ -62,10 +66,14 @@ class GraphAux:
         if not tot:
             return np.empty(0, np.int64), np.empty(0, np.int64)
         offs = np.repeat(st - np.cumsum(np.r_[0, cnt[:-1]]), cnt)
-        return np.repeat(nodes, cnt), np.asarray(self.rev_indices[np.arange(tot) + offs], dtype=np.int64)
+        return np.repeat(nodes, cnt), np.asarray(
+            self.rev_indices[np.arange(tot) + offs], dtype=np.int64
+        )
 
 
-def pagerank_global(a: sp.csr_matrix, damping: float = 0.85, tol: float = 1e-9, max_iter: int = 200):
+def pagerank_global(
+    a: sp.csr_matrix, damping: float = 0.85, tol: float = 1e-9, max_iter: int = 200
+):
     """PageRank of the directed graph ``a`` (a[u, v] = edge u -> v); returns (scores, iterations)."""
     n = a.shape[0]
     out = np.asarray(a.sum(axis=1)).ravel().astype(np.float64)
@@ -73,7 +81,7 @@ def pagerank_global(a: sp.csr_matrix, damping: float = 0.85, tol: float = 1e-9, 
     at = a.T.tocsr().astype(np.float64)  # rows: targets
     dangling = out == 0
     x = np.full(n, 1.0 / n)
-    for it in range(1, max_iter + 1):
+    for it in range(1, max_iter + 1):  # noqa: B007 (returned as the iteration count)
         y = damping * (at @ (x * inv))
         y += (damping * x[dangling].sum() + (1.0 - damping)) / n
         err = np.abs(y - x).sum()
@@ -93,7 +101,9 @@ def mw_from_counts(inter: np.ndarray, da: np.ndarray, db: np.ndarray, n: int) ->
     return np.where(ok, np.clip(rel, 0.0, 1.0), 0.0)
 
 
-def mw_relatedness(aux: GraphAux, rows: np.ndarray, cols: np.ndarray, hub_cap: int = 20_000) -> np.ndarray:
+def mw_relatedness(
+    aux: GraphAux, rows: np.ndarray, cols: np.ndarray, hub_cap: int = 20_000
+) -> np.ndarray:
     """Dense (len(rows), len(cols)) Milne-Witten relatedness through in-links; identical entities get 1.
 
     In-lists up to ``hub_cap`` go through one sparse product; pairs involving a larger list are
@@ -101,7 +111,7 @@ def mw_relatedness(aux: GraphAux, rows: np.ndarray, cols: np.ndarray, hub_cap: i
     rows = np.asarray(rows, dtype=np.int64)
     cols = np.asarray(cols, dtype=np.int64)
     ents, inv = np.unique(np.concatenate([rows, cols]), return_inverse=True)
-    ri, ci = inv[:len(rows)], inv[len(rows):]
+    ri, ci = inv[: len(rows)], inv[len(rows) :]
     deg = aux.in_deg(ents)
     k = len(ents)
     inter = np.zeros((k, k))
@@ -110,12 +120,16 @@ def mw_relatedness(aux: GraphAux, rows: np.ndarray, cols: np.ndarray, hub_cap: i
         owner, src = aux.in_edges(ents[small])
         uniq, col = np.unique(src, return_inverse=True)
         row = np.searchsorted(ents[small], owner)
-        m = sp.csr_matrix((np.ones(len(row), np.float32), (row, col)), shape=(len(small), len(uniq)))
+        m = sp.csr_matrix(
+            (np.ones(len(row), np.float32), (row, col)), shape=(len(small), len(uniq))
+        )
         inter[np.ix_(small, small)] = (m @ m.T).toarray()
     for h in np.flatnonzero(deg > hub_cap):
         hl = aux.in_list(int(ents[h]))
         for o in np.flatnonzero(deg > 0):
-            a, b = (int(ents[h]), int(ents[o])) if ents[h] <= ents[o] else (int(ents[o]), int(ents[h]))
+            a, b = (
+                (int(ents[h]), int(ents[o])) if ents[h] <= ents[o] else (int(ents[o]), int(ents[h]))
+            )
             if o == h:
                 v = deg[h]
             else:
@@ -134,8 +148,15 @@ def mw_relatedness(aux: GraphAux, rows: np.ndarray, cols: np.ndarray, hub_cap: i
     return rel[np.ix_(ri, ci)]
 
 
-def ppr_mass(g: GraphVersion, aux: GraphAux, cands: np.ndarray, restart: np.ndarray,
-             max_out_degree: int | None = 200, iters: int = 8, alpha: float = 0.85) -> np.ndarray:
+def ppr_mass(
+    g: GraphVersion,
+    aux: GraphAux,
+    cands: np.ndarray,
+    restart: np.ndarray,
+    max_out_degree: int | None = 200,
+    iters: int = 8,
+    alpha: float = 0.85,
+) -> np.ndarray:
     """Personalised PageRank mass on every candidate for each restart column.
 
     ``cands`` are unique sorted entity ids, ``restart`` is (len(cands), n_columns) with columns summing
@@ -182,6 +203,7 @@ class TypeProfile:
     @classmethod
     def load(cls, path: str) -> TypeProfile:
         from .etypes import TypeIndex
+
         t = TypeIndex.load(path)
         return cls(t.indptr, t.indices, t.k)
 
@@ -198,8 +220,9 @@ class TypeProfile:
         return out
 
 
-def type_coherence(tp: TypeProfile, ent: np.ndarray, cm: np.ndarray, w: np.ndarray, n_m: int,
-                   groups) -> tuple[np.ndarray, np.ndarray]:
+def type_coherence(
+    tp: TypeProfile, ent: np.ndarray, cm: np.ndarray, w: np.ndarray, n_m: int, groups
+) -> tuple[np.ndarray, np.ndarray]:
     """(type_coh, type_coh_top) per pair: cosine between the candidate's idf-weighted class vector and the
     profile of the OTHER mentions. Profile of mention j = its candidates' vectors weighted by their share of
     the mention's weight ``w``, then scaled by the mention's confidence (largest share); ``_top`` uses only

@@ -39,8 +39,12 @@ def schema() -> tantivy.Schema:
 
 
 def analyzer() -> tantivy.TextAnalyzer:
-    return (tantivy.TextAnalyzerBuilder(tantivy.Tokenizer.regex(r"\p{L}+"))
-            .filter(tantivy.Filter.lowercase()).filter(tantivy.Filter.ascii_fold()).build())
+    return (
+        tantivy.TextAnalyzerBuilder(tantivy.Tokenizer.regex(r"\p{L}+"))
+        .filter(tantivy.Filter.lowercase())
+        .filter(tantivy.Filter.ascii_fold())
+        .build()
+    )
 
 
 def open_index(path: Path) -> tantivy.Index:
@@ -57,10 +61,14 @@ def build(db: str, path: Path) -> dict:
     con = duckdb.connect(db, read_only=True)
     t0 = time.time()
     n = 0
-    reader = con.sql("SELECT key, label, entity, kind, length(label) AS len FROM labels").to_arrow_reader(200_000)
+    reader = con.sql(
+        "SELECT key, label, entity, kind, length(label) AS len FROM labels"
+    ).to_arrow_reader(200_000)
     for batch in reader:
         cols = batch.to_pydict()
-        for k, lab, e, kd, ln in zip(cols["key"], cols["label"], cols["entity"], cols["kind"], cols["len"]):
+        for k, lab, e, kd, ln in zip(
+            cols["key"], cols["label"], cols["entity"], cols["kind"], cols["len"]
+        ):
             w.add_document(tantivy.Document(key=k, label=lab, entity=e, kind=kd, len=ln))
         n += batch.num_rows
     w.commit()
@@ -73,7 +81,9 @@ def mention_labels(corpora: list[str]) -> list[list[str]]:
     docs = []
     for c in corpora:
         for d in read_nif(c):
-            docs.append([preprocess(clean_corporation_affix(d.text[m.start:m.end])) for m in d.mentions])
+            docs.append(
+                [preprocess(clean_corporation_affix(d.text[m.start : m.end])) for m in d.mentions]
+            )
     return docs
 
 
@@ -104,9 +114,12 @@ def main() -> None:
         k = label_key(q)
         if not k:
             return set()
-        query = tantivy.Query.boolean_query([
-            (tantivy.Occur.Must, tantivy.Query.term_query(sch, "key", k)),
-            (tantivy.Occur.Must, tantivy.Query.term_query(sch, "kind", LABEL))])
+        query = tantivy.Query.boolean_query(
+            [
+                (tantivy.Occur.Must, tantivy.Query.term_query(sch, "key", k)),
+                (tantivy.Occur.Must, tantivy.Query.term_query(sch, "kind", LABEL)),
+            ]
+        )
         return _rows(searcher.search(query, limit=10_000).hits)
 
     def tv_and(q: str) -> set:
@@ -116,7 +129,12 @@ def main() -> None:
         lo, hi = int(len(q) * (1 - win)), int(len(q) * (1 + win)) + 1
         clauses = [(tantivy.Occur.Must, tantivy.Query.term_query(sch, "label", t)) for t in ts]
         clauses.append((tantivy.Occur.Must, tantivy.Query.term_query(sch, "kind", LABEL)))
-        clauses.append((tantivy.Occur.Must, tantivy.Query.range_query(sch, "len", tantivy.FieldType.Integer, lo, hi)))
+        clauses.append(
+            (
+                tantivy.Occur.Must,
+                tantivy.Query.range_query(sch, "len", tantivy.FieldType.Integer, lo, hi),
+            )
+        )
         return _rows(searcher.search(tantivy.Query.boolean_query(clauses), limit=2000).hits)
 
     docs = mention_labels(["data/corpus/kore50.ttl", "data/corpus/reuters128.ttl"])
@@ -151,11 +169,18 @@ def main() -> None:
             agree_and += ta == set(ma)
 
     def stats(xs):
-        return {"p50": round(float(np.percentile(xs, 50)), 2), "p90": round(float(np.percentile(xs, 90)), 2),
-                "max": round(max(xs), 1)}
+        return {
+            "p50": round(float(np.percentile(xs, 50)), 2),
+            "p90": round(float(np.percentile(xs, 90)), 2),
+            "max": round(max(xs), 1),
+        }
 
     out["per_document_lookup_ms"] = {"tantivy": stats(tv_ms), "memindex": stats(mem_ms)}
-    out["result_agreement"] = {"mentions": total, "exact_equal": agree_exact, "and_equal": agree_and}
+    out["result_agreement"] = {
+        "mentions": total,
+        "exact_equal": agree_exact,
+        "and_equal": agree_and,
+    }
     print(json.dumps(out, indent=1))
     Path("bench/results/tantivy_spike.json").write_text(json.dumps(out, indent=1))
 

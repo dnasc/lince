@@ -21,8 +21,12 @@ from lince.kb import Config, KnowledgeBase
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("kb")
-    ap.add_argument("--wikidata", action=argparse.BooleanOptionalAction, default=True,
-                    help="KB uses Wikidata namespaces (default); --no-wikidata for dbpedia-style defaults")
+    ap.add_argument(
+        "--wikidata",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="KB uses Wikidata namespaces (default); --no-wikidata for dbpedia-style defaults",
+    )
     ap.add_argument("--dim", type=int, default=128)
     ap.add_argument("--weights", default="1,1,0.5", help="weight per propagation step k=1..K")
     ap.add_argument("--beta", type=float, default=-0.5, help="degree normalisation of R (FastRP)")
@@ -30,8 +34,15 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     kb = KnowledgeBase(args.kb, WIKIDATA if args.wikidata else Config(), read_only=True)
-    card = build_fastrp(kb, args.out, args.dim, [float(w) for w in args.weights.split(",")], args.beta,
-                        args.seed, log=lambda m: print(m, flush=True))
+    card = build_fastrp(
+        kb,
+        args.out,
+        args.dim,
+        [float(w) for w in args.weights.split(",")],
+        args.beta,
+        args.seed,
+        log=lambda m: print(m, flush=True),
+    )
     kb.close()
     print(json.dumps(card, indent=1))
 

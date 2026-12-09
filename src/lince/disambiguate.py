@@ -108,7 +108,9 @@ class Settings:
     mw_hub_cap: int = 20_000  # in-lists longer than this are intersected by binary search
     ppr_iters: int = 8
     ppr_alpha: float = 0.85
-    tcoh_path: str = "data/kb/types"  # class index for graph_extra "tc" (type coherence through class nodes)
+    tcoh_path: str = (
+        "data/kb/types"  # class index for graph_extra "tc" (type coherence through class nodes)
+    )
     # ablation: columns or feature groups ("graph", "-gnn"; see features.py) removed from the ranker input
     # (the model then has fewer columns)
     drop_features: tuple[str, ...] = ()
@@ -136,51 +138,101 @@ class Trace:
 _PREDICT_THREADS = int(os.environ.get("LINCE_PREDICT_THREADS", "-1"))  # -1 = all cores
 
 # settings that change the candidate set or the graph features a ranker was trained on
-MODEL_BOUND_SETTINGS = ("max_depth", "max_out_degree", "prior_k", "partial_names_k", "search_limit",
-                        "threshold_trigram", "heuristic_expansion", "fuzzy_kind", "common_entities",
-                        "dense_k", "context_chars", "dense_pool", "dense_pop", "dense_gate", "prune_k", "graph_mode",
-                        "coref", "coref_k", "team_path", "type_path", "doc_context",
-                        "graph_extra", "mw_k", "mw_hub_cap", "ppr_iters", "ppr_alpha", "tcoh_path", "gnn_path")
+MODEL_BOUND_SETTINGS = (
+    "max_depth",
+    "max_out_degree",
+    "prior_k",
+    "partial_names_k",
+    "search_limit",
+    "threshold_trigram",
+    "heuristic_expansion",
+    "fuzzy_kind",
+    "common_entities",
+    "dense_k",
+    "context_chars",
+    "dense_pool",
+    "dense_pop",
+    "dense_gate",
+    "prune_k",
+    "graph_mode",
+    "coref",
+    "coref_k",
+    "team_path",
+    "type_path",
+    "doc_context",
+    "graph_extra",
+    "mw_k",
+    "mw_hub_cap",
+    "ppr_iters",
+    "ppr_alpha",
+    "tcoh_path",
+    "gnn_path",
+)
 
 
 def model_card_path(model_path: str) -> str:
     return model_path + ".json"
 
 
-def check_model_card(model_path: str, features: tuple[str, ...], settings: Settings,
-                     ignore: tuple[str, ...] = ()) -> dict:
+def check_model_card(
+    model_path: str, features: tuple[str, ...], settings: Settings, ignore: tuple[str, ...] = ()
+) -> dict:
     """Refuse a model whose sidecar card does not match the serving features and settings."""
     import json
     from pathlib import Path
+
     card_file = Path(model_card_path(model_path))
     if not card_file.exists():
-        raise ValueError(f"{card_file} missing: retrain with bench/train_ranker.py (it writes the card)")
+        raise ValueError(
+            f"{card_file} missing: retrain with bench/train_ranker.py (it writes the card)"
+        )
     card = json.loads(card_file.read_text())
     if tuple(card["features"]) != tuple(features):
-        raise ValueError(f"model {model_path} was trained on features {card['features']}, "
-                         f"this code computes {list(features)}")
+        raise ValueError(
+            f"model {model_path} was trained on features {card['features']}, "
+            f"this code computes {list(features)}"
+        )
     default = lambda k: Settings.__dataclass_fields__[k].default  # cards from before a flag existed
-    was = lambda k: tuple(v) if isinstance(v := card["settings"].get(k, default(k)), list) else v  # JSON lists
-    diff = {k: (was(k), getattr(settings, k)) for k in MODEL_BOUND_SETTINGS
-            if k not in ignore and was(k) != getattr(settings, k)}
+    was = lambda k: (
+        tuple(v) if isinstance(v := card["settings"].get(k, default(k)), list) else v
+    )  # JSON lists
+    diff = {
+        k: (was(k), getattr(settings, k))
+        for k in MODEL_BOUND_SETTINGS
+        if k not in ignore and was(k) != getattr(settings, k)
+    }
     if diff:
         raise ValueError(f"settings differ from training (card, now): {diff}")
     if card.get("prune_model_sha256") or settings.prune_model_path:
         import hashlib
-        now = (hashlib.sha256(Path(settings.prune_model_path).read_bytes()).hexdigest()
-               if settings.prune_model_path else None)
+
+        now = (
+            hashlib.sha256(Path(settings.prune_model_path).read_bytes()).hexdigest()
+            if settings.prune_model_path
+            else None
+        )
         if card.get("prune_model_sha256") != now:
             raise ValueError("stage-1 pruning model differs from the one used in training")
     if bool(card.get("kge")) != bool(settings.kge_path):
-        raise ValueError(f"model trained {'with' if card.get('kge') else 'without'} graph embeddings (kge_path)")
+        raise ValueError(
+            f"model trained {'with' if card.get('kge') else 'without'} graph embeddings (kge_path)"
+        )
     if card.get("gnn") or settings.gnn_path:
-        now = GnnIndex.load(settings.gnn_path).card.get("tower_sha256") if settings.gnn_path else None
+        now = (
+            GnnIndex.load(settings.gnn_path).card.get("tower_sha256") if settings.gnn_path else None
+        )
         if (card.get("gnn") or {}).get("tower_sha256") != now:
             raise ValueError("gnn embedding / context tower differs from training")
     if card.get("dense_model") or settings.dense_path:
-        now = json.loads((Path(settings.dense_path) / "card.json").read_text())["model"] if settings.dense_path else None
+        now = (
+            json.loads((Path(settings.dense_path) / "card.json").read_text())["model"]
+            if settings.dense_path
+            else None
+        )
         if card.get("dense_model") != now:
-            raise ValueError(f"dense encoder differs from training (card {card.get('dense_model')}, now {now})")
+            raise ValueError(
+                f"dense encoder differs from training (card {card.get('dense_model')}, now {now})"
+            )
     return card
 
 
@@ -225,22 +277,27 @@ class Disambiguator:
         del g
 
     # ----- candidate generation (CandidateUtil) -----------------------------------------------
-    def _candidates(self, doc: Document) -> tuple[list[list[int]], list[int], dict[tuple[int, int], float]]:
+    def _candidates(
+        self, doc: Document
+    ) -> tuple[list[list[int]], list[int], dict[tuple[int, int], float]]:
         """Per mention, accepted candidate ids; all ids in insertion order; p(e|m) per (mention, id)."""
         s = self.s
-        order = sorted(range(len(doc.mentions)),
-                       key=lambda i: len(doc.mentions[i].surface), reverse=True)  # longest first
+        order = sorted(
+            range(len(doc.mentions)), key=lambda i: len(doc.mentions[i].surface), reverse=True
+        )  # longest first
         seen: list[str] = []
         labels: dict[int, str] = {}
         for i in order:
             m = doc.mentions[i]
-            label = doc.text[m.start:m.end]
+            label = doc.text[m.start : m.end]
             if s.heuristic_expansion:
                 label = heuristic_expansion(seen, label)
             labels[i] = preprocess(clean_corporation_affix(label))
 
         per_mention: dict[int, list[int]] = {i: [] for i in range(len(doc.mentions))}
-        self._meta: dict[tuple[int, int], dict] = {}  # per (mention, entity): source flags, string sim
+        self._meta: dict[
+            tuple[int, int], dict
+        ] = {}  # per (mention, entity): source flags, string sim
         pending = dict(labels)
         # main label (exact) first; surface forms (fuzzy) only for mentions with nothing added
         for kind, exact in ((LABEL, True), (s.fuzzy_kind, False)):
@@ -286,7 +343,10 @@ class Disambiguator:
                 self._tl.dvec = dense.encode_text(doc.text)
             if s.dense_k:
                 # the prior already settles confident mentions ("Paris"): retrieve only for the rest
-                top = {i: max((p for (mi, _), p in priors.items() if mi == i), default=0.0) for i in labels}
+                top = {
+                    i: max((p for (mi, _), p in priors.items() if mi == i), default=0.0)
+                    for i in labels
+                }
                 todo = {i: lab for i, lab in labels.items() if top[i] < s.dense_gate}
                 if todo:
                     self._add_dense(dense, todo, per_mention)
@@ -327,8 +387,9 @@ class Disambiguator:
                 out[i] = best[1]
         return out
 
-    def _add_coref(self, doc: Document, per_mention: dict[int, list[int]],
-                   priors: dict[tuple[int, int], float]) -> None:
+    def _add_coref(
+        self, doc: Document, per_mention: dict[int, list[int]], priors: dict[tuple[int, int], float]
+    ) -> None:
         deg = self.kb.in_degree()
         ante = self.coref_antecedents(doc.mentions)
         snap = {j: list(per_mention[j]) for j in set(ante.values())}  # before any borrowing
@@ -342,8 +403,9 @@ class Disambiguator:
                     self._tl.coref_added.add((i, e))
                 self._meta.setdefault((i, e), {})["coref"] = 1
 
-    def _add_prior(self, doc: Document, labels: dict[int, str],
-                   per_mention: dict[int, list[int]]) -> dict[tuple[int, int], float]:
+    def _add_prior(
+        self, doc: Document, labels: dict[int, str], per_mention: dict[int, list[int]]
+    ) -> dict[tuple[int, int], float]:
         """Look up p(e|m) for the expanded label and the raw surface; add the top ``prior_k``."""
         idx = list(labels)
         fetch = max(self.s.prior_k, 100)
@@ -368,7 +430,9 @@ class Disambiguator:
                     self._meta.setdefault((i, e), {})["prior"] = 1
         return priors
 
-    def _add_dense(self, dense: DenseIndex, labels: dict[int, str], per_mention: dict[int, list[int]]) -> None:
+    def _add_dense(
+        self, dense: DenseIndex, labels: dict[int, str], per_mention: dict[int, list[int]]
+    ) -> None:
         """Name-constrained dense retrieval: entities whose labels contain every mention token,
         ranked by description similarity to the mention's context."""
         deg = self.kb.in_degree()
@@ -406,7 +470,9 @@ class Disambiguator:
             return hit
         ents = self.kb.entities_with_tokens(label)
         if len(ents) > self.s.dense_pool:  # keep the most linked ones
-            ents = np.sort(ents[np.argsort(-deg[ents], kind="stable")[: self.s.dense_pool]])  # ties: lowest id
+            ents = np.sort(
+                ents[np.argsort(-deg[ents], kind="stable")[: self.s.dense_pool]]
+            )  # ties: lowest id
         if len(cache) >= 50_000:
             cache.clear()
         cache[key] = ents
@@ -459,14 +525,20 @@ class Disambiguator:
         return out
 
     def _search(self, labels: list[str], kind: int, exact: bool) -> list[list[tuple[int, str]]]:
-        return self._cached(f"search:{kind}:{exact}", labels, lambda ls: self._search_uncached(ls, kind, exact))
+        return self._cached(
+            f"search:{kind}:{exact}", labels, lambda ls: self._search_uncached(ls, kind, exact)
+        )
 
-    def _search_uncached(self, labels: list[str], kind: int, exact: bool) -> list[list[tuple[int, str]]]:
+    def _search_uncached(
+        self, labels: list[str], kind: int, exact: bool
+    ) -> list[list[tuple[int, str]]]:
         if exact:
             res = self.kb.search_exact(labels, kind)
         else:
             # sim >= threshold bounds the length ratio; 2x the slack keeps it a safe superset
-            res = self.kb.search_tokens(labels, kind, length_window=2 * (1 - self.s.threshold_trigram))
+            res = self.kb.search_tokens(
+                labels, kind, length_window=2 * (1 - self.s.threshold_trigram)
+            )
         # Cap per mention like Lucene's top-100, but by popularity (in-degree) instead of
         # index order: with alias-rich KBs ("John" has thousands of exact matches) the
         # arbitrary cut decided recall.
@@ -479,8 +551,9 @@ class Disambiguator:
             out.append(r)
         return out
 
-    def _search_with_fallbacks(self, labels: dict[int, str], kind: int,
-                               exact: bool) -> dict[int, list[tuple[int, str, str]]]:
+    def _search_with_fallbacks(
+        self, labels: dict[int, str], kind: int, exact: bool
+    ) -> dict[int, list[tuple[int, str, str]]]:
         """Search; for empty results retry without "'s" / trailing "s" (Java order).
 
         DEPARTURE: the final Stanford-lemma + Lancaster-stem fallback is not ported.
@@ -526,6 +599,7 @@ class Disambiguator:
             if getattr(self, "_cb", None) is not None:
                 return self._cb
             from catboost import CatBoost
+
             if not self.s.model_path:
                 raise ValueError("algorithm 'ranker' needs Settings.model_path")
             check_model_card(self.s.model_path, self.feature_names(), self.s)
@@ -543,6 +617,7 @@ class Disambiguator:
                 from pathlib import Path
 
                 from catboost import CatBoost
+
                 if not self.s.model2_path:
                     raise ValueError("second_pass needs Settings.model2_path")
                 card = check_model_card(self.s.model2_path, self.feature_names("second"), self.s)
@@ -562,8 +637,9 @@ class Disambiguator:
         bounds = np.flatnonzero(np.diff(cm)) + 1  # pairs are grouped by mention
         return list(zip(np.r_[0, bounds], np.r_[bounds, len(cm)]))
 
-    def _cheap_columns(self, doc: Document, per_mention: list[list[int]],
-                       priors: dict) -> tuple[list[tuple[int, int]], dict[str, np.ndarray]]:
+    def _cheap_columns(
+        self, doc: Document, per_mention: list[list[int]], priors: dict
+    ) -> tuple[list[tuple[int, int]], dict[str, np.ndarray]]:
         pairs = [(mi, e) for mi, cands in enumerate(per_mention) for e in cands]
         if not pairs:
             return [], {}
@@ -575,8 +651,17 @@ class Disambiguator:
         pv = np.array([priors.get(pr, 0.0) for pr in pairs])
         dv = deg[ent].astype(np.float64)
         meta_all = getattr(self._tl, "meta", {})
-        flags = np.array([[meta_all.get(pr, {}).get(f, 0) for f in ("exact", "fuzzy", "prior", "partial", "dense")]
-                          + [meta_all.get(pr, {}).get("sim", -1.0)] for pr in pairs], dtype=np.float64)
+        flags = np.array(
+            [
+                [
+                    meta_all.get(pr, {}).get(f, 0)
+                    for f in ("exact", "fuzzy", "prior", "partial", "dense")
+                ]
+                + [meta_all.get(pr, {}).get("sim", -1.0)]
+                for pr in pairs
+            ],
+            dtype=np.float64,
+        )
         prior_rank = np.empty(m)
         prior_rel = np.empty(m)
         deg_rank = np.empty(m)
@@ -597,7 +682,9 @@ class Disambiguator:
         if getattr(self._tl, "qvec", None) is not None:
             dense = DenseIndex.load(self.s.dense_path)
             q = self._qvec[cm]
-            dsim = np.einsum("ij,ij->i", dense.vectors[ent].astype(np.float32), q).astype(np.float64)
+            dsim = np.einsum("ij,ij->i", dense.vectors[ent].astype(np.float32), q).astype(
+                np.float64
+            )
             has_desc = dense.has[ent].astype(np.float64)
             for lo, hi in groups:
                 d_ = dsim[lo:hi]
@@ -605,21 +692,39 @@ class Disambiguator:
                 dgap[lo:hi] = d_.max() - d_
         coarse = self.kb.coarse_types()[ent].astype(np.float64)
         tag_code = {t: i for i, t in enumerate(self.TAGS)}
-        tag = np.array([tag_code.get(doc.mentions[mi].tag or "NONE", 0) for mi, _ in pairs], dtype=np.float64)
+        tag = np.array(
+            [tag_code.get(doc.mentions[mi].tag or "NONE", 0) for mi, _ in pairs], dtype=np.float64
+        )
         # 1 match, 0 mismatch, -1 unknown (no NER tag or untyped entity)
         type_match = np.where((tag == 0) | (coarse == 0), -1.0, (tag == coarse).astype(np.float64))
         cols = {
-            "prior": pv, "log_prior": np.log(pv + 1e-4), "prior_rank": prior_rank, "prior_rel": prior_rel,
-            "src_exact": flags[:, 0], "src_fuzzy": flags[:, 1], "src_prior": flags[:, 2],
-            "src_partial": flags[:, 3], "src_dense": flags[:, 4], "string_sim": flags[:, 5],
-            "log_indegree": np.log1p(dv), "n_candidates": n_cands,
+            "prior": pv,
+            "log_prior": np.log(pv + 1e-4),
+            "prior_rank": prior_rank,
+            "prior_rel": prior_rel,
+            "src_exact": flags[:, 0],
+            "src_fuzzy": flags[:, 1],
+            "src_prior": flags[:, 2],
+            "src_partial": flags[:, 3],
+            "src_dense": flags[:, 4],
+            "string_sim": flags[:, 5],
+            "log_indegree": np.log1p(dv),
+            "n_candidates": n_cands,
             "mention_chars": np.array([len(t) for t in surf], dtype=np.float64),
             "mention_tokens": np.array([len(t.split()) for t in surf], dtype=np.float64),
-            "n_mentions": np.full(m, float(len(per_mention))), "indegree_rank": deg_rank,
-            "entity_coarse": coarse, "mention_tag": tag, "type_match": type_match,
-            "dense_sim": dsim, "dense_rank": drank, "dense_gap": dgap, "has_description": has_desc,
+            "n_mentions": np.full(m, float(len(per_mention))),
+            "indegree_rank": deg_rank,
+            "entity_coarse": coarse,
+            "mention_tag": tag,
+            "type_match": type_match,
+            "dense_sim": dsim,
+            "dense_rank": drank,
+            "dense_gap": dgap,
+            "has_description": has_desc,
             # kept for the graph stage
-            "_cm": cm, "_ent": ent, "_pv": pv,
+            "_cm": cm,
+            "_ent": ent,
+            "_pv": pv,
         }
         if self.s.coref:
             cols.update(self._coref_columns(doc, pairs, priors))
@@ -629,8 +734,10 @@ class Disambiguator:
             dsim_doc = np.zeros(m)
             dgap_doc = np.zeros(m)
             if getattr(self._tl, "dvec", None) is not None:
-                dsim_doc = (DenseIndex.load(self.s.dense_path).vectors[ent].astype(np.float32)
-                            @ self._tl.dvec).astype(np.float64)
+                dsim_doc = (
+                    DenseIndex.load(self.s.dense_path).vectors[ent].astype(np.float32)
+                    @ self._tl.dvec
+                ).astype(np.float64)
                 for lo, hi in groups:
                     dgap_doc[lo:hi] = dsim_doc[lo:hi].max() - dsim_doc[lo:hi]
             cols.update({"doc_sim": dsim_doc, "doc_sim_gap": dgap_doc})
@@ -641,14 +748,20 @@ class Disambiguator:
         if self.s.type_path not in cache:
             with self._load_lock:
                 if self.s.type_path not in cache:
-                    cache[self.s.type_path] = (TypeIndex.load(self.s.type_path),
-                                               MentionTyper.load(Path(self.s.type_path) / "typer"))
+                    cache[self.s.type_path] = (
+                        TypeIndex.load(self.s.type_path),
+                        MentionTyper.load(Path(self.s.type_path) / "typer"),
+                    )
         return cache[self.s.type_path]
 
-    def _type_columns(self, doc: Document, cm: np.ndarray, ent: np.ndarray, groups) -> dict[str, np.ndarray]:
+    def _type_columns(
+        self, doc: Document, cm: np.ndarray, ent: np.ndarray, groups
+    ) -> dict[str, np.ndarray]:
         index, typer = self._types()
         enc = encoder(typer.card["encoder"])
-        x = encode_mentions(enc, [(doc.text, m.start, m.end) for m in doc.mentions], typer.card.get("window", 150))
+        x = encode_mentions(
+            enc, [(doc.text, m.start, m.end) for m in doc.mentions], typer.card.get("window", 150)
+        )
         return type_columns(typer.predict(x), cm, ent, index, groups)
 
     def _team_flags(self) -> np.ndarray:
@@ -657,8 +770,9 @@ class Disambiguator:
             cache[self.s.team_path] = np.load(Path(self.s.team_path) / "flags.npy")
         return cache[self.s.team_path]
 
-    def _team_columns(self, doc: Document, cm: np.ndarray, ent: np.ndarray, pv: np.ndarray,
-                      groups) -> dict[str, np.ndarray]:
+    def _team_columns(
+        self, doc: Document, cm: np.ndarray, ent: np.ndarray, pv: np.ndarray, groups
+    ) -> dict[str, np.ndarray]:
         m = len(ent)
         team = self._team_flags()[ent].astype(np.float64)
         share = np.zeros(m)
@@ -668,10 +782,16 @@ class Disambiguator:
             top_team.append(team[lo + int(np.argmax(pv[lo:hi]))])
         text = doc.text
         digits = sum(c.isdigit() for c in text) / max(1, len(text))
-        return {"cand_is_team": team, "mention_team_share": share,
-                "doc_sportiness": np.full(m, float(np.mean(top_team))), "doc_digits": np.full(m, digits)}
+        return {
+            "cand_is_team": team,
+            "mention_team_share": share,
+            "doc_sportiness": np.full(m, float(np.mean(top_team))),
+            "doc_digits": np.full(m, digits),
+        }
 
-    def _coref_columns(self, doc: Document, pairs: list[tuple[int, int]], priors: dict) -> dict[str, np.ndarray]:
+    def _coref_columns(
+        self, doc: Document, pairs: list[tuple[int, int]], priors: dict
+    ) -> dict[str, np.ndarray]:
         m = len(pairs)
         c = {k: np.zeros(m) for k in self.COREF_FEATURES}
         c["coref_rank"][:] = 999
@@ -689,7 +809,9 @@ class Disambiguator:
             c["coref_tokens"][k] = len(self._tokens(doc.mentions[j].surface))
         return c
 
-    def cheap_features(self, doc: Document, per_mention, priors) -> tuple[list[tuple[int, int]], np.ndarray]:
+    def cheap_features(
+        self, doc: Document, per_mention, priors
+    ) -> tuple[list[tuple[int, int]], np.ndarray]:
         pairs, cols = self._cheap_columns(doc, per_mention, priors)
         if not pairs:
             return [], np.empty((0, len(self.CHEAP_FEATURES)))
@@ -701,38 +823,68 @@ class Disambiguator:
         with self._load_lock:
             if getattr(self, "_cb1", None) is None:
                 from catboost import CatBoost
+
                 # stage 1 runs before the graph step: graph settings don't bind it
-                check_model_card(self.s.prune_model_path, self.CHEAP_FEATURES,
-                                 dataclasses.replace(self.s, prune_model_path=None, gnn_path=None),
-                                 ignore=("graph_mode", "prune_k", "max_depth", "max_out_degree", "coref", "coref_k",
-                                         "team_path", "type_path", "doc_context", "graph_extra", "mw_k", "mw_hub_cap",
-                                         "ppr_iters", "ppr_alpha", "tcoh_path", "gnn_path"))
+                check_model_card(
+                    self.s.prune_model_path,
+                    self.CHEAP_FEATURES,
+                    dataclasses.replace(self.s, prune_model_path=None, gnn_path=None),
+                    ignore=(
+                        "graph_mode",
+                        "prune_k",
+                        "max_depth",
+                        "max_out_degree",
+                        "coref",
+                        "coref_k",
+                        "team_path",
+                        "type_path",
+                        "doc_context",
+                        "graph_extra",
+                        "mw_k",
+                        "mw_hub_cap",
+                        "ppr_iters",
+                        "ppr_alpha",
+                        "tcoh_path",
+                        "gnn_path",
+                    ),
+                )
                 cb = CatBoost()
                 cb.load_model(self.s.prune_model_path)
                 self._cb1 = cb
         return self._cb1
 
-    def _prune(self, doc: Document, per_mention: list[list[int]], seeds: list[int],
-               priors: dict) -> tuple[list[list[int]], list[int]]:
+    def _prune(
+        self, doc: Document, per_mention: list[list[int]], seeds: list[int], priors: dict
+    ) -> tuple[list[list[int]], list[int]]:
         """Keep the ``prune_k`` best candidates per mention by the stage-1 model."""
         if not self.s.prune_model_path or not any(len(c) > self.s.prune_k for c in per_mention):
             return per_mention, seeds
         pairs, x = self.cheap_features(doc, per_mention, priors)
-        score = self._prune_model().predict(x, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS)
+        score = self._prune_model().predict(
+            x, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS
+        )
         by_m: dict[int, list[tuple[float, int, int]]] = {}
         for k, ((mi, e), sc) in enumerate(zip(pairs, score)):
             by_m.setdefault(mi, []).append((-sc, k, e))
-        kept = [[e for _, _, e in sorted(by_m.get(mi, []))[: self.s.prune_k]] for mi in range(len(per_mention))]
+        kept = [
+            [e for _, _, e in sorted(by_m.get(mi, []))[: self.s.prune_k]]
+            for mi in range(len(per_mention))
+        ]
         if self.s.coref:  # stage 1 knows nothing about coreference: borrowed candidates survive it
-            for mi, (j, _, info) in self._tl.coref.items():
-                kept[mi] += [e for e in per_mention[mi] if info.get(e, 999) < self.s.coref_k and e not in kept[mi]]
+            for mi, (_j, _, info) in self._tl.coref.items():
+                kept[mi] += [
+                    e
+                    for e in per_mention[mi]
+                    if info.get(e, 999) < self.s.coref_k and e not in kept[mi]
+                ]
         keep = {e for c in kept for e in c}
         # keep the original insertion order of candidates and seeds
         kept = [[e for e in cands if e in set(k_)] for cands, k_ in zip(per_mention, kept)]
         return kept, [e for e in seeds if e in keep]
 
-    def _features(self, doc: Document, per_mention: list[list[int]], priors: dict,
-                  sub, local: dict[int, int]) -> tuple[list[tuple[int, int]], np.ndarray]:
+    def _features(
+        self, doc: Document, per_mention: list[list[int]], priors: dict, sub, local: dict[int, int]
+    ) -> tuple[list[tuple[int, int]], np.ndarray]:
         """One row per (mention, candidate); columns follow ``FEATURES``."""
         pairs, cols = self._cheap_columns(doc, per_mention, priors)
         if not pairs:
@@ -741,8 +893,13 @@ class Disambiguator:
         groups = self._groups(cm)
         m = len(pairs)
         if sub is None:  # graph_mode == "fast"
-            coh = candidate_coherence(getattr(self._tl, "graph", None) or self.kb.graph, ent, cm,
-                                      len(per_mention), self.s.max_out_degree) / max(1, len(per_mention) - 1)
+            coh = candidate_coherence(
+                getattr(self._tl, "graph", None) or self.kb.graph,
+                ent,
+                cm,
+                len(per_mention),
+                self.s.max_out_degree,
+            ) / max(1, len(per_mention) - 1)
             hits_col = pr_col = np.zeros(m)
         else:
             n_nodes = max(1, len(sub.nodes))
@@ -782,13 +939,27 @@ class Disambiguator:
             cols.update(self._type_columns(doc, cm, ent, groups))
         if self.s.gnn_path:
             gi = GnnIndex.load(self.s.gnn_path)
-            x = encode_mentions(encoder(gi.card.get("encoder", "minishlab/potion-base-8M")),
-                                [(doc.text, m.start, m.end) for m in doc.mentions], gi.card.get("window", 150))
-            cols.update(gnn_columns(gi, gi.context_vectors(x), cm, ent, pv, groups, len(per_mention)))
+            x = encode_mentions(
+                encoder(gi.card.get("encoder", "minishlab/potion-base-8M")),
+                [(doc.text, m.start, m.end) for m in doc.mentions],
+                gi.card.get("window", 150),
+            )
+            cols.update(
+                gnn_columns(gi, gi.context_vectors(x), cm, ent, pv, groups, len(per_mention))
+            )
         if self.s.graph_extra:
             cols.update(self._extra_graph_columns(cm, ent, pv, groups, len(per_mention)))
-        cols.update({"coherence": coh, "hits_auth": hits_col, "local_pagerank": pr_col,
-                     "coherence_gap": coh_gap, "kge_coh": kge_coh, "kge_coh_w": kge_w, "kge_gap": kge_gap})
+        cols.update(
+            {
+                "coherence": coh,
+                "hits_auth": hits_col,
+                "local_pagerank": pr_col,
+                "coherence_gap": coh_gap,
+                "kge_coh": kge_coh,
+                "kge_coh_w": kge_w,
+                "kge_gap": kge_gap,
+            }
+        )
         return pairs, np.column_stack([cols[f] for f in self.feature_names()]).astype(np.float64)
 
     def _aux(self) -> GraphAux:
@@ -798,8 +969,9 @@ class Disambiguator:
                     self._graph_aux = GraphAux.load(self.s.graph_dir, self.kb.fingerprint())
         return self._graph_aux
 
-    def _extra_graph_columns(self, cm: np.ndarray, ent: np.ndarray, pv: np.ndarray, groups,
-                             n_m: int) -> dict[str, np.ndarray]:
+    def _extra_graph_columns(
+        self, cm: np.ndarray, ent: np.ndarray, pv: np.ndarray, groups, n_m: int
+    ) -> dict[str, np.ndarray]:
         """Columns of ``graph_extra`` (see graphfeat.py); computed only for the groups asked for."""
         aux = self._aux()
         m = len(ent)
@@ -808,7 +980,9 @@ class Disambiguator:
         w = np.maximum(pv, 1e-3)
         present = np.zeros(n_m, dtype=bool)
         present[np.unique(cm)] = True
-        mask = present[None, :] & ~(np.arange(n_m)[None, :] == cm[:, None])  # (pairs, mentions): other mentions
+        mask = present[None, :] & ~(
+            np.arange(n_m)[None, :] == cm[:, None]
+        )  # (pairs, mentions): other mentions
         cnt = np.maximum(mask.sum(1), 1)
         if "pr" in wanted:
             pr = aux.pagerank[ent].astype(np.float64)
@@ -817,7 +991,9 @@ class Disambiguator:
                 rank[lo:hi] = (pr[lo:hi][None, :] > pr[lo:hi][:, None]).sum(1)
             cols.update({"log_pagerank": np.log(pr * aux.n + 1e-9), "pagerank_rank": rank})
         if "mw" in wanted and n_m > 1:
-            sel = np.concatenate([lo + np.argsort(-pv[lo:hi], kind="stable")[: self.s.mw_k] for lo, hi in groups])
+            sel = np.concatenate(
+                [lo + np.argsort(-pv[lo:hi], kind="stable")[: self.s.mw_k] for lo, hi in groups]
+            )
             rel = mw_relatedness(aux, ent, ent[sel], self.s.mw_hub_cap)  # (pairs, selected)
             best = np.zeros((m, n_m))
             best_w = np.zeros((m, n_m))
@@ -842,7 +1018,9 @@ class Disambiguator:
                 restart = np.zeros((len(u), n_m))
                 for lo, hi in groups:  # restart of mention j: its candidates by prior, summing to 1
                     np.add.at(restart[:, cm[lo]], inv[lo:hi], w[lo:hi] / w[lo:hi].sum())
-                x = ppr_mass(g, aux, u, restart, self.s.max_out_degree, self.s.ppr_iters, self.s.ppr_alpha)
+                x = ppr_mass(
+                    g, aux, u, restart, self.s.max_out_degree, self.s.ppr_iters, self.s.ppr_alpha
+                )
                 score = np.log(np.where(mask, x[inv], 0).sum(1) + 1e-6)
             gap = np.empty(m)
             for lo, hi in groups:
@@ -861,8 +1039,13 @@ class Disambiguator:
             cols.update({"type_coh": tc, "type_coh_gap": gap, "type_coh_top": top})
         return cols
 
-    def second_columns(self, pairs: list[tuple[int, int]], n_mentions: int, s1: np.ndarray,
-                       graph: GraphVersion | None = None) -> np.ndarray:
+    def second_columns(
+        self,
+        pairs: list[tuple[int, int]],
+        n_mentions: int,
+        s1: np.ndarray,
+        graph: GraphVersion | None = None,
+    ) -> np.ndarray:
         """SECOND_FEATURES for every (mention, entity) pair given the first-pass scores ``s1``.
 
         Only ids and scores go in (never the gold): each candidate is compared with the current
@@ -897,14 +1080,18 @@ class Disambiguator:
                 out[:, 2] = (cos * other).sum(1) / den
         coarse = self.kb.coarse_types()[ent].astype(np.int64)
         same = (coarse[:, None] == coarse[top][None, :]) & (coarse[:, None] > 0)
-        out[:, 4] = (same * other).sum(1) / den  # share of the others' predictions of my coarse type
+        out[:, 4] = (same * other).sum(
+            1
+        ) / den  # share of the others' predictions of my coarse type
         if self.s.team_path:
             team = self._team_flags()[ent]
             out[:, 5] = ((team[:, None] == team[top][None, :]) * other).sum(1) / den
         for lo, hi in groups:
             out[lo:hi, 1] = out[lo:hi, 0].max() - out[lo:hi, 0]
             out[lo:hi, 3] = out[lo:hi, 2].max() - out[lo:hi, 2]
-        return np.column_stack([s1, gap, p1, out[:, 0], out[:, 1], out[:, 2], out[:, 3], out[:, 4], out[:, 5]])
+        return np.column_stack(
+            [s1, gap, p1, out[:, 0], out[:, 1], out[:, 2], out[:, 3], out[:, 4], out[:, 5]]
+        )
 
     def features(self, doc: Document, graph: GraphVersion | None = None):
         """(pairs, X) for training a ranker: pairs are (mention index, entity id)."""
@@ -914,7 +1101,9 @@ class Disambiguator:
         self._tl.graph = g
         if self.s.graph_mode == "fast":
             return self._features(doc, per_mention, priors, None, {})
-        sub = bfs_subgraph(g, np.array(seeds, dtype=np.int64), self.s.max_depth, self.s.max_out_degree)
+        sub = bfs_subgraph(
+            g, np.array(seeds, dtype=np.int64), self.s.max_depth, self.s.max_out_degree
+        )
         local = {int(u): k for k, u in enumerate(sub.nodes.tolist())}
         return self._features(doc, per_mention, priors, sub, local)
 
@@ -932,10 +1121,15 @@ class Disambiguator:
         t1 = time.perf_counter()
         fast = self.s.graph_mode == "fast" and self.s.algorithm == "ranker"
         if fast:
-            sub = Subgraph(np.array(seeds, dtype=np.int64), np.zeros(len(seeds), dtype=np.int8),
-                           sp.csr_matrix((len(seeds), len(seeds))))
+            sub = Subgraph(
+                np.array(seeds, dtype=np.int64),
+                np.zeros(len(seeds), dtype=np.int8),
+                sp.csr_matrix((len(seeds), len(seeds))),
+            )
         else:
-            sub = bfs_subgraph(g, np.array(seeds, dtype=np.int64), self.s.max_depth, self.s.max_out_degree)
+            sub = bfs_subgraph(
+                g, np.array(seeds, dtype=np.int64), self.s.max_depth, self.s.max_out_degree
+            )
         t2 = time.perf_counter()
         if self.s.algorithm == "hits":
             score, _ = hits(sub.adj, self.s.hits_iterations)
@@ -966,12 +1160,14 @@ class Disambiguator:
         if self.s.algorithm == "ranker":
             pairs, x = self._features(doc, per_mention, priors, None if fast else sub, local)
             if pairs:
-                pred = self._model().predict(x, prediction_type="RawFormulaVal",
-                                             thread_count=_PREDICT_THREADS)
+                pred = self._model().predict(
+                    x, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS
+                )
                 if self.s.second_pass:
                     x2 = np.column_stack([x, self.second_columns(pairs, len(per_mention), pred, g)])
-                    pred = self._model2().predict(x2, prediction_type="RawFormulaVal",
-                                                  thread_count=_PREDICT_THREADS)
+                    pred = self._model2().predict(
+                        x2, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS
+                    )
                 pair_score = {pr: float(v) for pr, v in zip(pairs, pred)}
         elif self.s.algorithm in ("prior", "hybrid"):
             coh_pair: dict[tuple[int, int], float] = {}
@@ -989,8 +1185,11 @@ class Disambiguator:
                     if self.s.algorithm == "prior":
                         pair_score[(mi, e)] = p + 1e-6 * score[local[e]]
                     else:
-                        pair_score[(mi, e)] = (np.log(p + 1e-3) + self.s.beta * coh_pair.get((mi, e), 0.0)
-                                               + 1e-6 * score[local[e]])
+                        pair_score[(mi, e)] = (
+                            np.log(p + 1e-3)
+                            + self.s.beta * coh_pair.get((mi, e), 0.0)
+                            + 1e-6 * score[local[e]]
+                        )
         t3 = time.perf_counter()
 
         def sc(mi: int, e: int) -> float:
@@ -1002,11 +1201,21 @@ class Disambiguator:
         for mi, (m, cands) in enumerate(zip(doc.mentions, per_mention)):
             ranked = sorted(cands, key=lambda e: (-sc(mi, e), pos[e]))
             best = ranked[0] if ranked else None
-            results.append(Result(
-                m, uris.get(best) if best is not None else None,
-                sc(mi, best) if best is not None else 0.0,
-                [(uris[e], sc(mi, e)) for e in ranked],
-            ))
-        trace = Trace(g.version, len(seeds), len(sub.nodes), int(sub.adj.nnz),
-                      (t1 - t0) * 1e3, (t2 - t1) * 1e3, (t3 - t2) * 1e3)
+            results.append(
+                Result(
+                    m,
+                    uris.get(best) if best is not None else None,
+                    sc(mi, best) if best is not None else 0.0,
+                    [(uris[e], sc(mi, e)) for e in ranked],
+                )
+            )
+        trace = Trace(
+            g.version,
+            len(seeds),
+            len(sub.nodes),
+            int(sub.adj.nnz),
+            (t1 - t0) * 1e3,
+            (t2 - t1) * 1e3,
+            (t3 - t2) * 1e3,
+        )
         return results, trace

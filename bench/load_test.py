@@ -25,7 +25,7 @@ def annotate(doc) -> str:
     for m in doc.mentions:
         if m.start < pos:
             continue  # overlapping mention
-        out += [doc.text[pos:m.start], "<entity>", doc.text[m.start:m.end], "</entity>"]
+        out += [doc.text[pos : m.start], "<entity>", doc.text[m.start : m.end], "</entity>"]
         pos = m.end
     out.append(doc.text[pos:])
     return "".join(out)
@@ -36,6 +36,7 @@ async def level(url: str, texts: list[str], conc: int) -> tuple[dict, list]:
     lat: list[float] = [0.0] * len(texts)
     answers: list = [None] * len(texts)
     async with httpx.AsyncClient(timeout=300, limits=httpx.Limits(max_connections=conc)) as client:
+
         async def one(i: int) -> None:
             async with sem:
                 t = time.perf_counter()
@@ -43,13 +44,20 @@ async def level(url: str, texts: list[str], conc: int) -> tuple[dict, list]:
                 lat[i] = (time.perf_counter() - t) * 1e3
                 r.raise_for_status()
                 answers[i] = [e["disambiguatedURL"] for e in r.json()["entities"]]
+
         t0 = time.perf_counter()
         await asyncio.gather(*(one(i) for i in range(len(texts))))
         wall = time.perf_counter() - t0
     a = np.array(lat)
-    return {"concurrency": conc, "docs": len(texts), "docs_per_s": round(len(texts) / wall, 1),
-            "p50": round(float(np.percentile(a, 50)), 1), "p90": round(float(np.percentile(a, 90)), 1),
-            "p99": round(float(np.percentile(a, 99)), 1), "max": round(float(a.max()), 1)}, answers
+    return {
+        "concurrency": conc,
+        "docs": len(texts),
+        "docs_per_s": round(len(texts) / wall, 1),
+        "p50": round(float(np.percentile(a, 50)), 1),
+        "p90": round(float(np.percentile(a, 90)), 1),
+        "p99": round(float(np.percentile(a, 99)), 1),
+        "max": round(float(a.max()), 1),
+    }, answers
 
 
 def main() -> None:

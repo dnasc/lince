@@ -9,8 +9,14 @@ from lince.etypes import (
     type_columns,
 )
 
-PARENTS = {"club": ["org"], "org": ["entity"], "city": ["place"], "place": ["entity"], "loop_a": ["loop_b"],
-           "loop_b": ["loop_a"]}
+PARENTS = {
+    "club": ["org"],
+    "org": ["entity"],
+    "city": ["place"],
+    "place": ["entity"],
+    "loop_a": ["loop_b"],
+    "loop_b": ["loop_a"],
+}
 
 
 def test_closure_hops_and_cycles():
@@ -23,8 +29,12 @@ def test_closure_hops_and_cycles():
 def test_build_vocab_prunes_generic_rare_and_frequent():
     classes = ["club", "city", "rare", "Q35120"]
     closure = ancestor_closure({**PARENTS, "city": ["place", "Q35120"]}, classes)
-    pairs = [(e, "club") for e in range(1, 31)] + [(e, "city") for e in range(31, 41)] + [(41, "rare")]
-    vocab, indptr, indices = build_vocab(pairs, closure, n_entities=45, size=10, min_count=5, max_frac=0.9)
+    pairs = (
+        [(e, "club") for e in range(1, 31)] + [(e, "city") for e in range(31, 41)] + [(41, "rare")]
+    )
+    vocab, indptr, indices = build_vocab(
+        pairs, closure, n_entities=45, size=10, min_count=5, max_frac=0.9
+    )
     # entity (covers everything), Q35120 (generic) and rare (1 entity) are dropped
     assert set(vocab) == {"club", "org", "city", "place"}
     assert vocab[0] == "club" and vocab[1] == "org"  # by frequency, ties by id
@@ -39,7 +49,9 @@ def test_build_vocab_max_frac_drops_generic_classes():
     closure = ancestor_closure(PARENTS, ["club", "city"])
     pairs = [(e, "club") for e in range(1, 31)] + [(e, "city") for e in range(31, 41)]
     vocab, _, _ = build_vocab(pairs, closure, 40, size=10, min_count=1, max_frac=0.5)
-    assert "club" not in vocab and "org" not in vocab and "entity" not in vocab  # 75% of the entities
+    assert (
+        "club" not in vocab and "org" not in vocab and "entity" not in vocab
+    )  # 75% of the entities
     assert {"city", "place"} <= set(vocab)
 
 
@@ -61,7 +73,9 @@ def _index():
 
 def test_type_columns_prefers_matching_types():
     idx = _index()
-    prob = np.array([[0.9, 0.05, 0.8], [0.05, 0.9, 0.1]])  # mention 0 looks like a team, 1 like a city
+    prob = np.array(
+        [[0.9, 0.05, 0.8], [0.05, 0.9, 0.1]]
+    )  # mention 0 looks like a team, 1 like a city
     cm = np.array([0, 0, 0, 1, 1])
     ent = np.array([1, 2, 3, 1, 2])
     cols = type_columns(prob, cm, ent, idx, [(0, 3), (3, 5)])
@@ -79,7 +93,12 @@ def test_type_columns_prefers_matching_types():
 
 def test_mention_typer_forward_and_load(tmp_path):
     rng = np.random.default_rng(0)
-    w1, b1, w2, b2 = rng.normal(size=(8, 4)), rng.normal(size=4), rng.normal(size=(4, 3)), rng.normal(size=3)
+    w1, b1, w2, b2 = (
+        rng.normal(size=(8, 4)),
+        rng.normal(size=4),
+        rng.normal(size=(4, 3)),
+        rng.normal(size=3),
+    )
     t = MentionTyper(w1, b1, w2, b2, {})
     x = rng.normal(size=(5, 8)).astype(np.float32)
     p = t.predict(x)

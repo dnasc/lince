@@ -71,6 +71,13 @@ label contains every mention token, e.g. "Steve" → "Steve Jobs"), `algorithm="
 (count of other mentions reachable within 2 hops, computed as `(U + U²)` on candidates), and
 `max_out_degree` (hub cap in BFS).
 
+## Development
+
+`make sync hooks` once per clone (needs [uv](https://docs.astral.sh/uv/) and cargo: `uv sync`
+builds the Rust extension `lince_core`), then `make check` before every PR. Working agreement,
+invariants and process: [AGENTS.md](AGENTS.md); why things are the way they are:
+[docs/decisions.md](docs/decisions.md); open work: GitHub issues.
+
 ## Usage
 
 ```bash

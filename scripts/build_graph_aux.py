@@ -1,6 +1,6 @@
 """Offline graph signals from the KB's CSR: global PageRank and the reverse CSR (in-link lists).
 
-    uv run --no-sync python scripts/build_graph_aux.py data/kb/wd5m.duckdb --out data/kb/graph
+    uv run python scripts/build_graph_aux.py data/kb/wd5m.duckdb --out data/kb/graph
 
 Writes pagerank.npy (float32, sums to 1; damping 0.85, power iteration, dangling mass spread
 uniformly), rev_indptr.npy / rev_indices.npy (CSR of the transpose: row v = sources linking to v,

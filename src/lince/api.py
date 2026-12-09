@@ -23,8 +23,13 @@ class DeltaIn(BaseModel):
     note: str = ""
 
 
-def create_app(kb: KnowledgeBase, settings: Settings | None = None, writable: bool = True,
-               serialize: bool = False, disambiguator=None) -> FastAPI:
+def create_app(
+    kb: KnowledgeBase,
+    settings: Settings | None = None,
+    writable: bool = True,
+    serialize: bool = False,
+    disambiguator=None,
+) -> FastAPI:
     """``serialize=True`` restores one-request-at-a-time processing (baseline for load tests).
 
     ``disambiguator``: any object with ``run(doc)`` and ``warm()`` (e.g. ``Project.disambiguator``),
@@ -50,9 +55,16 @@ def create_app(kb: KnowledgeBase, settings: Settings | None = None, writable: bo
             results, trace = dis.run(doc)
         return {
             "kb_version": trace.kb_version,
-            "entities": [{"namedEntity": r.mention.surface, "start": r.mention.start,
-                          "offset": r.mention.end - r.mention.start, "disambiguatedURL": r.uri,
-                          "score": r.score} for r in results],
+            "entities": [
+                {
+                    "namedEntity": r.mention.surface,
+                    "start": r.mention.start,
+                    "offset": r.mention.end - r.mention.start,
+                    "disambiguatedURL": r.uri,
+                    "score": r.score,
+                }
+                for r in results
+            ],
         }
 
     @app.post("/disambiguate")
@@ -93,6 +105,7 @@ def prewarm_mapped(kb: KnowledgeBase, settings: Settings) -> float:
     """Map and touch index, graph and dense/kge files so the first requests do not page-fault."""
     from .dense import DenseIndex
     from .memindex import prewarm
+
     t = kb.index.prewarm() if kb.index is not None else 0.0
     t += prewarm([kb.graph.base.indptr, kb.graph.base.indices])
     for p in (settings.dense_path, settings.kge_path):
@@ -112,6 +125,7 @@ def app_from_env() -> FastAPI:
 
     if os.environ.get("LINCE_PROJECT"):
         from .project import Project
+
         proj = Project.open(os.environ["LINCE_PROJECT"])
         mmap = os.environ.get("LINCE_MMAP") == "1"
         kb = proj.kb(read_only=True, mmap=mmap)
@@ -123,8 +137,12 @@ def app_from_env() -> FastAPI:
 
     from .adapters import WIKIDATA
     from .kb import Config
-    kb = KnowledgeBase(os.environ["LINCE_KB"], WIKIDATA if os.environ.get("LINCE_WIKIDATA") == "1"
-                       else Config(), read_only=True)
+
+    kb = KnowledgeBase(
+        os.environ["LINCE_KB"],
+        WIKIDATA if os.environ.get("LINCE_WIKIDATA") == "1" else Config(),
+        read_only=True,
+    )
     mmap = os.environ.get("LINCE_MMAP") == "1"
     kb.load_index(mmap=mmap)
     settings = Settings(**json.loads(os.environ.get("LINCE_SETTINGS", "{}")))

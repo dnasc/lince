@@ -1,8 +1,8 @@
 """Dump ranker candidates for the cross-encoder reranker, and fine-tune the cross-encoder.
 
-    uv run --no-sync python bench/train_cross_encoder.py dump --splits aida:train aida:testa aida:testb \
+    uv run python bench/train_cross_encoder.py dump --splits aida:train aida:testa aida:testb \
         data/corpus/kore50.ttl data/corpus/reuters128.ttl
-    uv run --no-sync python bench/train_cross_encoder.py train --name minilm6 \
+    uv run python bench/train_cross_encoder.py train --name minilm6 \
         --base cross-encoder/ms-marco-MiniLM-L-6-v2
 
 The dump uses the recommended first-pass config (data/kb/ranker_team_yeti.cbm, see
@@ -31,6 +31,8 @@ def check_rss() -> None:
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**30  # bytes on macOS
     if rss > MAX_RSS_GB:
         sys.exit(f"abort: peak RSS {rss:.1f} GB > {MAX_RSS_GB} GB budget")
+
+
 TOPK_DUMP = 10
 
 
@@ -48,14 +50,26 @@ def build_disambiguator(kb_path: str, ranker: str | None = None):
     _ = kb.graph
     kb.load_index()
     s = Settings(
-        algorithm="ranker", max_depth=2, max_out_degree=200, fuzzy_kind=LABEL, common_entities=True,
-        prior_k=30, beta=2.0, model_path="data/kb/ranker_team_yeti.cbm",
-        dense_path="data/kb/dense/potion-base-8M", dense_k=10, dense_pool=5000,
-        kge_path="data/kb/kge/fastrp64", prune_model_path="data/kb/prune_potion.cbm", prune_k=10,
-        graph_mode="fast", team_path="data/kb/team",
+        algorithm="ranker",
+        max_depth=2,
+        max_out_degree=200,
+        fuzzy_kind=LABEL,
+        common_entities=True,
+        prior_k=30,
+        beta=2.0,
+        model_path="data/kb/ranker_team_yeti.cbm",
+        dense_path="data/kb/dense/potion-base-8M",
+        dense_k=10,
+        dense_pool=5000,
+        kge_path="data/kb/kge/fastrp64",
+        prune_model_path="data/kb/prune_potion.cbm",
+        prune_k=10,
+        graph_mode="fast",
+        team_path="data/kb/team",
     )
     if ranker:  # settings (features, optional indexes) come from the model card
         from combo_eval import settings_of
+
         s = settings_of(ranker)
     return kb, Disambiguator(kb, s)
 
@@ -88,7 +102,9 @@ def entity_texts(kb, uris: set[str]) -> dict[str, tuple[str, str]]:
     desc = dict(zip(t["qid"].to_pylist(), t["text"].to_pylist(), strict=True))
     rows = kb.con.execute(
         "SELECT e.uri, l.label FROM entities e JOIN labels l ON l.entity = e.id "
-        "WHERE e.uri IN (SELECT unnest(?::VARCHAR[]))", [sorted(uris)]).fetchall()
+        "WHERE e.uri IN (SELECT unnest(?::VARCHAR[]))",
+        [sorted(uris)],
+    ).fetchall()
     labels: dict[str, list[str]] = {}
     for u, lb in rows:
         labels.setdefault(u, []).append(lb)
@@ -122,23 +138,38 @@ def dump(args) -> None:
                 need.update(u for u, _ in cands)
                 if g:
                     need.add(g)
-                mentions.append({
-                    "doc": d.id, "start": r.mention.start, "end": r.mention.end,
-                    "surface": r.mention.surface, "tag": r.mention.tag, "gold": g,
-                    "in_kb": g in in_kb, "n_cands": len(r.candidates), "cands": cands,
-                })
+                mentions.append(
+                    {
+                        "doc": d.id,
+                        "start": r.mention.start,
+                        "end": r.mention.end,
+                        "surface": r.mention.surface,
+                        "tag": r.mention.tag,
+                        "gold": g,
+                        "in_kb": g in in_kb,
+                        "n_cands": len(r.candidates),
+                        "cands": cands,
+                    }
+                )
         ents = entity_texts(kb, need)
         path = cache_path(corpus)
         with open(path, "wb") as f:
-            pickle.dump({"corpus": corpus, "texts": texts, "mentions": mentions, "entities": ents}, f)
+            pickle.dump(
+                {"corpus": corpus, "texts": texts, "mentions": mentions, "entities": ents}, f
+            )
         n = sum(m["in_kb"] for m in mentions)
-        acc = sum(bool(m["in_kb"] and m["cands"] and m["cands"][0][0] == m["gold"])
-                  for m in mentions) / max(n, 1)
-        print(f"{corpus}: {len(docs)} docs, {n} in-KB mentions, ranker acc {acc:.4f}, "
-              f"{time.time() - t0:.0f}s -> {path}", flush=True)
+        acc = sum(
+            bool(m["in_kb"] and m["cands"] and m["cands"][0][0] == m["gold"]) for m in mentions
+        ) / max(n, 1)
+        print(
+            f"{corpus}: {len(docs)} docs, {n} in-KB mentions, ranker acc {acc:.4f}, "
+            f"{time.time() - t0:.0f}s -> {path}",
+            flush=True,
+        )
 
 
 # ----- training -----------------------------------------------------------------------------
+
 
 def load_cache(corpus: str) -> dict:
     with open(cache_path(corpus), "rb") as f:
@@ -160,7 +191,9 @@ def make_groups(data: dict, k: int, train: bool, window: int = 300, cand_chars: 
         if train and (pos < 0 or len(uris) < 2):
             continue
         mt = mention_text(data["texts"][m["doc"]], m["start"], m["end"], window)
-        cts = [candidate_text(*data["entities"].get(u, ("", "")), max_chars=cand_chars) for u in uris]
+        cts = [
+            candidate_text(*data["entities"].get(u, ("", "")), max_chars=cand_chars) for u in uris
+        ]
         out.append((mt, cts, pos, [s for _, s in top]))
     return out
 
@@ -170,11 +203,12 @@ def evaluate_groups(model, groups, device, batch=64, max_len=256):
     import torch
 
     flat = [(g[0], c) for g in groups for c in g[1]]
-    scores = model.predict(flat, batch_size=batch, activation_fn=torch.nn.Identity(),
-                           show_progress_bar=False)
+    scores = model.predict(
+        flat, batch_size=batch, activation_fn=torch.nn.Identity(), show_progress_bar=False
+    )
     i = hit = 0
     for g in groups:
-        s = scores[i:i + len(g[1])]
+        s = scores[i : i + len(g[1])]
         i += len(g[1])
         hit += int(max(range(len(s)), key=s.__getitem__) == g[2])
     return hit / max(len(groups), 1)
@@ -192,15 +226,17 @@ def train(args) -> None:
     va = make_groups(va_data, args.k, False, args.window, args.cand_chars)
     random.shuffle(tr)
     if args.max_train:
-        tr = tr[:args.max_train]
+        tr = tr[: args.max_train]
     teacher = None
     if args.teacher:  # distillation: teacher logits for every train pair, computed once
         tm = CrossEncoder(args.teacher, num_labels=1, max_length=160, device=device)
         flat = [(g[0], c) for g in tr for c in g[1]]
-        tl = tm.predict(flat, batch_size=64, activation_fn=torch.nn.Identity(), show_progress_bar=False)
+        tl = tm.predict(
+            flat, batch_size=64, activation_fn=torch.nn.Identity(), show_progress_bar=False
+        )
         teacher, j = [], 0
         for g in tr:
-            teacher.append(torch.tensor(tl[j:j + len(g[1])], dtype=torch.float32))
+            teacher.append(torch.tensor(tl[j : j + len(g[1])], dtype=torch.float32))
             j += len(g[1])
         del tm, tl
         if device == "mps":
@@ -216,28 +252,35 @@ def train(args) -> None:
     opt = torch.optim.AdamW(hf.parameters(), lr=args.lr, weight_decay=0.01)
     steps_total = args.epochs * (len(tr) // (args.batch_mentions * args.accum))
     sched = torch.optim.lr_scheduler.LambdaLR(
-        opt, lambda s: min(1.0, (s + 1) / max(1, int(0.06 * steps_total)))
-        * max(0.0, 1 - s / max(1, steps_total)))
+        opt,
+        lambda s: (
+            min(1.0, (s + 1) / max(1, int(0.06 * steps_total)))
+            * max(0.0, 1 - s / max(1, steps_total))
+        ),
+    )
     out_dir = Path("data/kb/rerank") / args.name
     best, bad, step, micro, t0 = -1.0, 0, 0, 0, time.time()
     for ep in range(args.epochs):
         random.shuffle(tr)
         hf.train()
         for b in range(0, len(tr) - args.batch_mentions + 1, args.batch_mentions):
-            batch = tr[b:b + args.batch_mentions]
+            batch = tr[b : b + args.batch_mentions]
             a = [g[0] for g in batch for _ in g[1]]
             c = [x for g in batch for x in g[1]]
-            enc = tok(a, c, padding=True, truncation=True, max_length=args.max_length,
-                      return_tensors="pt").to(device)
+            enc = tok(
+                a, c, padding=True, truncation=True, max_length=args.max_length, return_tensors="pt"
+            ).to(device)
             logits = hf(**enc).logits.squeeze(-1)
             loss, i = 0.0, 0
             for g in batch:
                 n = len(g[1])
-                lg = logits[i:i + n].unsqueeze(0)
+                lg = logits[i : i + n].unsqueeze(0)
                 ce = torch.nn.functional.cross_entropy(lg, torch.tensor([g[2]], device=device))
                 if g[4] is not None:
                     tp = torch.softmax(g[4].to(device).unsqueeze(0), -1)
-                    kd = torch.nn.functional.kl_div(torch.log_softmax(lg, -1), tp, reduction="batchmean")
+                    kd = torch.nn.functional.kl_div(
+                        torch.log_softmax(lg, -1), tp, reduction="batchmean"
+                    )
                     ce = (1 - args.distill_alpha) * ce + args.distill_alpha * kd
                 loss = loss + ce
                 i += n
@@ -258,8 +301,10 @@ def train(args) -> None:
                 if device == "mps":
                     torch.mps.empty_cache()
             if step % 50 == 0:
-                print(f"ep {ep} step {step}/{steps_total} loss {lval:.4f} "
-                      f"{time.time() - t0:.0f}s", flush=True)
+                print(
+                    f"ep {ep} step {step}/{steps_total} loss {lval:.4f} {time.time() - t0:.0f}s",
+                    flush=True,
+                )
             if time.time() - t0 > args.max_minutes * 60:
                 break
         hf.eval()
@@ -269,8 +314,11 @@ def train(args) -> None:
             torch.mps.empty_cache()
         with torch.no_grad():
             acc = evaluate_groups(model, va, device, batch=16)
-        print(f"== epoch {ep} testa CE-alone top-1 over top-{args.k}: {acc:.4f} "
-              f"({time.time() - t0:.0f}s)", flush=True)
+        print(
+            f"== epoch {ep} testa CE-alone top-1 over top-{args.k}: {acc:.4f} "
+            f"({time.time() - t0:.0f}s)",
+            flush=True,
+        )
         if acc > best:
             best, bad = acc, 0
             out_dir.mkdir(parents=True, exist_ok=True)
@@ -289,12 +337,26 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("dump")
     d.add_argument("--kb", default="data/kb/wd5m.duckdb")
-    d.add_argument("--ranker", default=None, help="first-pass model; its card supplies the Settings "
-                   "(default: the hard-coded team_yeti config)")
-    d.add_argument("--cache-dir", default=None, help="where to write the dumps (default .tmp/rerank)")
-    d.add_argument("--splits", nargs="+",
-                   default=["aida:train", "aida:testa", "aida:testb",
-                            "data/corpus/kore50.ttl", "data/corpus/reuters128.ttl"])
+    d.add_argument(
+        "--ranker",
+        default=None,
+        help="first-pass model; its card supplies the Settings "
+        "(default: the hard-coded team_yeti config)",
+    )
+    d.add_argument(
+        "--cache-dir", default=None, help="where to write the dumps (default .tmp/rerank)"
+    )
+    d.add_argument(
+        "--splits",
+        nargs="+",
+        default=[
+            "aida:train",
+            "aida:testa",
+            "aida:testb",
+            "data/corpus/kore50.ttl",
+            "data/corpus/reuters128.ttl",
+        ],
+    )
     t = sub.add_parser("train")
     t.add_argument("--name", default="minilm6")
     t.add_argument("--base", default="cross-encoder/ms-marco-MiniLM-L-6-v2")
@@ -307,7 +369,9 @@ def main() -> None:
     t.add_argument("--max-train", type=int, default=0)
     t.add_argument("--window", type=int, default=300)
     t.add_argument("--cand-chars", type=int, default=300)
-    t.add_argument("--teacher", default=None, help="CE path to distil from (KL on the group softmax)")
+    t.add_argument(
+        "--teacher", default=None, help="CE path to distil from (KL on the group softmax)"
+    )
     t.add_argument("--distill-alpha", type=float, default=0.7)
     t.add_argument("--max-minutes", type=float, default=50)
     t.add_argument("--patience", type=int, default=1)

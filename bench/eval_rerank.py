@@ -1,6 +1,6 @@
 """Evaluate the cross-encoder reranker on cached ranker candidates (bench/train_cross_encoder.py dump).
 
-    uv run --no-sync python bench/eval_rerank.py --name minilm6 --json bench/results/rerank_minilm6.json
+    uv run python bench/eval_rerank.py --name minilm6 --json bench/results/rerank_minilm6.json
 
 (w, t) are tuned on AIDA testa ONLY; AIDA testb, KORE50 and Reuters128 are reported with the
 chosen pair. Accuracy is in-KB accuracy (gold in the KB), as in bench/evaluate.py.
@@ -19,8 +19,12 @@ from train_cross_encoder import load_cache
 
 from lince.rerank import candidate_text, mention_text
 
-SPLITS = {"testa": "aida:testa", "testb": "aida:testb", "kore50": "data/corpus/kore50.ttl",
-          "reuters128": "data/corpus/reuters128.ttl"}
+SPLITS = {
+    "testa": "aida:testa",
+    "testb": "aida:testb",
+    "kore50": "data/corpus/kore50.ttl",
+    "reuters128": "data/corpus/reuters128.ttl",
+}
 W_GRID = [0.0, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0, 1e3]
 
 
@@ -51,7 +55,7 @@ def score_split(ce, data: dict, k: int, window: int) -> dict[int, list[float]]:
     print(f"  scored {len(flat)} pairs in {time.time() - t0:.0f}s", flush=True)
     out, j = {}, 0
     for i, _, cts in items:
-        out[i] = s[j:j + len(cts)]
+        out[i] = s[j : j + len(cts)]
         j += len(cts)
     return out
 
@@ -73,8 +77,8 @@ def table(data: dict, ce_scores: dict[int, list[float]], k: int):
     pos = np.full(n, -1)
     docs = []
     for a, (r, c, p, d) in enumerate(rows):
-        R[a, :len(r)] = r
-        C[a, :len(c)] = c
+        R[a, : len(r)] = r
+        C[a, : len(c)] = c
         pos[a] = p
         docs.append(d)
     return R, C, pos, np.array(docs)
@@ -100,14 +104,22 @@ def acc(choice, pos):
 def summarize(R, C, pos, w, t) -> dict:
     ch, g = apply(R, C, w, t)
     base = np.argmax(R, axis=1)
-    out = {"n": len(pos), "ranker_acc": acc(base, pos), "acc": acc(ch, pos),
-           "gated_frac": float(g.mean()), "gated_n": int(g.sum())}
+    out = {
+        "n": len(pos),
+        "ranker_acc": acc(base, pos),
+        "acc": acc(ch, pos),
+        "gated_frac": float(g.mean()),
+        "gated_n": int(g.sum()),
+    }
     if g.any():
         alt, _ = apply(R, C, 1e3, np.inf)
-        out.update(gated_ranker_acc=acc(base[g], pos[g]), gated_rerank_acc=acc(ch[g], pos[g]),
-                   gated_ce_alone_acc=acc(alt[g], pos[g]),
-                   gated_oracle=float((pos[g] >= 0).mean()),
-                   errors_covered=float(((base != pos) & g).sum() / max((base != pos).sum(), 1)))
+        out.update(
+            gated_ranker_acc=acc(base[g], pos[g]),
+            gated_rerank_acc=acc(ch[g], pos[g]),
+            gated_ce_alone_acc=acc(alt[g], pos[g]),
+            gated_oracle=float((pos[g] >= 0).mean()),
+            errors_covered=float(((base != pos) & g).sum() / max((base != pos).sum(), 1)),
+        )
     return out
 
 
@@ -123,8 +135,9 @@ def tune(R, C, pos, ts, tol: float = 0.0005):
     return w, t
 
 
-def latency(ce_path: str, data: dict, k: int, window: int, t: float, device: str,
-            max_docs: int = 60) -> dict:
+def latency(
+    ce_path: str, data: dict, k: int, window: int, t: float, device: str, max_docs: int = 60
+) -> dict:
     """Time the CE forward for the gated mentions of each document (batch = gated x k pairs)."""
     from lince.rerank import CrossEncoder
 
@@ -146,11 +159,15 @@ def latency(ce_path: str, data: dict, k: int, window: int, t: float, device: str
         ms.append((time.perf_counter() - t0) * 1e3)
         pairs.append(len(per_doc[d]))
     mean_all = sum(len(v) for v in per_doc.values()) / all_docs
-    return {"device": device, "docs_timed": len(docs), "pairs_per_doc_mean_all_docs": round(mean_all, 1),
-            "ms_per_doc_p50": round(float(np.percentile(ms, 50)), 1),
-            "ms_per_doc_mean_gated_docs": round(float(np.mean(ms)), 1),
-            "ms_per_doc_p90": round(float(np.percentile(ms, 90)), 1),
-            "pairs_per_s": round(sum(pairs) / (sum(ms) / 1e3), 1)}
+    return {
+        "device": device,
+        "docs_timed": len(docs),
+        "pairs_per_doc_mean_all_docs": round(mean_all, 1),
+        "ms_per_doc_p50": round(float(np.percentile(ms, 50)), 1),
+        "ms_per_doc_mean_gated_docs": round(float(np.mean(ms)), 1),
+        "ms_per_doc_p90": round(float(np.percentile(ms, 90)), 1),
+        "pairs_per_s": round(sum(pairs) / (sum(ms) / 1e3), 1),
+    }
 
 
 def main() -> None:
@@ -175,6 +192,7 @@ def main() -> None:
         else:
             if ce is None:
                 from lince.rerank import CrossEncoder
+
                 ce = CrossEncoder(ce_path, device=device, batch_size=32)
             print(f"scoring {key}", flush=True)
             scores = score_split(ce, datas[key], args.k, args.window)
@@ -185,7 +203,15 @@ def main() -> None:
     ts = sorted(set(np.round(np.percentile(Ra[:, 0], np.arange(5, 101, 5)), 3).tolist()))
     w, t = tune(Ra, Ca, pa, ts)
     print(f"chosen on testa: w={w} t={t}")
-    out = {"name": args.name, "k": args.k, "window": args.window, "w": w, "t": t, "splits": {}, "curves": {}}
+    out = {
+        "name": args.name,
+        "k": args.k,
+        "window": args.window,
+        "w": w,
+        "t": t,
+        "splits": {},
+        "curves": {},
+    }
     for key, (R, C, pos, _) in tabs.items():
         out["splits"][key] = summarize(R, C, pos, w, t)
         out["splits"][key]["oracle_topk"] = float((pos >= 0).mean())
@@ -196,10 +222,14 @@ def main() -> None:
         curve = []
         for tt in ts + [float("inf")]:
             s = summarize(R, C, pos, w, tt)
-            curve.append({"t": tt if np.isfinite(tt) else "inf", **{k: round(v, 4) for k, v in s.items()}})
+            curve.append(
+                {"t": tt if np.isfinite(tt) else "inf", **{k: round(v, 4) for k, v in s.items()}}
+            )
         out["curves"][key] = curve
     # tuned-per-t curve on testa only (w re-tuned per t) to show the w sensitivity
-    out["w_sweep_testa_at_t"] = {str(wv): round(acc(apply(Ra, Ca, wv, t)[0], pa), 4) for wv in W_GRID}
+    out["w_sweep_testa_at_t"] = {
+        str(wv): round(acc(apply(Ra, Ca, wv, t)[0], pa), 4) for wv in W_GRID
+    }
     if not args.skip_latency:
         out["latency_testb"] = {}
         for tt_name, tt in (("chosen", t), ("all", float("inf"))):
@@ -207,7 +237,9 @@ def main() -> None:
                 if dev == "cpu" and tt_name == "all":
                     continue
                 key = f"{tt_name}_{dev}"
-                out["latency_testb"][key] = latency(ce_path, datas["testb"], args.k, args.window, tt, dev)
+                out["latency_testb"][key] = latency(
+                    ce_path, datas["testb"], args.k, args.window, tt, dev
+                )
                 print(key, out["latency_testb"][key], flush=True)
     if args.json:
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)
