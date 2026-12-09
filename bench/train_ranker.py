@@ -28,6 +28,7 @@ from catboost import CatBoost, Pool
 from agdistis_ng.adapters import WIKIDATA
 from agdistis_ng.aida import read_aida
 from agdistis_ng.disambiguate import Disambiguator, Settings, model_card_path
+from agdistis_ng.graphfeat import GROUPS
 from agdistis_ng.kb import ALT, LABEL, Config, KnowledgeBase
 
 
@@ -81,7 +82,7 @@ def build(dis: Disambiguator, kb: KnowledgeBase, split: str, tag_dropout: float 
 def fit(args, xtr, ytr, gtr, xva, yva, gva, feats):
     """CatBoost on pairs; ranking losses get group ids (rows are contiguous per mention)."""
     params = {"iterations": args.iterations, "depth": 6, "learning_rate": 0.05, "loss_function": args.loss,
-              "eval_metric": "AUC", "random_seed": 0, "od_type": "Iter", "od_wait": 100, "verbose": 200,
+              "eval_metric": "AUC", "random_seed": args.seed, "od_type": "Iter", "od_wait": 100, "verbose": 200,
               "thread_count": 8}
     if args.loss != "Logloss":
         params["eval_metric"] = "NDCG:top=1"
@@ -144,6 +145,7 @@ def main() -> None:
     ap.add_argument("--coref", action="store_true", help="in-document coreference candidates + features")
     ap.add_argument("--coref-k", type=int, default=5)
     ap.add_argument("--team", default=None, help="team flags dir (scripts/build_team_flags.py)")
+    ap.add_argument("--gnn", default=None, help="relational-SIGN embedding dir (scripts/train_gnn.py)")
     ap.add_argument("--types", default=None, help="entity type dir (scripts/build_types.py + train_typer.py)")
     ap.add_argument("--doc-context", action="store_true", help="whole-document description similarity")
     ap.add_argument("--loss", choices=["Logloss", "YetiRank", "PairLogit", "QuerySoftMax"], default="Logloss",
@@ -151,17 +153,25 @@ def main() -> None:
     ap.add_argument("--second-from", default=None,
                     help="train the SECOND-pass model on top of this first-pass model (same flags as it)")
     ap.add_argument("--folds", type=int, default=5, help="out-of-fold first-pass predictions for --second-from")
+    ap.add_argument("--graph-extra", default="", help="extra graph feature groups: pr,mw,ppr (graphfeat.py)")
+    ap.add_argument("--all-groups", action="store_true", help="compute/cache every graph group, then select columns")
+    ap.add_argument("--drop-features", default="", help="ablation: comma-separated feature names to leave out")
+    ap.add_argument("--seed", type=int, default=0, help="CatBoost seed (noise estimates)")
     ap.add_argument("--no-cache", action="store_true")
     args = ap.parse_args()
 
     kb = KnowledgeBase(args.kb, WIKIDATA if args.wikidata else Config(), read_only=True)
     kb.load_index()
+    sliced = bool(args.graph_extra or args.drop_features or args.all_groups)
     dis = Disambiguator(kb, Settings(
         algorithm="hits", prior_k=args.prior_k, partial_names_k=args.partial_names_k,
         max_out_degree=args.max_out_degree, dense_path=args.dense, dense_k=args.dense_k, dense_pool=args.dense_pool, kge_path=args.kge,
         prune_model_path=args.prune_model, prune_k=args.prune_k, graph_mode=args.graph_mode,
-        coref=args.coref, coref_k=args.coref_k, team_path=args.team, type_path=args.types, doc_context=args.doc_context,
-        fuzzy_kind=LABEL if args.wikidata else ALT, common_entities=args.wikidata))
+        coref=args.coref, coref_k=args.coref_k, team_path=args.team, type_path=args.types, doc_context=args.doc_context, gnn_path=args.gnn,
+        fuzzy_kind=LABEL if args.wikidata else ALT, common_entities=args.wikidata,
+        graph_extra=tuple(GROUPS) if sliced else ()))  # features are cached with every group
+    split = lambda v: tuple(x for x in v.split(",") if x)
+    wanted = dataclasses.replace(dis.s, graph_extra=split(args.graph_extra), drop_features=split(args.drop_features))
     cache = not args.no_cache
     xtr, ytr, gtr, _, str_ = build(dis, kb, "train", args.tag_dropout, args.stage, cache)
     xva, yva, gva, _, sva = build(dis, kb, "testa", args.tag_dropout, args.stage, cache)
@@ -169,6 +179,12 @@ def main() -> None:
         feats = list(Disambiguator.CHEAP_FEATURES)
     else:
         feats = list(dis.feature_names())
+        if sliced:  # keep the requested columns of the cached all-groups matrix, in serving order
+            assert not args.second_from, "--second-from with --graph-extra/--drop-features is not supported"
+            names = Disambiguator(kb, wanted).feature_names()
+            cols = [feats.index(f) for f in names]
+            xtr, xva, feats = xtr[:, cols], xva[:, cols], list(names)
+            dis = Disambiguator(kb, wanted)
     first_sha = None
     if args.second_from:
         import catboost
@@ -209,6 +225,8 @@ def main() -> None:
         "dense_model": json.loads(Path(args.dense, "card.json").read_text())["model"] if args.dense else None,
         "kge": json.loads(Path(args.kge, "card.json").read_text()) if args.kge else None,
         "team": json.loads(Path(args.team, "card.json").read_text()) if args.team else None,
+        "gnn": {k: v for k, v in json.loads(Path(args.gnn, "card.json").read_text()).items() if k != "train_args"}
+        if args.gnn else None,
         "types": {"index": json.loads(Path(args.types, "card.json").read_text()),
                   "typer": json.loads(Path(args.types, "typer", "card.json").read_text())} if args.types else None,
         "loss": args.loss,
@@ -216,7 +234,7 @@ def main() -> None:
         "oof_folds": args.folds if args.second_from else None,
         "train": {"data": "AIDA-CoNLL train", "early_stopping": "AIDA-CoNLL testa",
                   "pairs": len(ytr), "iterations": args.iterations,
-                  "tag_dropout": args.tag_dropout},
+                  "tag_dropout": args.tag_dropout, "seed": args.seed},
         "code": {"git": git, "dirty": dirty},
         "sha256": hashlib.sha256(Path(args.out).read_bytes()).hexdigest(),
         "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),

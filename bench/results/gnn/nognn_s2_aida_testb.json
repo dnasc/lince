@@ -1,0 +1,156 @@
+{
+ "corpus": "aida:testb",
+ "kb": "wd5m.duckdb",
+ "settings": {
+  "kb": "data/kb/wd5m.duckdb",
+  "corpus": "aida:testb",
+  "wikidata": true,
+  "gold_map": "data/corpus/gold_wikidata.tsv",
+  "algorithm": "ranker",
+  "max_depth": 2,
+  "max_out_degree": 200,
+  "partial_names_k": 0,
+  "dense": "data/kb/dense/potion-base-8M",
+  "dense_k": 10,
+  "dense_pool": 5000,
+  "kge": "data/kb/kge/fastrp64",
+  "prune_model": "data/kb/prune_potion.cbm",
+  "prune_k": 10,
+  "graph_mode": "fast",
+  "prior_k": 30,
+  "beta": 2.0,
+  "model": "data/kb/ranker_nognn_s2.cbm",
+  "coref": false,
+  "coref_k": 5,
+  "team": "data/kb/team",
+  "gnn": null,
+  "types": null,
+  "doc_context": false,
+  "model2": null,
+  "graph_extra": "",
+  "drop_features": "",
+  "memindex": true,
+  "json": "bench/results/gnn/nognn_s2_aida_testb.json"
+ },
+ "docs": 231,
+ "mentions_in_kb": 4420,
+ "accuracy": 0.8819,
+ "mentions_all": 4483,
+ "accuracy_all_mentions": 0.8695,
+ "candidate_recall": 0.9785,
+ "no_candidate": 0,
+ "csr_load_s": 0.14,
+ "index_build_s": 0.5,
+ "index_mb": 1557,
+ "latency_ms": {
+  "p50": 12.7,
+  "p90": 39.6,
+  "max": 109.6,
+  "mean": 18.9
+ },
+ "stage_ms_p50": {
+  "candidates": 9.5,
+  "bfs": 0.06,
+  "rank": 2.69
+ },
+ "subgraph_p50": {
+  "nodes": 79,
+  "edges": 0
+ },
+ "subgraph_max": {
+  "nodes": 852,
+  "edges": 0
+ },
+ "sample_errors": [
+  [
+   "JAPAN",
+   "Q170566",
+   "Q17",
+   10
+  ],
+  [
+   "CHINA",
+   "Q130582",
+   "Q148",
+   10
+  ],
+  [
+   "AL-AIN",
+   "Q234600",
+   "Q3607425",
+   10
+  ],
+  [
+   "Japan",
+   "Q170566",
+   "Q17",
+   10
+  ],
+  [
+   "Asian Cup",
+   "Q369539",
+   "Q157894",
+   10
+  ],
+  [
+   "Syria",
+   "Q272097",
+   "Q858",
+   10
+  ],
+  [
+   "China",
+   "Q130582",
+   "Q148",
+   10
+  ],
+  [
+   "Uzbekistan",
+   "Q487321",
+   "Q265",
+   10
+  ],
+  [
+   "China",
+   "Q130582",
+   "Q148",
+   10
+  ],
+  [
+   "Uzbek",
+   "Q487321",
+   "Q265",
+   10
+  ],
+  [
+   "Asian Games",
+   "Q729592",
+   "Q1154110",
+   10
+  ],
+  [
+   "Uzbekistan",
+   "Q487321",
+   "Q265",
+   10
+  ],
+  [
+   "Japan",
+   "Q170566",
+   "Q17",
+   10
+  ],
+  [
+   "Syria",
+   "Q272097",
+   "Q858",
+   10
+  ],
+  [
+   "Syrian",
+   "Q272097",
+   "Q858",
+   10
+  ]
+ ]
+}

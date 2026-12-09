@@ -139,7 +139,7 @@ def load_cache(corpus: str) -> dict:
         return pickle.load(f)
 
 
-def make_groups(data: dict, k: int, train: bool, window: int = 300):
+def make_groups(data: dict, k: int, train: bool, window: int = 300, cand_chars: int = 300):
     """Per mention: (mention text, [candidate texts], label index or -1). For training the gold
     is kept only when it is inside the top-k (listwise loss needs a positive)."""
     from agdistis_ng.rerank import candidate_text, mention_text
@@ -154,7 +154,7 @@ def make_groups(data: dict, k: int, train: bool, window: int = 300):
         if train and (pos < 0 or len(uris) < 2):
             continue
         mt = mention_text(data["texts"][m["doc"]], m["start"], m["end"], window)
-        cts = [candidate_text(*data["entities"].get(u, ("", ""))) for u in uris]
+        cts = [candidate_text(*data["entities"].get(u, ("", "")), max_chars=cand_chars) for u in uris]
         out.append((mt, cts, pos, [s for _, s in top]))
     return out
 
@@ -181,12 +181,26 @@ def train(args) -> None:
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     device = args.device or ("mps" if torch.backends.mps.is_available() else "cpu")
-    tr = make_groups(load_cache("aida:train"), args.k, True)
+    tr = make_groups(load_cache("aida:train"), args.k, True, args.window, args.cand_chars)
     va_data = load_cache("aida:testa")
-    va = make_groups(va_data, args.k, False)
+    va = make_groups(va_data, args.k, False, args.window, args.cand_chars)
     random.shuffle(tr)
     if args.max_train:
         tr = tr[:args.max_train]
+    teacher = None
+    if args.teacher:  # distillation: teacher logits for every train pair, computed once
+        tm = CrossEncoder(args.teacher, num_labels=1, max_length=160, device=device)
+        flat = [(g[0], c) for g in tr for c in g[1]]
+        tl = tm.predict(flat, batch_size=64, activation_fn=torch.nn.Identity(), show_progress_bar=False)
+        teacher, j = [], 0
+        for g in tr:
+            teacher.append(torch.tensor(tl[j:j + len(g[1])], dtype=torch.float32))
+            j += len(g[1])
+        del tm, tl
+        if device == "mps":
+            torch.mps.empty_cache()
+        print(f"teacher logits for {len(flat)} pairs", flush=True)
+    tr = [(*g, teacher[i] if teacher else None) for i, g in enumerate(tr)]
     print(f"train groups {len(tr)}, testa groups {len(va)}, device {device}", flush=True)
 
     model = CrossEncoder(args.base, num_labels=1, max_length=args.max_length, device=device)
@@ -213,8 +227,13 @@ def train(args) -> None:
             loss, i = 0.0, 0
             for g in batch:
                 n = len(g[1])
-                loss = loss + torch.nn.functional.cross_entropy(
-                    logits[i:i + n].unsqueeze(0), torch.tensor([g[2]], device=device))
+                lg = logits[i:i + n].unsqueeze(0)
+                ce = torch.nn.functional.cross_entropy(lg, torch.tensor([g[2]], device=device))
+                if g[4] is not None:
+                    tp = torch.softmax(g[4].to(device).unsqueeze(0), -1)
+                    kd = torch.nn.functional.kl_div(torch.log_softmax(lg, -1), tp, reduction="batchmean")
+                    ce = (1 - args.distill_alpha) * ce + args.distill_alpha * kd
+                loss = loss + ce
                 i += n
             loss = loss / len(batch)
             lval = float(loss.detach().cpu())
@@ -277,6 +296,10 @@ def main() -> None:
     t.add_argument("--lr", type=float, default=3e-5)
     t.add_argument("--max-length", type=int, default=160)
     t.add_argument("--max-train", type=int, default=0)
+    t.add_argument("--window", type=int, default=300)
+    t.add_argument("--cand-chars", type=int, default=300)
+    t.add_argument("--teacher", default=None, help="CE path to distil from (KL on the group softmax)")
+    t.add_argument("--distill-alpha", type=float, default=0.7)
     t.add_argument("--max-minutes", type=float, default=50)
     t.add_argument("--patience", type=int, default=1)
     t.add_argument("--device", default=None)

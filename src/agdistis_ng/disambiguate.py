@@ -22,7 +22,9 @@ import scipy.sparse as sp
 from .dense import DenseIndex, encoder
 from .etypes import TYPE_FEATURES, MentionTyper, TypeIndex, encode_mentions, type_columns
 from .fastcoh import candidate_coherence, candidate_relation
+from .gnn import GNN_FEATURES, GnnIndex, gnn_columns
 from .graph import GraphVersion, Subgraph, bfs_subgraph, coherence, hits, pagerank
+from .graphfeat import GROUPS, GraphAux, TypeProfile, mw_relatedness, ppr_mass, type_coherence
 from .kb import ALT, LABEL, TYPE_OTHER, KnowledgeBase
 from .nif import Document, Mention
 from .text import clean_corporation_affix, heuristic_expansion, ngram_similarity, preprocess
@@ -59,6 +61,9 @@ class Settings:
     # IMPROVEMENT: graph-embedding coherence (scripts/build_fastrp.py): similarity between a
     # candidate and the other mentions' candidates even when no short path links them.
     kge_path: str | None = None
+    # IMPROVEMENT (off): multitask relational-SIGN entity embeddings (scripts/train_gnn.py): context-tower
+    # similarity to the candidate's z (gnn_sim/rank/gap) and embedding coherence with the other mentions.
+    gnn_path: str | None = None
     # IMPROVEMENT: two-stage ranking. A stage-1 model over CHEAP_FEATURES keeps the best
     # prune_k candidates per mention before the BFS and graph features.
     prune_model_path: str | None = None
@@ -85,6 +90,18 @@ class Settings:
     type_path: str | None = None
     # IMPROVEMENT: similarity of the candidate description to the WHOLE document (needs dense_path)
     doc_context: bool = False
+    # IMPROVEMENT (off = parity with the Rust engine): extra graph signals, a subset of
+    # ("pr", "mw", "ppr") = global PageRank, Milne-Witten relatedness, personalised PageRank
+    # (src/agdistis_ng/graphfeat.py; static artefacts from scripts/build_graph_aux.py in ``graph_dir``).
+    graph_extra: tuple[str, ...] = ()
+    graph_dir: str = "data/kb/graph"
+    mw_k: int = 5  # other mentions' candidates considered by MW: top-k by prior
+    mw_hub_cap: int = 20_000  # in-lists longer than this are intersected by binary search
+    ppr_iters: int = 8
+    ppr_alpha: float = 0.85
+    tcoh_path: str = "data/kb/types"  # class index for graph_extra "tc" (type coherence through class nodes)
+    # ablation: feature names removed from the ranker input (the model then has fewer columns)
+    drop_features: tuple[str, ...] = ()
 
 
 @dataclass
@@ -112,7 +129,8 @@ _PREDICT_THREADS = int(os.environ.get("AGDISTIS_PREDICT_THREADS", "-1"))  # -1 =
 MODEL_BOUND_SETTINGS = ("max_depth", "max_out_degree", "prior_k", "partial_names_k", "search_limit",
                         "threshold_trigram", "heuristic_expansion", "fuzzy_kind", "common_entities",
                         "dense_k", "context_chars", "dense_pool", "dense_pop", "dense_gate", "prune_k", "graph_mode",
-                        "coref", "coref_k", "team_path", "type_path", "doc_context")
+                        "coref", "coref_k", "team_path", "type_path", "doc_context",
+                        "graph_extra", "mw_k", "mw_hub_cap", "ppr_iters", "ppr_alpha", "tcoh_path", "gnn_path")
 
 
 def model_card_path(model_path: str) -> str:
@@ -132,8 +150,9 @@ def check_model_card(model_path: str, features: tuple[str, ...], settings: Setti
         raise ValueError(f"model {model_path} was trained on features {card['features']}, "
                          f"this code computes {list(features)}")
     default = lambda k: Settings.__dataclass_fields__[k].default  # cards from before a flag existed
-    diff = {k: (card["settings"].get(k, default(k)), getattr(settings, k)) for k in MODEL_BOUND_SETTINGS
-            if k not in ignore and card["settings"].get(k, default(k)) != getattr(settings, k)}
+    was = lambda k: tuple(v) if isinstance(v := card["settings"].get(k, default(k)), list) else v  # JSON lists
+    diff = {k: (was(k), getattr(settings, k)) for k in MODEL_BOUND_SETTINGS
+            if k not in ignore and was(k) != getattr(settings, k)}
     if diff:
         raise ValueError(f"settings differ from training (card, now): {diff}")
     if card.get("prune_model_sha256") or settings.prune_model_path:
@@ -144,6 +163,10 @@ def check_model_card(model_path: str, features: tuple[str, ...], settings: Setti
             raise ValueError("stage-1 pruning model differs from the one used in training")
     if bool(card.get("kge")) != bool(settings.kge_path):
         raise ValueError(f"model trained {'with' if card.get('kge') else 'without'} graph embeddings (kge_path)")
+    if card.get("gnn") or settings.gnn_path:
+        now = GnnIndex.load(settings.gnn_path).card.get("tower_sha256") if settings.gnn_path else None
+        if (card.get("gnn") or {}).get("tower_sha256") != now:
+            raise ValueError("gnn embedding / context tower differs from training")
     if card.get("dense_model") or settings.dense_path:
         now = json.loads((Path(settings.dense_path) / "card.json").read_text())["model"] if settings.dense_path else None
         if card.get("dense_model") != now:
@@ -185,6 +208,8 @@ class Disambiguator:
             DenseIndex.load(self.s.dense_path).encode_mentions(Document("w", "warm up", []))
         if self.s.kge_path:
             DenseIndex.load(self.s.kge_path)
+        if self.s.gnn_path:
+            GnnIndex.load(self.s.gnn_path)
         if self.s.algorithm == "ranker":
             self._model()
         del g
@@ -481,6 +506,7 @@ class Disambiguator:
     COREF_FEATURES = ("coref_has", "coref_cand", "coref_prior", "coref_rank", "coref_added", "coref_tokens")
     TEAM_FEATURES = ("cand_is_team", "mention_team_share", "doc_sportiness", "doc_digits")
     DOC_FEATURES = ("doc_sim", "doc_sim_gap")
+    GNN_FEATURES = GNN_FEATURES
     TYPE_FEATURES = TYPE_FEATURES
     SECOND_FEATURES = ("s1", "s1_gap", "p1", "coh2", "coh2_gap", "kge2", "kge2_gap", "type_agree", "team_agree")
     TAGS = ("NONE", "PER", "LOC", "ORG", "MISC")  # same codes as KnowledgeBase.COARSE
@@ -490,8 +516,11 @@ class Disambiguator:
         names = (self.FEATURES + (self.COREF_FEATURES if self.s.coref else ())
                  + (self.TEAM_FEATURES if self.s.team_path else ())
                  + (self.TYPE_FEATURES if self.s.type_path else ())
-                 + (self.DOC_FEATURES if self.s.doc_context else ()))
-        return names + (self.SECOND_FEATURES if stage == "second" else ())
+                 + (self.DOC_FEATURES if self.s.doc_context else ())
+                 + (self.GNN_FEATURES if self.s.gnn_path else ()))
+        names += tuple(f for grp in GROUPS if grp in self.s.graph_extra for f in GROUPS[grp])
+        names += self.SECOND_FEATURES if stage == "second" else ()
+        return tuple(f for f in names if f not in self.s.drop_features)
 
     def _model(self):
         if getattr(self, "_cb", None) is not None:
@@ -682,9 +711,10 @@ class Disambiguator:
                 from catboost import CatBoost
                 # stage 1 runs before the graph step: graph settings don't bind it
                 check_model_card(self.s.prune_model_path, self.CHEAP_FEATURES,
-                                 dataclasses.replace(self.s, prune_model_path=None),
+                                 dataclasses.replace(self.s, prune_model_path=None, gnn_path=None),
                                  ignore=("graph_mode", "prune_k", "max_depth", "max_out_degree", "coref", "coref_k",
-                                         "team_path", "type_path", "doc_context"))
+                                         "team_path", "type_path", "doc_context", "graph_extra", "mw_k", "mw_hub_cap",
+                                         "ppr_iters", "ppr_alpha", "tcoh_path", "gnn_path"))
                 cb = CatBoost()
                 cb.load_model(self.s.prune_model_path)
                 self._cb1 = cb
@@ -758,9 +788,86 @@ class Disambiguator:
                 kge_gap[lo:hi] = kge_coh[lo:hi].max() - kge_coh[lo:hi]
         if self.s.type_path:
             cols.update(self._type_columns(doc, cm, ent, groups))
+        if self.s.gnn_path:
+            gi = GnnIndex.load(self.s.gnn_path)
+            x = encode_mentions(encoder(gi.card.get("encoder", "minishlab/potion-base-8M")),
+                                [(doc.text, m.start, m.end) for m in doc.mentions], gi.card.get("window", 150))
+            cols.update(gnn_columns(gi, gi.context_vectors(x), cm, ent, pv, groups, len(per_mention)))
+        if self.s.graph_extra:
+            cols.update(self._extra_graph_columns(cm, ent, pv, groups, len(per_mention)))
         cols.update({"coherence": coh, "hits_auth": hits_col, "local_pagerank": pr_col,
                      "coherence_gap": coh_gap, "kge_coh": kge_coh, "kge_coh_w": kge_w, "kge_gap": kge_gap})
         return pairs, np.column_stack([cols[f] for f in self.feature_names()]).astype(np.float64)
+
+    def _aux(self) -> GraphAux:
+        if getattr(self, "_graph_aux", None) is None:
+            with self._load_lock:
+                if getattr(self, "_graph_aux", None) is None:
+                    self._graph_aux = GraphAux.load(self.s.graph_dir, self.kb.fingerprint())
+        return self._graph_aux
+
+    def _extra_graph_columns(self, cm: np.ndarray, ent: np.ndarray, pv: np.ndarray, groups,
+                             n_m: int) -> dict[str, np.ndarray]:
+        """Columns of ``graph_extra`` (see graphfeat.py); computed only for the groups asked for."""
+        aux = self._aux()
+        m = len(ent)
+        wanted = self.s.graph_extra
+        cols: dict[str, np.ndarray] = {}
+        w = np.maximum(pv, 1e-3)
+        present = np.zeros(n_m, dtype=bool)
+        present[np.unique(cm)] = True
+        mask = present[None, :] & ~(np.arange(n_m)[None, :] == cm[:, None])  # (pairs, mentions): other mentions
+        cnt = np.maximum(mask.sum(1), 1)
+        if "pr" in wanted:
+            pr = aux.pagerank[ent].astype(np.float64)
+            rank = np.empty(m)
+            for lo, hi in groups:
+                rank[lo:hi] = (pr[lo:hi][None, :] > pr[lo:hi][:, None]).sum(1)
+            cols.update({"log_pagerank": np.log(pr * aux.n + 1e-9), "pagerank_rank": rank})
+        if "mw" in wanted and n_m > 1:
+            sel = np.concatenate([lo + np.argsort(-pv[lo:hi], kind="stable")[: self.s.mw_k] for lo, hi in groups])
+            rel = mw_relatedness(aux, ent, ent[sel], self.s.mw_hub_cap)  # (pairs, selected)
+            best = np.zeros((m, n_m))
+            best_w = np.zeros((m, n_m))
+            sel_m = cm[sel]
+            for j in np.unique(sel_m):
+                c = np.flatnonzero(sel_m == j)
+                best[:, j] = rel[:, c].max(axis=1)
+                best_w[:, j] = (rel[:, c] * w[sel[c]]).max(axis=1)
+            mw = np.where(mask, best, 0).sum(1) / cnt
+            mww = np.where(mask, best_w, 0).sum(1) / cnt
+            gap = np.empty(m)
+            for lo, hi in groups:
+                gap[lo:hi] = mw[lo:hi].max() - mw[lo:hi]
+            cols.update({"mw_coh": mw, "mw_coh_w": mww, "mw_gap": gap})
+        elif "mw" in wanted:
+            cols.update({"mw_coh": np.zeros(m), "mw_coh_w": np.zeros(m), "mw_gap": np.zeros(m)})
+        if "ppr" in wanted:
+            score = np.zeros(m)
+            if n_m > 1:
+                g = getattr(self._tl, "graph", None) or self.kb.graph
+                u, inv = np.unique(ent, return_inverse=True)
+                restart = np.zeros((len(u), n_m))
+                for lo, hi in groups:  # restart of mention j: its candidates by prior, summing to 1
+                    np.add.at(restart[:, cm[lo]], inv[lo:hi], w[lo:hi] / w[lo:hi].sum())
+                x = ppr_mass(g, aux, u, restart, self.s.max_out_degree, self.s.ppr_iters, self.s.ppr_alpha)
+                score = np.log(np.where(mask, x[inv], 0).sum(1) + 1e-6)
+            gap = np.empty(m)
+            for lo, hi in groups:
+                gap[lo:hi] = score[lo:hi].max() - score[lo:hi]
+            cols.update({"ppr": score, "ppr_gap": gap})
+        if "tc" in wanted:
+            tc = np.zeros(m)
+            top = np.zeros(m)
+            if n_m > 1:
+                if getattr(self, "_tprof", None) is None:
+                    self._tprof = TypeProfile.load(self.s.tcoh_path)
+                tc, top = type_coherence(self._tprof, ent, cm, w, n_m, groups)
+            gap = np.empty(m)
+            for lo, hi in groups:
+                gap[lo:hi] = tc[lo:hi].max() - tc[lo:hi]
+            cols.update({"type_coh": tc, "type_coh_gap": gap, "type_coh_top": top})
+        return cols
 
     def second_columns(self, pairs: list[tuple[int, int]], n_mentions: int, s1: np.ndarray,
                        graph: GraphVersion | None = None) -> np.ndarray:

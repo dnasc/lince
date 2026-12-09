@@ -1,0 +1,155 @@
+{
+ "corpus": "kore50.ttl",
+ "kb": "wd5m.duckdb",
+ "settings": {
+  "kb": "data/kb/wd5m.duckdb",
+  "corpus": "data/corpus/kore50.ttl",
+  "wikidata": true,
+  "gold_map": "data/corpus/gold_wikidata.tsv",
+  "algorithm": "ranker",
+  "max_depth": 2,
+  "max_out_degree": 200,
+  "partial_names_k": 0,
+  "dense": "data/kb/dense/potion-base-8M",
+  "dense_k": 10,
+  "dense_pool": 5000,
+  "kge": "data/kb/kge/fastrp64",
+  "prune_model": "data/kb/prune_potion.cbm",
+  "prune_k": 10,
+  "graph_mode": "fast",
+  "prior_k": 30,
+  "beta": 2.0,
+  "model": "data/kb/ranker_ga_add_pr.cbm",
+  "coref": false,
+  "coref_k": 5,
+  "team": "data/kb/team",
+  "types": null,
+  "doc_context": false,
+  "model2": null,
+  "graph_extra": "pr",
+  "drop_features": "",
+  "memindex": true,
+  "json": "bench/results/graph/add_pr_kore50.json"
+ },
+ "docs": 50,
+ "mentions_in_kb": 141,
+ "accuracy": 0.5745,
+ "mentions_all": 144,
+ "accuracy_all_mentions": 0.5625,
+ "candidate_recall": 0.8298,
+ "no_candidate": 0,
+ "csr_load_s": 0.18,
+ "index_build_s": 0.4,
+ "index_mb": 1557,
+ "latency_ms": {
+  "p50": 9.5,
+  "p90": 17.8,
+  "max": 37.1,
+  "mean": 10.8
+ },
+ "stage_ms_p50": {
+  "candidates": 7.4,
+  "bfs": 0.04,
+  "rank": 1.6
+ },
+ "subgraph_p50": {
+  "nodes": 26,
+  "edges": 0
+ },
+ "subgraph_max": {
+  "nodes": 59,
+  "edges": 0
+ },
+ "sample_errors": [
+  [
+   "Steve",
+   "Q19837",
+   "Q483382",
+   10
+  ],
+  [
+   "Steve",
+   "Q181162",
+   "Q2532395",
+   10
+  ],
+  [
+   "Cairo",
+   "Q1148740",
+   "Q85",
+   10
+  ],
+  [
+   "Bill",
+   "Q5284",
+   "Q929589",
+   10
+  ],
+  [
+   "Steve",
+   "Q19837",
+   "Q6119718",
+   10
+  ],
+  [
+   "Bill",
+   "Q5284",
+   "Q929589",
+   10
+  ],
+  [
+   "Mango",
+   "Q136503",
+   "Q169",
+   10
+  ],
+  [
+   "Sam",
+   "Q363124",
+   "Q466704",
+   10
+  ],
+  [
+   "John",
+   "Q269214",
+   "Q44015",
+   10
+  ],
+  [
+   "Mars",
+   "Q31305",
+   "Q111",
+   10
+  ],
+  [
+   "Galaxy",
+   "Q16242180",
+   "Q1007573",
+   10
+  ],
+  [
+   "Bounty",
+   "Q895167",
+   "Q900379",
+   10
+  ],
+  [
+   "David",
+   "Q10520",
+   "Q41370",
+   10
+  ],
+  [
+   "Victoria",
+   "Q19810",
+   "Q9439",
+   10
+  ],
+  [
+   "David",
+   "Q10520",
+   "Q41370",
+   10
+  ]
+ ]
+}
