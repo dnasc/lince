@@ -118,9 +118,9 @@ class CrossEncoder:
     batch_size: int = 32
 
     def __post_init__(self) -> None:
-        from sentence_transformers import CrossEncoder as CE
+        from sentence_transformers import CrossEncoder
 
-        self.model = CE(self.path, device=self.device, max_length=self.max_length)
+        self.model = CrossEncoder(self.path, device=self.device, max_length=self.max_length)
 
     def score(self, pairs: Sequence[tuple[str, str]]) -> list[float]:
         """Raw logits (identity activation) for each (mention text, candidate text)."""

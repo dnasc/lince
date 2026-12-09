@@ -12,6 +12,7 @@ the ranker learns how much to trust the prior instead of trusting a table that m
 from __future__ import annotations
 
 import dataclasses
+import functools
 import hashlib
 import json
 import random
@@ -231,7 +232,7 @@ def train_project(  # noqa: PLR0915
     train_aug = drop_tags(train_docs, cfg["tag_dropout"], cfg["seed"])
 
     def features(settings: Settings, docs_train, docs_dev, stage: str):
-        make = lambda: Disambiguator(kb, settings)
+        make = functools.partial(Disambiguator, kb, settings)
         if crossfit:
             others: list[Document] = []
             for s in _prior_sources(project):
@@ -438,7 +439,7 @@ def evaluate_project(
                     )
     finally:
         kb.close()
-    pct = lambda q: float(np.percentile(lat, q)) if lat else float("nan")
+    p50, p90 = np.percentile(lat, [50, 90]).tolist() if lat else [float("nan")] * 2
     return {
         "corpus": str(corpus),
         "profile": profile,
@@ -450,8 +451,8 @@ def evaluate_project(
         "nil_mentions": nil,
         "nil_linked_anyway": nil_linked,
         "latency_ms": {
-            "p50": round(pct(50), 2),
-            "p90": round(pct(90), 2),
+            "p50": round(p50, 2),
+            "p90": round(p90, 2),
             "mean": round(statistics.mean(lat), 2) if lat else None,
         },
         "sample_errors": errors,

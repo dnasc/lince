@@ -63,7 +63,7 @@ def duck_hash(strings: Sequence[str]) -> np.ndarray:
         )
         if len(_hash_cache) + len(miss) > _HASH_CACHE_MAX:
             _hash_cache.clear()
-        _hash_cache.update(zip(miss, next(iter(res.values())).tolist()))
+        _hash_cache.update(zip(miss, next(iter(res.values())).tolist(), strict=True))
         if any(x not in _hash_cache for x in strings):  # cache was cleared by a huge batch
             res = (
                 _hasher()
@@ -262,9 +262,9 @@ class MemIndex:
             at = np.searchsorted(key_hash, kh[o], "right")
             key_hash = np.insert(key_hash, at, kh[o])
             key_lid = np.insert(key_lid, at, lids[o])
-            pairs = {(t, int(lid)) for r, lid in zip(rows, lids) for t in set(sql_tokens(r[2]))}
+            pairs = {(t, n_lab + j) for j, r in enumerate(rows) for t in set(sql_tokens(r[2]))}
             toks = sorted({t for t, _ in pairs})
-            th = dict(zip(toks, duck_hash(toks).tolist()))
+            th = dict(zip(toks, duck_hash(toks).tolist(), strict=True))
             add_h = np.array([th[t] for t, _ in pairs], dtype=np.uint64)
             add_l = np.array([lid for _, lid in pairs], dtype=np.int32)
             o = np.lexsort((add_l, add_h))
@@ -314,14 +314,14 @@ class MemIndex:
         out = []
         removed = self.overlay.removed
         keys = duck_hash([sql_key(t) for _, _, t in removed])
-        for (e, k, t), h in zip(removed, keys.tolist()):
+        for (e, k, t), h in zip(removed, keys.tolist(), strict=True):
             lo = np.searchsorted(self.key_hash, np.uint64(h), "left")
             hi = np.searchsorted(self.key_hash, np.uint64(h), "right")
             lids = self.key_lid[lo:hi]
             lids = lids[(self.l_entity[lids] == e) & (self.l_kind[lids] == k)]
             if len(lids):
                 texts = self.l_text.take(pa.array(lids)).to_pylist()
-                out += [int(x) for x, tx in zip(lids, texts) if tx == t]
+                out += [int(x) for x, tx in zip(lids, texts, strict=True) if tx == t]
         return np.array(sorted(set(out)), dtype=np.int32)
 
     # ----- lookups ------------------------------------------------------------------------------
@@ -333,13 +333,14 @@ class MemIndex:
         ents = self.l_entity[lids].tolist()
         kinds = self.l_kind[lids].tolist()
         rem = self.overlay.removed
-        return [(e, t, k) for e, t, k in zip(ents, texts, kinds) if not rem or (e, k, t) not in rem]
+        rows = zip(ents, texts, kinds, strict=True)
+        return [(e, t, k) for e, t, k in rows if not rem or (e, k, t) not in rem]
 
     def search_exact(self, queries: Sequence[str], kind: int) -> list[list[tuple[int, str]]]:
         keys = [sql_key(q) for q in queries]
         hashes = duck_hash(keys)
         out = []
-        for k, h in zip(keys, hashes.tolist()):
+        for k, h in zip(keys, hashes.tolist(), strict=True):
             if not k:
                 out.append([])
                 continue
@@ -367,9 +368,9 @@ class MemIndex:
     ) -> list[list[tuple[int, str]]]:
         qtoks = [sorted(set(sql_tokens(q))) for q in queries]
         all_toks = sorted({t for ts in qtoks for t in ts})
-        hmap = dict(zip(all_toks, duck_hash(all_toks).tolist()))
+        hmap = dict(zip(all_toks, duck_hash(all_toks).tolist(), strict=True))
         out = []
-        for q, ts in zip(queries, qtoks):
+        for q, ts in zip(queries, qtoks, strict=True):
             if not ts:
                 out.append([])
                 continue
@@ -437,13 +438,14 @@ class MemIndex:
         keys = [sql_key(q) for q in queries]
         hashes = duck_hash(keys)
         out = []
-        for key, h in zip(keys, hashes.tolist()):
+        for key, h in zip(keys, hashes.tolist(), strict=True):
             if not key or not len(self.pem_hash):
                 out.append([])
                 continue
             lo = np.searchsorted(self.pem_hash, np.uint64(h), "left")
             hi = min(np.searchsorted(self.pem_hash, np.uint64(h), "right"), lo + k)
-            out.append(list(zip(self.pem_entity[lo:hi].tolist(), self.pem_p[lo:hi].tolist())))
+            ents, ps = self.pem_entity[lo:hi].tolist(), self.pem_p[lo:hi].tolist()
+            out.append(list(zip(ents, ps, strict=True)))
         return out
 
     def entity_facts(self, ids: Iterable[int]) -> dict[int, tuple[int, bool, int]]:
@@ -465,7 +467,7 @@ class MemIndex:
         n = len(self.uri)
         base = [i for i in ids if i < n]
         out = (
-            dict(zip(base, self.uri.take(pa.array(base, type=pa.int64())).to_pylist()))
+            dict(zip(base, self.uri.take(pa.array(base, type=pa.int64())).to_pylist(), strict=True))
             if base
             else {}
         )

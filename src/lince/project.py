@@ -816,7 +816,7 @@ class Builder:
                 t0 = time.time()
                 try:
                     status, detail = getattr(self, f"_{name}")(kb, fp, force)
-                except _Unavailable as exc:
+                except _UnavailableError as exc:
                     status, detail = "unavailable", str(exc)
                 self.steps.append(Step(name, status, round(time.time() - t0, 1), detail))
                 self.log(f"[{name}] {status}{': ' + detail if detail else ''}")
@@ -917,7 +917,7 @@ class Builder:
     def _descriptions(self, kb, fp, force):
         pr = self.cfg["predicates"]
         if not pr["description"]:
-            raise _Unavailable("predicates.description is empty: no text for dense vectors")
+            raise _UnavailableError("predicates.description is empty: no text for dense vectors")
         params = {"pred": pr["description"], "language": self.cfg["language"]}
         if not force and self._fresh("descriptions", params, None):
             return "skipped", ""
@@ -965,7 +965,7 @@ class Builder:
             rows=len(rows),
         )
         if not rows:
-            raise _Unavailable(
+            raise _UnavailableError(
                 "no description literals matched (check predicates.description / language)"
             )
         return "built", f"{len(rows)} entities"
@@ -976,7 +976,7 @@ class Builder:
         if not (self.root / "descriptions.parquet").exists() or not self.manifest.get(
             "artefacts", {}
         ).get("descriptions", {}).get("rows"):
-            raise _Unavailable("needs descriptions")
+            raise _UnavailableError("needs descriptions")
         enc = self.cfg["encoder"]
         params = {
             "model": enc["model"],
@@ -1010,7 +1010,7 @@ class Builder:
     def _coarse_types(self, kb, fp, force):
         ct = self.cfg["coarse_types"]
         if not ct:
-            raise _Unavailable(
+            raise _UnavailableError(
                 "coarse_types is empty (map PER/ORG/LOC/MISC to class URIs to enable)"
             )
         params = {"classes": ct}
@@ -1030,7 +1030,7 @@ class Builder:
             return "skipped", ""
         n_types = kb.con.execute("SELECT count(*) FROM types").fetchone()[0]
         if not n_types:
-            raise _Unavailable("the KB has no type facts (predicates.type)")
+            raise _UnavailableError("the KB has no type facts (predicates.type)")
         from .build import build_type_index
 
         card = build_type_index(kb, self.path("types"), **params)
@@ -1091,7 +1091,7 @@ class Builder:
         self.log(f"[prior] aliases only: {out['pairs']} (mention, entity) pairs")
 
 
-class _Unavailable(Exception):
+class _UnavailableError(Exception):
     pass
 
 

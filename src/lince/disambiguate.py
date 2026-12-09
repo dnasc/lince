@@ -9,6 +9,7 @@ heuristicExpansionOn=true).
 from __future__ import annotations
 
 import dataclasses
+import functools
 import os
 import re
 import threading
@@ -193,14 +194,13 @@ def check_model_card(
             f"model {model_path} was trained on features {card['features']}, "
             f"this code computes {list(features)}"
         )
-    default = lambda k: Settings.__dataclass_fields__[k].default  # cards from before a flag existed
-    was = lambda k: (
-        tuple(v) if isinstance(v := card["settings"].get(k, default(k)), list) else v
-    )  # JSON lists
+    fields, old = Settings.__dataclass_fields__, card["settings"]  # old cards lack newer flags
+    was = {k: old.get(k, fields[k].default) for k in MODEL_BOUND_SETTINGS}
+    was = {k: tuple(v) if isinstance(v, list) else v for k, v in was.items()}  # JSON lists
     diff = {
-        k: (was(k), getattr(settings, k))
+        k: (was[k], getattr(settings, k))
         for k in MODEL_BOUND_SETTINGS
-        if k not in ignore and was(k) != getattr(settings, k)
+        if k not in ignore and was[k] != getattr(settings, k)
     }
     if diff:
         raise ValueError(f"settings differ from training (card, now): {diff}")
@@ -410,12 +410,12 @@ class Disambiguator:
         """Look up p(e|m) for the expanded label and the raw surface; add the top ``prior_k``."""
         idx = list(labels)
         fetch = max(self.s.prior_k, 100)
-        prior = lambda qs: self.kb.prior(qs, fetch)
+        prior = functools.partial(self.kb.prior, k=fetch)
         exp = self._cached(f"prior:{fetch}", [labels[i] for i in idx], prior)
         raw = self._cached(f"prior:{fetch}", [doc.mentions[i].surface for i in idx], prior)
         facts = self.kb.entity_facts(e for lst in exp + raw for e, _ in lst)
         priors: dict[tuple[int, int], float] = {}
-        for i, a, b in zip(idx, exp, raw):
+        for i, a, b in zip(idx, exp, raw, strict=True):
             merged: dict[int, float] = {}
             for e, p in a + b:
                 target, is_disamb, tflag = facts[e]
@@ -485,9 +485,9 @@ class Disambiguator:
         res = self.kb.search_tokens([labels[i] for i in idx], self.s.fuzzy_kind, limit=50_000)
         if self.s.fuzzy_kind != LABEL:
             res2 = self.kb.search_tokens([labels[i] for i in idx], LABEL, limit=50_000)
-            res = [a + b for a, b in zip(res, res2)]
+            res = [a + b for a, b in zip(res, res2, strict=True)]
         picked: dict[int, list[int]] = {}
-        for i, r in zip(idx, res):
+        for i, r in zip(idx, res, strict=True):
             ents = sorted({e for e, _ in r}, key=lambda e: -deg[e])
             picked[i] = ents[: self.s.partial_names_k * 3]  # headroom for filtered ones
         facts = self.kb.entity_facts(e for v in picked.values() for e in v)
@@ -520,7 +520,7 @@ class Disambiguator:
             res = compute([keys[j] for j in miss])
             if len(cache) > 200_000:
                 cache.clear()
-            for j, r in zip(miss, res):
+            for j, r in zip(miss, res, strict=True):
                 cache[(snap, name, keys[j])] = r
                 out[j] = r
         return out
@@ -561,7 +561,7 @@ class Disambiguator:
         """
         idx = list(labels)
         res = self._search([labels[i] for i in idx], kind, exact)
-        out = {i: [(e, lab, labels[i]) for e, lab in r] for i, r in zip(idx, res)}
+        out = {i: [(e, lab, labels[i]) for e, lab in r] for i, r in zip(idx, res, strict=True)}
         retry = {}
         for i in idx:
             if out[i]:
@@ -574,7 +574,7 @@ class Disambiguator:
         if retry:
             ridx = list(retry)
             res = self._search([retry[i] for i in ridx], kind, exact)
-            for i, r in zip(ridx, res):
+            for i, r in zip(ridx, res, strict=True):
                 out[i] = [(e, lab, retry[i]) for e, lab in r]
         return out
 
@@ -636,7 +636,7 @@ class Disambiguator:
     @staticmethod
     def _groups(cm: np.ndarray):
         bounds = np.flatnonzero(np.diff(cm)) + 1  # pairs are grouped by mention
-        return list(zip(np.r_[0, bounds], np.r_[bounds, len(cm)]))
+        return list(zip(np.r_[0, bounds], np.r_[bounds, len(cm)], strict=True))
 
     def _cheap_columns(  # noqa: PLR0915
         self, doc: Document, per_mention: list[list[int]], priors: dict
@@ -865,7 +865,7 @@ class Disambiguator:
             x, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS
         )
         by_m: dict[int, list[tuple[float, int, int]]] = {}
-        for k, ((mi, e), sc) in enumerate(zip(pairs, score)):
+        for k, ((mi, e), sc) in enumerate(zip(pairs, score, strict=True)):
             by_m.setdefault(mi, []).append((-sc, k, e))
         kept = [
             [e for _, _, e in sorted(by_m.get(mi, []))[: self.s.prune_k]]
@@ -880,7 +880,7 @@ class Disambiguator:
                 ]
         keep = {e for c in kept for e in c}
         # keep the original insertion order of candidates and seeds
-        kept = [[e for e in cands if e in set(k_)] for cands, k_ in zip(per_mention, kept)]
+        kept = [[e for e in c if e in set(k_)] for c, k_ in zip(per_mention, kept, strict=True)]
         return kept, [e for e in seeds if e in keep]
 
     def _features(
@@ -1169,7 +1169,7 @@ class Disambiguator:
                     pred = self._model2().predict(
                         x2, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS
                     )
-                pair_score = {pr: float(v) for pr, v in zip(pairs, pred)}
+                pair_score = {pr: float(v) for pr, v in zip(pairs, pred, strict=True)}
         elif self.s.algorithm in ("prior", "hybrid"):
             coh_pair: dict[tuple[int, int], float] = {}
             if self.s.algorithm == "hybrid":
@@ -1179,7 +1179,7 @@ class Disambiguator:
                     cm = np.array([mi for mi, _ in pairs])
                     coh = coherence(sub.adj, cl, cm, len(per_mention))
                     norm = max(1, len(per_mention) - 1)
-                    coh_pair = {pr: c / norm for pr, c in zip(pairs, coh.tolist())}
+                    coh_pair = {pr: c / norm for pr, c in zip(pairs, coh.tolist(), strict=True)}
             for mi, cands in enumerate(per_mention):
                 for e in cands:
                     p = priors.get((mi, e), 0.0)
@@ -1199,7 +1199,7 @@ class Disambiguator:
         uris = self.kb.uris(seeds)
         pos = {e: k for k, e in enumerate(seeds)}
         results = []
-        for mi, (m, cands) in enumerate(zip(doc.mentions, per_mention)):
+        for mi, (m, cands) in enumerate(zip(doc.mentions, per_mention, strict=True)):
             ranked = sorted(cands, key=lambda e: (-sc(mi, e), pos[e]))
             best = ranked[0] if ranked else None
             results.append(

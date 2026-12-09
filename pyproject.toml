@@ -66,14 +66,6 @@ src = ["src", "tests"]
 select = ["E", "W", "F", "I", "N", "UP", "B", "C4", "SIM", "C90", "PLR0915"]
 ignore = [
     "E501",  # line length is the formatter's job
-    # Ratchet (dev-kit adoption, 2026-12-09): debt that existed before the gate. Fix and delete a
-    # line; never add one. See docs/decisions.md.
-    "B905",  # zip() without strict= (46)
-    "N806", "N803",  # X / K style names in numeric code (43)
-    "E731",  # lambda assignment (12)
-    "E402",  # imports after sys.path setup in scripts (9)
-    "E741",  # ambiguous names l / I (5)
-    "N812", "N817", "N818",  # import aliases, exception names (6)
 ]
 
 [tool.ruff.lint.mccabe]
@@ -104,6 +96,15 @@ skip_covered = true
 fail_under = 80
 
 [tool.ruff.lint.per-file-ignores]
+# Ratchet (dev-kit adoption, 2026-12-09): debt that existed before the gate, now only outside src.
+# B905 zip() without strict=, N806/N803 X / K names in numeric code, E731 lambda assignment, E402
+# imports after sys.path setup, E741 names l / I, N812 import aliases. Fix and delete; never add.
+# See docs/decisions.md.
+"bench/*" = ["B905", "N806", "N803", "E731", "E402", "E741"]
+"scripts/*" = ["B905", "N806", "E731", "E741", "N812"]
+"spike/**" = ["B905", "N806", "N812"]
+"tests/*" = ["B905", "N806", "E402", "E741", "N812"]
+"examples/**" = ["N806"]
 "bench/embed_bench.py" = ["BLE001", "SIM115", "PLW1510"]
 "scripts/build_pem.py" = ["BLE001"]
 "bench/fastcoh_bench.py" = ["B023"]
