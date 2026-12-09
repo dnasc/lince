@@ -99,9 +99,15 @@ lince build config.yaml                        # KB, descriptions, dense vectors
 lince prior build/kg train.jsonl               # p(e|m) from aliases + editorial links / tags
 lince train build/kg train.jsonl --dev dev.jsonl
 lince evaluate build/kg test.jsonl --profiles classic,fast
+lince --project build/kg annotate docs.parquet out/   # bulk: pre-marked mentions in, partitioned Parquet out
 lince serve --project build/kg --profile fast  # profiles: classic | fast | quality
 make -C examples/toy_kg all                          # the whole thing on a Portuguese toy KG (~10 s)
 ```
+
+Annotated corpora are JSONL or Parquet with the same schema (the reader picks by extension or directory;
+`lince convert corpus in.jsonl out.parquet`). Use JSONL for small, hand-reviewed corpora and Parquet for
+large inputs and all bulk output; `lince annotate` streams either into `part-NNNNN.parquet` files with the
+Rust engine when the profile allows it and prints docs/s.
 
 Profiles replace the flag soup: `classic` is AGDISTIS (no training), `fast` the trained two-stage ranker,
 `quality` adds an optional cross-encoder; explicit flags still override them. Step-by-step guide, config

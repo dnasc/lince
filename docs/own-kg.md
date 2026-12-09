@@ -19,7 +19,7 @@ for `classic` (AGDISTIS, no training) and 0.97 for `fast` (trained ranker).
 | names | a label predicate (exact match) and optionally an alias predicate (fuzzy match) | everything |
 | descriptions (optional) | a text predicate | dense context vectors |
 | types (optional) | `rdf:type` or a P31-like predicate, optionally a subclass-of predicate | coarse / fine types |
-| an annotated corpus (optional) | JSONL: texts with mentions linked to your entity URIs | `prior`, `train` |
+| an annotated corpus (optional) | JSONL or Parquet: texts with mentions linked to your entity URIs | `prior`, `train` |
 
 Without a corpus you get the `classic` profile. With one you get the trained `fast` profile.
 Articles that already carry editorial tags or links to your entities are a corpus (section 6).
@@ -31,6 +31,7 @@ lince build config.yaml                          # KB + artefacts + manifest.jso
 lince prior  build/kg train.jsonl                # p(e|m) from aliases + your corpus
 lince train  build/kg train.jsonl --dev dev.jsonl
 lince evaluate build/kg test.jsonl --profiles classic,fast
+lince --project build/kg annotate docs.parquet out/   # batch: link pre-marked mentions, partitioned Parquet out
 lince serve --project build/kg --profile fast    # POST /disambiguate
 lince disambiguate --project build/kg --profile classic "<entity>Santos</entity> venceu."
 lince info build/kg                              # manifest summary + which profiles are ready
@@ -163,7 +164,9 @@ results, trace = dis.run(Document.from_annotated("O <entity>Santos</entity> venc
 
 ## 6. Supervision: corpus, prior, training
 
-### Corpus format (JSONL)
+### Corpus format (JSONL or Parquet)
+
+One logical schema, two encodings. JSONL, one document per line:
 
 ```json
 {"id": "d1", "text": "O Santos venceu o Palmeiras.",
@@ -173,11 +176,59 @@ results, trace = dis.run(Document.from_annotated("O <entity>Santos</entity> venc
 ```
 
 `start`/`end` are code-point offsets (end exclusive); `surface` is optional but checked against the text;
-`tag` (PER / ORG / LOC / MISC) is optional; `entity` is the gold URI in your namespace, or `null` for
-"not in the KG" (the mention is kept for evaluation, skipped by the prior and counted as negatives
-in training). `lince.corpus` reads and writes it (`read_jsonl`, `write_jsonl`); converters exist for
-AIDA-CoNLL (`lince convert aida train out.jsonl`) and NIF (`convert nif file.ttl out.jsonl`).
-Keep train / dev / test as separate files and split by document, ideally by date.
+`tag` (PER / ORG / LOC / MISC) is optional; `entity` (alias `gold`) is the gold URI in your namespace, or
+`null` for "not in the KG" (the mention is kept for evaluation, skipped by the prior and counted as
+negatives in training).
+
+Parquet has one row per document and the mentions as a nested list:
+
+```
+id: string, text: string,
+mentions: list<struct<start: int32, end: int32, surface: string, tag: string, entity: string>>
+```
+
+`tag`, `entity` and `surface` may be null, and for inputs the whole struct may carry only `start` and
+`end`. JSONL to Parquet to JSONL is lossless.
+
+Everything that takes a corpus (`prior`, `train`, `evaluate`, `annotate`, `lince experiment`, the
+feature cache) goes through `lince.corpus.read_corpus` / `iter_corpus`, which pick the format from the
+path: `x.jsonl`, `x.jsonl.gz`, `x.parquet`, or a directory (any Parquet files below it, in path order, e.g. a
+partitioned dataset or the output of `annotate`). The feature cache keys on the file contents (for a
+directory, on the names and contents of its files). Convert with
+`lince convert corpus in.jsonl out.parquet` (and back); the converters for AIDA-CoNLL
+(`lince convert aida train out.parquet`) and NIF (`convert nif file.ttl out.jsonl`) choose the format by the
+output extension. From Python: `read_corpus`, `iter_corpus`, `write_corpus`, `write_jsonl`, `write_parquet`.
+
+Which one: JSONL for small, hand-reviewed corpora (it diffs and edits by hand, and fits in git); Parquet
+for large inputs and for all bulk output (compressed, columnar, streamable, partitionable). Keep train /
+dev / test as separate files and split by document, ideally by date.
+
+### Batch annotation
+
+```bash
+lince --project build/kg annotate articles.parquet out/ [--profile fast] [--batch-size 256] \
+      [--threads N] [--partition-rows 100000] [--resume] [--engine auto|rust|python] [--no-text]
+```
+
+The input is a corpus in either format with the mentions already marked (`start`/`end`; `entity`, `tag`
+and `surface` optional). The output directory gets `part-00000.parquet`, `part-00001.parquet`, ... with
+`--partition-rows` documents each, same rows as the input plus the predictions:
+
+```
+id: string, text: string,            # text omitted with --no-text
+mentions: list<struct<start, end, surface, tag, entity,    # the input's, entity = gold or null
+                      uri: string,          # predicted entity, null = NIL
+                      score: float64,       # ranker score (profile-dependent scale)
+                      n_candidates: int32>> # candidates ranked for the mention (Python engine; null with Rust)
+```
+
+It streams: the input is read in batches and each part is written with its own Parquet writer, so memory
+does not grow with the corpus. The Rust engine (`annotate_batch`, all cores) runs when the profile is `fast`
+and the KB has no delta overlay; with a dense stage it needs the local model2vec directory (`--model-dir`). Otherwise (`classic`, `quality`, a delta overlay, a hash encoder, ...)
+the Python disambiguator runs on `--threads` threads, and the reason is logged. `--resume` keeps the parts
+already written (same input contents, profile and `--partition-rows`) and continues after them; parts are
+written under a temporary name and renamed, so a killed run never leaves a half part. The command prints
+the throughput (documents per second) at the end.
 
 ### Plugging in an editorial-tag corpus
 
@@ -274,7 +325,7 @@ Wikipedia leads and its types from the Wikidata class graph. For your KG:
 * The mention typer (`type_path`), team flags (`team_path`) and the GNN (`gnn_path`) are not part of the
   project workflow.
 * `bench/train_ranker.py` and `bench/evaluate.py` still read AIDA and Wikidata ids; use `train` / `evaluate`
-  on JSONL (AIDA converts with `lince convert aida`).
+  on JSONL or Parquet (AIDA converts with `lince convert aida`).
 * The default model name is English; the label-cleaning rules (corporation affixes, "'s" retries) are
   English heuristics from AGDISTIS and are harmless but irrelevant for Portuguese. The classic
   type whitelist (DBpedia ontology) is off in projects (`common_entities=True`).
