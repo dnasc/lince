@@ -92,12 +92,12 @@ def _main(argv: list[str] | None = None) -> None:
     p.add_argument("--force", action="store_true", help="rebuild even when inputs are unchanged")
     p.add_argument("--only", default=None, help="comma-separated artefacts: " + ", ".join(ARTEFACTS))
 
-    p = sub.add_parser("prior", help="p(e|m) from aliases + annotated JSONL corpora (editorial links, tags)")
+    p = sub.add_parser("prior", help="p(e|m) from aliases + annotated corpora (JSONL or Parquet; editorial links, tags)")
     p.add_argument("project_dir")
-    p.add_argument("corpora", nargs="*", help="JSONL files (none: aliases only)")
+    p.add_argument("corpora", nargs="*", help="JSONL / Parquet corpora (none: aliases only)")
     p.add_argument("--alias-weight", type=float, default=None)
 
-    p = sub.add_parser("train", help="train the prune model and the ranker on an annotated JSONL corpus")
+    p = sub.add_parser("train", help="train the prune model and the ranker on an annotated corpus (JSONL or Parquet)")
     p.add_argument("project_dir")
     p.add_argument("train")
     p.add_argument("--dev", default=None, help="JSONL for early stopping (default: every 5th training doc)")
@@ -106,10 +106,22 @@ def _main(argv: list[str] | None = None) -> None:
     p.add_argument("--prior-folds", type=int, default=None, help="cross-fit the prior when built from the training data")
     p.add_argument("--threads", type=int, default=None)
 
-    p = sub.add_parser("evaluate", help="accuracy of profiles on an annotated JSONL corpus")
+    p = sub.add_parser("evaluate", help="accuracy of profiles on an annotated corpus (JSONL or Parquet)")
     p.add_argument("project_dir")
     p.add_argument("corpus")
     p.add_argument("--profiles", default="classic,fast", help="comma-separated profiles to compare")
+
+    p = sub.add_parser("annotate", help="batch-link pre-marked mentions (JSONL or Parquet) into partitioned Parquet")
+    p.add_argument("input", help="annotated corpus: .jsonl, .jsonl.gz, .parquet or a directory of Parquet files")
+    p.add_argument("output_dir", help="directory for part-00000.parquet, ...")
+    p.add_argument("--batch-size", type=int, default=256, help="documents per engine call (default 256)")
+    p.add_argument("--threads", type=int, default=None, help="worker threads (default: all cores)")
+    p.add_argument("--partition-rows", type=int, default=100_000, help="documents per output part (default 100000)")
+    p.add_argument("--resume", action="store_true", help="keep the parts already written (same input and settings)")
+    p.add_argument("--engine", choices=["auto", "rust", "python"], default="auto",
+                   help="auto: Rust when the profile and KB allow it, else Python")
+    p.add_argument("--model-dir", default=None, help="local model2vec directory (Rust engine with a dense stage)")
+    p.add_argument("--no-text", action="store_true", help="leave the document text out of the output")
 
     p = sub.add_parser("refresh", help="after a delta: extend dense/FastRP/graph-aux rows, coarse types and prior")
     p.add_argument("project_dir")
@@ -118,10 +130,10 @@ def _main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("info", help="manifest summary and readiness of each profile")
     p.add_argument("project_dir")
 
-    p = sub.add_parser("convert", help="convert a benchmark corpus to the JSONL format")
-    p.add_argument("source", choices=["aida", "nif"])
-    p.add_argument("input", help="aida: split (train|testa|testb); nif: Turtle file")
-    p.add_argument("output")
+    p = sub.add_parser("convert", help="convert a benchmark corpus (or any corpus file) to JSONL or Parquet")
+    p.add_argument("source", choices=["aida", "nif", "corpus"])
+    p.add_argument("input", help="aida: split (train|testa|testb); nif: Turtle file; corpus: JSONL / Parquet")
+    p.add_argument("output", help="format by extension: .parquet, otherwise JSONL (.jsonl, .jsonl.gz)")
     p.add_argument("--root", default="data/corpus/aida", help="aida: folder with the parquet files")
 
     p = sub.add_parser("ingest", help="build a KB from N-Triples (or Wikidata5M with --wd5m)")
@@ -181,7 +193,7 @@ def _main(argv: list[str] | None = None) -> None:
     if args.cmd in ("experiment", "features"):
         _experiment_command(args)
         return
-    if args.cmd in ("build", "prior", "train", "evaluate", "refresh", "info", "convert"):
+    if args.cmd in ("build", "prior", "train", "evaluate", "annotate", "refresh", "info", "convert"):
         _project_command(args)
         return
     if args.project and args.wikidata:
@@ -325,9 +337,10 @@ def _project_command(args) -> None:
             _json({"project": str(proj.root), "steps": [dataclasses.asdict(x) for x in steps],
                    "profiles": proj.describe()["profiles"]})
         elif args.cmd == "convert":
-            from .corpus import aida_to_jsonl, nif_to_jsonl
+            from .corpus import aida_to_jsonl, corpus_to_corpus, nif_to_jsonl
             n = (aida_to_jsonl(args.input, args.output, args.root) if args.source == "aida"
-                 else nif_to_jsonl(args.input, args.output))
+                 else nif_to_jsonl(args.input, args.output) if args.source == "nif"
+                 else corpus_to_corpus(args.input, args.output))
             print(f"{n} documents -> {args.output}")
         elif args.cmd == "prior":
             from .training import build_prior
@@ -341,6 +354,16 @@ def _project_command(args) -> None:
             from .training import evaluate_project
             proj = Project.open(args.project_dir)
             _json({p: evaluate_project(proj, args.corpus, p) for p in args.profiles.split(",") if p})
+        elif args.cmd == "annotate":
+            from .annotate import annotate_corpus
+            if not args.project:
+                raise SystemExit("error: annotate needs --project DIR")
+            res = annotate_corpus(args.project, args.input, args.output_dir, args.profile, args.batch_size,
+                                  args.threads, args.partition_rows, args.resume, args.engine, args.model_dir,
+                                  not args.no_text, log=log)
+            _json(res)
+            print(f"{res['docs']} docs, {res['mentions']} mentions in {res['seconds']} s: "
+                  f"{res['docs_per_s']} docs/s ({res['engine']} engine)")
         elif args.cmd == "refresh":
             _json(Project.open(args.project_dir).refresh(compact=args.compact, log=log))
         elif args.cmd == "info":
