@@ -13,3 +13,4 @@ data/corpus/aida/
 catboost_info/
 
 rust/**/target/
+.claude/worktrees/

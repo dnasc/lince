@@ -39,7 +39,7 @@ def cache_path(corpus: str) -> Path:
     return CACHE / f"{name}.pkl"
 
 
-def build_disambiguator(kb_path: str):
+def build_disambiguator(kb_path: str, ranker: str | None = None):
     from agdistis_ng.adapters import WIKIDATA
     from agdistis_ng.disambiguate import Disambiguator, Settings
     from agdistis_ng.kb import LABEL, KnowledgeBase
@@ -54,6 +54,9 @@ def build_disambiguator(kb_path: str):
         kge_path="data/kb/kge/fastrp64", prune_model_path="data/kb/prune_potion.cbm", prune_k=10,
         graph_mode="fast", team_path="data/kb/team",
     )
+    if ranker:  # settings (features, optional indexes) come from the model card
+        from combo_eval import settings_of
+        s = settings_of(ranker)
     return kb, Disambiguator(kb, s)
 
 
@@ -97,7 +100,10 @@ def entity_texts(kb, uris: set[str]) -> dict[str, tuple[str, str]]:
 
 
 def dump(args) -> None:
-    kb, dis = build_disambiguator(args.kb)
+    global CACHE
+    if args.cache_dir:
+        CACHE = Path(args.cache_dir)
+    kb, dis = build_disambiguator(args.kb, args.ranker)
     CACHE.mkdir(parents=True, exist_ok=True)
     for corpus in args.splits:
         docs, gold_map = load_docs(corpus)
@@ -283,6 +289,9 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("dump")
     d.add_argument("--kb", default="data/kb/wd5m.duckdb")
+    d.add_argument("--ranker", default=None, help="first-pass model; its card supplies the Settings "
+                   "(default: the hard-coded team_yeti config)")
+    d.add_argument("--cache-dir", default=None, help="where to write the dumps (default .tmp/rerank)")
     d.add_argument("--splits", nargs="+",
                    default=["aida:train", "aida:testa", "aida:testb",
                             "data/corpus/kore50.ttl", "data/corpus/reuters128.ttl"])

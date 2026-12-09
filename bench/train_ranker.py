@@ -157,6 +157,11 @@ def main() -> None:
     ap.add_argument("--all-groups", action="store_true", help="compute/cache every graph group, then select columns")
     ap.add_argument("--drop-features", default="", help="ablation: comma-separated feature names to leave out")
     ap.add_argument("--seed", type=int, default=0, help="CatBoost seed (noise estimates)")
+    ap.add_argument("--seeds", default="", help="comma-separated seeds: train one model per seed on the same "
+                    "features, written to OUT with _s<seed> before the extension")
+    ap.add_argument("--use", default=None,
+                    help="with --all-groups: subset of {gnn,types,doc} actually used (the others are in the "
+                    "cached feature pool but their columns are dropped), so configs share one feature build")
     ap.add_argument("--no-cache", action="store_true")
     args = ap.parse_args()
 
@@ -172,6 +177,12 @@ def main() -> None:
         graph_extra=tuple(GROUPS) if sliced else ()))  # features are cached with every group
     split = lambda v: tuple(x for x in v.split(",") if x)
     wanted = dataclasses.replace(dis.s, graph_extra=split(args.graph_extra), drop_features=split(args.drop_features))
+    if args.use is not None:
+        use = set(split(args.use))
+        wanted = dataclasses.replace(
+            wanted, gnn_path=wanted.gnn_path if "gnn" in use else None,
+            type_path=wanted.type_path if "types" in use else None,
+            doc_context=wanted.doc_context and "doc" in use)
     cache = not args.no_cache
     xtr, ytr, gtr, _, str_ = build(dis, kb, "train", args.tag_dropout, args.stage, cache)
     xva, yva, gva, _, sva = build(dis, kb, "testa", args.tag_dropout, args.stage, cache)
@@ -205,44 +216,50 @@ def main() -> None:
 
         xtr, xva = stack(xtr, s1_tr, str_), stack(xva, s1_va, sva)
         feats = list(dis.feature_names("second"))
-    model = fit(args, xtr, ytr, gtr, xva, yva, gva, feats)
-    model.save_model(args.out)
-    acc_va, n_va = mention_accuracy(model, xva, yva, gva)
-    imp = sorted(zip(feats, model.get_feature_importance(type="PredictionValuesChange")), key=lambda t: -t[1])
-    out = {"model": args.out, "best_iteration": model.get_best_iteration(),
-           "testa_accuracy_given_gold_in_candidates": round(acc_va, 4), "testa_mentions": n_va,
-           "feature_importance": [(k, round(v, 1)) for k, v in imp]}
-    git = subprocess.run(["git", "rev-parse", "--short", "HEAD"], check=False, capture_output=True, text=True).stdout.strip()
-    dirty = bool(subprocess.run(["git", "status", "--porcelain", "src", "bench"],
-                                check=False, capture_output=True, text=True).stdout.strip())
-    card = {
-        "features": feats,
-        "stage": args.stage,
-        "prune_model_sha256": hashlib.sha256(Path(args.prune_model).read_bytes()).hexdigest()
-        if args.prune_model else None,
-        "settings": dataclasses.asdict(dis.s),
-        "kb": {"path": args.kb, "fingerprint": kb.fingerprint()},
-        "dense_model": json.loads(Path(args.dense, "card.json").read_text())["model"] if args.dense else None,
-        "kge": json.loads(Path(args.kge, "card.json").read_text()) if args.kge else None,
-        "team": json.loads(Path(args.team, "card.json").read_text()) if args.team else None,
-        "gnn": {k: v for k, v in json.loads(Path(args.gnn, "card.json").read_text()).items() if k != "train_args"}
-        if args.gnn else None,
-        "types": {"index": json.loads(Path(args.types, "card.json").read_text()),
-                  "typer": json.loads(Path(args.types, "typer", "card.json").read_text())} if args.types else None,
-        "loss": args.loss,
-        "first_model_sha256": first_sha,
-        "oof_folds": args.folds if args.second_from else None,
-        "train": {"data": "AIDA-CoNLL train", "early_stopping": "AIDA-CoNLL testa",
-                  "pairs": len(ytr), "iterations": args.iterations,
-                  "tag_dropout": args.tag_dropout, "seed": args.seed},
-        "code": {"git": git, "dirty": dirty},
-        "sha256": hashlib.sha256(Path(args.out).read_bytes()).hexdigest(),
-        "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        **out,
-    }
-    with open(model_card_path(args.out), "w") as f:
-        json.dump(card, f, indent=1)
-    print(json.dumps(out, indent=1))
+    base_out = args.out
+    seeds = [int(x) for x in args.seeds.split(',') if x] or [None]
+    for sd in seeds:
+        if sd is not None:
+            args.seed = sd
+            args.out = str(Path(base_out).with_name(Path(base_out).stem + f'_s{sd}' + Path(base_out).suffix))
+        model = fit(args, xtr, ytr, gtr, xva, yva, gva, feats)
+        model.save_model(args.out)
+        acc_va, n_va = mention_accuracy(model, xva, yva, gva)
+        imp = sorted(zip(feats, model.get_feature_importance(type="PredictionValuesChange")), key=lambda t: -t[1])
+        out = {"model": args.out, "best_iteration": model.get_best_iteration(),
+               "testa_accuracy_given_gold_in_candidates": round(acc_va, 4), "testa_mentions": n_va,
+               "feature_importance": [(k, round(v, 1)) for k, v in imp]}
+        git = subprocess.run(["git", "rev-parse", "--short", "HEAD"], check=False, capture_output=True, text=True).stdout.strip()
+        dirty = bool(subprocess.run(["git", "status", "--porcelain", "src", "bench"],
+                                    check=False, capture_output=True, text=True).stdout.strip())
+        card = {
+            "features": feats,
+            "stage": args.stage,
+            "prune_model_sha256": hashlib.sha256(Path(args.prune_model).read_bytes()).hexdigest()
+            if args.prune_model else None,
+            "settings": dataclasses.asdict(dis.s),
+            "kb": {"path": args.kb, "fingerprint": kb.fingerprint()},
+            "dense_model": json.loads(Path(args.dense, "card.json").read_text())["model"] if args.dense else None,
+            "kge": json.loads(Path(args.kge, "card.json").read_text()) if args.kge else None,
+            "team": json.loads(Path(args.team, "card.json").read_text()) if dis.s.team_path else None,
+            "gnn": {k: v for k, v in json.loads(Path(args.gnn, "card.json").read_text()).items() if k != "train_args"}
+            if dis.s.gnn_path else None,
+            "types": {"index": json.loads(Path(args.types, "card.json").read_text()),
+                      "typer": json.loads(Path(args.types, "typer", "card.json").read_text())} if dis.s.type_path else None,
+            "loss": args.loss,
+            "first_model_sha256": first_sha,
+            "oof_folds": args.folds if args.second_from else None,
+            "train": {"data": "AIDA-CoNLL train", "early_stopping": "AIDA-CoNLL testa",
+                      "pairs": len(ytr), "iterations": args.iterations,
+                      "tag_dropout": args.tag_dropout, "seed": args.seed},
+            "code": {"git": git, "dirty": dirty},
+            "sha256": hashlib.sha256(Path(args.out).read_bytes()).hexdigest(),
+            "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            **out,
+        }
+        with open(model_card_path(args.out), "w") as f:
+            json.dump(card, f, indent=1)
+        print(json.dumps(out, indent=1))
 
 
 if __name__ == "__main__":

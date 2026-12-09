@@ -1,0 +1,398 @@
+{
+ "A@0": {
+  "testa": {
+   "n": 4695,
+   "correct": 4314,
+   "acc": 0.9188
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3899,
+   "acc": 0.8821
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 77,
+   "acc": 0.5461
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 477,
+   "acc": 0.7706
+  }
+ },
+ "A@1": {
+  "testa": {
+   "n": 4695,
+   "correct": 4307,
+   "acc": 0.9174
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3899,
+   "acc": 0.8821
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 78,
+   "acc": 0.5532
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 475,
+   "acc": 0.7674
+  }
+ },
+ "A@2": {
+  "testa": {
+   "n": 4695,
+   "correct": 4310,
+   "acc": 0.918
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3898,
+   "acc": 0.8819
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 74,
+   "acc": 0.5248
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 477,
+   "acc": 0.7706
+  }
+ },
+ "B@0": {
+  "testa": {
+   "n": 4695,
+   "correct": 4311,
+   "acc": 0.9182
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3997,
+   "acc": 0.9043
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 87,
+   "acc": 0.617
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 485,
+   "acc": 0.7835
+  }
+ },
+ "B@1": {
+  "testa": {
+   "n": 4695,
+   "correct": 4297,
+   "acc": 0.9152
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3987,
+   "acc": 0.902
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 81,
+   "acc": 0.5745
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 484,
+   "acc": 0.7819
+  }
+ },
+ "B@2": {
+  "testa": {
+   "n": 4695,
+   "correct": 4292,
+   "acc": 0.9142
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3975,
+   "acc": 0.8993
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 81,
+   "acc": 0.5745
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 475,
+   "acc": 0.7674
+  }
+ },
+ "C@0": {
+  "testa": {
+   "n": 4695,
+   "correct": 4315,
+   "acc": 0.9191
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3991,
+   "acc": 0.9029
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 86,
+   "acc": 0.6099
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 482,
+   "acc": 0.7787
+  }
+ },
+ "C@1": {
+  "testa": {
+   "n": 4695,
+   "correct": 4326,
+   "acc": 0.9214
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3975,
+   "acc": 0.8993
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 82,
+   "acc": 0.5816
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 485,
+   "acc": 0.7835
+  }
+ },
+ "C@2": {
+  "testa": {
+   "n": 4695,
+   "correct": 4336,
+   "acc": 0.9235
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3985,
+   "acc": 0.9016
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 85,
+   "acc": 0.6028
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 481,
+   "acc": 0.7771
+  }
+ },
+ "D@0": {
+  "testa": {
+   "n": 4695,
+   "correct": 4313,
+   "acc": 0.9186
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3972,
+   "acc": 0.8986
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 83,
+   "acc": 0.5887
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 493,
+   "acc": 0.7964
+  }
+ },
+ "D@1": {
+  "testa": {
+   "n": 4695,
+   "correct": 4332,
+   "acc": 0.9227
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3994,
+   "acc": 0.9036
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 80,
+   "acc": 0.5674
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 497,
+   "acc": 0.8029
+  }
+ },
+ "D@2": {
+  "testa": {
+   "n": 4695,
+   "correct": 4309,
+   "acc": 0.9178
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3970,
+   "acc": 0.8982
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 82,
+   "acc": 0.5816
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 487,
+   "acc": 0.7868
+  }
+ },
+ "E@0": {
+  "testa": {
+   "n": 4695,
+   "correct": 4317,
+   "acc": 0.9195
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3992,
+   "acc": 0.9032
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 87,
+   "acc": 0.617
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 490,
+   "acc": 0.7916
+  }
+ },
+ "E@1": {
+  "testa": {
+   "n": 4695,
+   "correct": 4321,
+   "acc": 0.9203
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3986,
+   "acc": 0.9018
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 85,
+   "acc": 0.6028
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 487,
+   "acc": 0.7868
+  }
+ },
+ "E@2": {
+  "testa": {
+   "n": 4695,
+   "correct": 4326,
+   "acc": 0.9214
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 4002,
+   "acc": 0.9054
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 83,
+   "acc": 0.5887
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 488,
+   "acc": 0.7884
+  }
+ },
+ "F@0": {
+  "testa": {
+   "n": 4695,
+   "correct": 4327,
+   "acc": 0.9216
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3987,
+   "acc": 0.902
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 85,
+   "acc": 0.6028
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 483,
+   "acc": 0.7803
+  }
+ },
+ "F@1": {
+  "testa": {
+   "n": 4695,
+   "correct": 4317,
+   "acc": 0.9195
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3985,
+   "acc": 0.9016
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 85,
+   "acc": 0.6028
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 480,
+   "acc": 0.7754
+  }
+ },
+ "F@2": {
+  "testa": {
+   "n": 4695,
+   "correct": 4308,
+   "acc": 0.9176
+  },
+  "testb": {
+   "n": 4420,
+   "correct": 3971,
+   "acc": 0.8984
+  },
+  "kore50": {
+   "n": 141,
+   "correct": 84,
+   "acc": 0.5957
+  },
+  "reuters128": {
+   "n": 619,
+   "correct": 471,
+   "acc": 0.7609
+  }
+ }
+}
