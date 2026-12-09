@@ -11,7 +11,9 @@ and type check was a separate index query.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
+import os
 import threading
 import time
 from collections.abc import Iterable, Sequence
@@ -64,8 +66,11 @@ CREATE TABLE IF NOT EXISTS predicates (id INTEGER PRIMARY KEY, uri VARCHAR UNIQU
 CREATE TABLE IF NOT EXISTS edges (src INTEGER, pred INTEGER, dst INTEGER);
 CREATE TABLE IF NOT EXISTS pem (key VARCHAR, entity INTEGER, count DOUBLE, p DOUBLE);
 CREATE TABLE IF NOT EXISTS versions (
-  version INTEGER, created TIMESTAMP, added BIGINT, removed BIGINT, note VARCHAR);
+  version INTEGER, created TIMESTAMP, added BIGINT, removed BIGINT, note VARCHAR, batch_id VARCHAR);
 """
+# Files created before the batch_id column existed: added on the first read-write open.
+KEEP_RECORDS = 50  # delta records kept for followers; one further behind reloads from DuckDB
+MIGRATIONS = ("ALTER TABLE versions ADD COLUMN IF NOT EXISTS batch_id VARCHAR",)
 
 # Lucene LiteralAnalyzer equivalent inside DuckDB: letters only, lower-cased, accents stripped.
 _TOKENS_SQL = r"regexp_split_to_array(strip_accents(lower({col})), '[^\p{{L}}]+')"
@@ -79,17 +84,58 @@ class Config:
     edge_type: str = "http://dbpedia.org/ontology/"
 
 
+def _connect(path: str, read_only: bool, lock_timeout: float = 0.0) -> duckdb.DuckDBPyConnection:
+    """DuckDB allows one read-write process or many read-only ones; retry while another holds it."""
+    deadline = time.monotonic() + lock_timeout
+    while True:
+        try:
+            return duckdb.connect(path, read_only=read_only)
+        except duckdb.IOException as exc:
+            if "lock" not in str(exc).lower() or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text)
+    tmp.replace(path)
+
+
 class KnowledgeBase:
-    def __init__(self, path: str | Path, config: Config = Config(), read_only: bool = False):
+    def __init__(
+        self,
+        path: str | Path,
+        config: Config = Config(),
+        read_only: bool = False,
+        lock_timeout: float = 0.0,
+    ):
         self.path = str(path)
         self.config = config
-        self.con = duckdb.connect(self.path, read_only=read_only)
+        self._con: duckdb.DuckDBPyConnection | None = _connect(self.path, read_only, lock_timeout)
         if not read_only:
-            self.con.execute(SCHEMA)
+            self._con.execute(SCHEMA)
+            for stmt in MIGRATIONS:
+                self._con.execute(stmt)
         self._write_lock = threading.Lock()
+        self._refresh_lock = threading.Lock()
         self._graph: GraphVersion | None = None
         self.mmap = False  # set by load_index(mmap=...); also used for the CSR cache
         self._index: MemIndex | None = None
+        self._released = False
+
+    @property
+    def con(self) -> duckdb.DuckDBPyConnection:
+        if self._con is None:
+            if not self._released:
+                raise RuntimeError("the KB is closed")
+            self._con = _connect(self.path, True, 30.0)  # lazy: blocks writers while open
+        return self._con
+
+    @property
+    def delta_dir(self) -> Path | None:
+        """Where applied deltas are published for other processes (``<db>.deltas/``)."""
+        return None if self.path == ":memory:" else Path(self.path + ".deltas")
 
     def load_index(self, cache: str | Path | None = "auto", mmap: bool = False) -> MemIndex:
         """In-memory serving index (labels, facts, URIs); lookups then skip SQL.
@@ -147,7 +193,10 @@ class KnowledgeBase:
         c.execute(f"CREATE OR REPLACE TEMP TABLE raw AS SELECT DISTINCT * FROM ({select_sql})")
         n_raw = c.execute("SELECT count(*) FROM raw").fetchone()[0]
         self._load_from_raw(initial=True)
-        c.execute("INSERT INTO versions VALUES (0, now(), ?, 0, ?)", [n_raw, note])
+        c.execute(
+            "INSERT INTO versions (version, created, added, removed, note) VALUES (0, now(), ?, 0, ?)",
+            [n_raw, note],
+        )
         self._graph = self._build_graph(version=0)
         stats = self.stats()
         stats["seconds"] = round(time.time() - t0, 2)
@@ -278,22 +327,40 @@ class KnowledgeBase:
         return self.graph.version
 
     def apply_delta(
-        self, added: Iterable[str | Path] = (), removed: Iterable[str | Path] = (), note: str = ""
+        self,
+        added: Iterable[str | Path] = (),
+        removed: Iterable[str | Path] = (),
+        note: str = "",
+        batch_id: str | None = None,
+        delete_entities: Iterable[str] = (),
     ) -> dict:
         """Apply N-Triples files of added/removed triples as one new KB version.
 
-        DuckDB tables change inside one transaction; the CSR gets a new delta
-        version (base untouched). Readers holding the old ``GraphVersion`` are
-        unaffected; the new one is published by a single reference swap.
+        Removals (``removed`` files, then every triple whose subject or object is in
+        ``delete_entities``) apply before additions. DuckDB tables change inside one
+        transaction; the CSR gets a new delta version (base untouched). Readers holding the
+        old ``GraphVersion`` are unaffected; the new one is published by a single reference
+        swap. A ``batch_id`` already in the version log is not applied again: the result is
+        the original version with ``duplicate: true``.
+
+        The delta is also written to ``<db>.deltas/`` so that processes serving this KB can
+        replay it (:meth:`follow`, :meth:`refresh`).
         """
         added, removed = list(added), list(removed)
-        with self._write_lock:
-            g = self.graph
-            n_before = self.n_entities()
+        entities = sorted(set(delete_entities))
+        with self._write_lock, self._file_lock():
             c = self.con
+            if batch_id is not None:
+                row = c.execute(
+                    "SELECT version FROM versions WHERE batch_id = ?", [batch_id]
+                ).fetchone()
+                if row is not None:
+                    return {"version": row[0], "batch_id": batch_id, "duplicate": True}
+            n_before = self.n_entities()
+            had_remove = bool(removed or entities)
             c.execute("BEGIN TRANSACTION")
             try:
-                rem_pairs = self._remove(removed) if removed else []
+                rem_pairs = self._remove(removed, entities) if had_remove else []
                 add_pairs: list[tuple[int, int]] = []
                 n_added = 0
                 if added:
@@ -302,7 +369,6 @@ class KnowledgeBase:
                         f"CREATE OR REPLACE TEMP TABLE raw AS SELECT DISTINCT * FROM ({_PARSE_NT.format(src=src)})"
                     )
                     n_added = c.execute("SELECT count(*) FROM raw").fetchone()[0]
-                    before = c.execute("SELECT count(*) FROM edges").fetchone()[0]
                     self._load_from_raw(initial=False)
                     add_pairs = [
                         tuple(r)
@@ -313,11 +379,12 @@ class KnowledgeBase:
                               AND starts_with(eo.o, '{self.config.node_type}')"""
                         ).fetchall()
                     ]
-                    del before
-                new_version = g.version + 1
+                top = c.execute("SELECT coalesce(max(version), 0) FROM versions").fetchone()
+                new_version = (top[0] if top else 0) + 1
                 c.execute(
-                    "INSERT INTO versions VALUES (?, now(), ?, ?, ?)",
-                    [new_version, n_added, len(rem_pairs), note],
+                    "INSERT INTO versions (version, created, added, removed, note, batch_id) "
+                    "VALUES (?, now(), ?, ?, ?, ?)",
+                    [new_version, n_added, len(rem_pairs), note, batch_id],
                 )
                 c.execute("COMMIT")
             except Exception:
@@ -333,19 +400,140 @@ class KnowledgeBase:
                     ).fetchall()
                 }
             gone = [p for p in rem_pairs if p not in still]
-            self._graph = g.apply(add=add_pairs, remove=gone, n=self.n_entities())
+            n_now = self.n_entities()
+            parts = self._index_parts(n_before, bool(added), had_remove)
+            if self._graph is not None:
+                self._graph = self._graph.apply(add=add_pairs, remove=gone, n=n_now)
             if self._index is not None:
-                self._index = self._index_delta(n_before, bool(added), bool(removed))
+                self._index = self._index.with_delta(**parts)
+            self._publish(new_version, batch_id, n_now, add_pairs, gone, parts)
             return {
-                "version": self._graph.version,
+                "version": new_version,
+                "batch_id": batch_id,
+                "duplicate": False,
                 "added_triples": n_added,
                 "removed_edges": len(gone),
                 "added_edges": len(add_pairs),
-                "delta_ratio": round(self._graph.delta_ratio(), 6),
+                "delta_ratio": round(self._graph.delta_ratio(), 6) if self._graph else 0.0,
             }
 
-    def _index_delta(self, n_before: int, had_add: bool, had_remove: bool) -> MemIndex:
-        """Feed this delta's label rows, touched facts and new URIs into the index overlay."""
+    @contextlib.contextmanager
+    def _file_lock(self):
+        """Serialises writers across processes (the DuckDB lock alone only fails the loser)."""
+        d = self.delta_dir
+        if d is None:
+            yield
+            return
+        d.mkdir(parents=True, exist_ok=True)
+        with open(d / "write.lock", "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)
+
+    # DuckDB admits one read-write process and no readers beside it, so serving processes cannot
+    # watch the file. The writer instead appends one JSON record per version (the CSR edge
+    # changes and the index overlay arguments) and then moves HEAD; followers replay records.
+    def _publish(self, version, batch_id, n, add_pairs, gone, parts) -> None:
+        d = self.delta_dir
+        if d is None:
+            return
+        rec = {
+            "version": version,
+            "batch_id": batch_id,
+            "n": n,
+            "add": [list(p) for p in add_pairs],
+            "remove": [list(p) for p in gone],
+            "index": {
+                "added": [list(r) for r in parts["added"]],
+                "removed": [list(r) for r in parts["removed"]],
+                "facts": {str(k): list(v) for k, v in parts["facts"].items()},
+                "uris": {str(k): v for k, v in parts["uris"].items()},
+            },
+        }
+        _atomic_write(d / f"v{version:08d}.json", json.dumps(rec, default=int))
+        _atomic_write(d / "HEAD", str(version))
+        for old in sorted(d.glob("v*.json"))[:-KEEP_RECORDS]:
+            old.unlink(missing_ok=True)
+
+    def _head(self) -> int:
+        d = self.delta_dir
+        try:
+            return int((d / "HEAD").read_text()) if d is not None else -1
+        except (OSError, ValueError):
+            return -1
+
+    @property
+    def follower(self) -> bool:
+        return self._released
+
+    def follow(self) -> None:
+        """Serve from memory and release the DuckDB file so that a writer can open it.
+
+        Call after the graph and index are loaded. :meth:`refresh` then replays the writer's
+        delta records. A SQL lookup after this reopens the file read-only and blocks writers
+        until :meth:`release_connection` is called again.
+        """
+        _ = self.graph
+        self.release_connection()
+
+    def release_connection(self) -> None:
+        if self._con is not None:
+            self._con.close()
+            self._con = None
+        self._released = True
+
+    def refresh(self) -> bool:
+        """Adopt versions the writer published since this process last looked.
+
+        One small file read when nothing changed. The new graph and index are published by
+        reference swap, one version at a time. A missing record (pruned, or a crash between
+        commit and publish) is repaired by reloading from DuckDB.
+        """
+        d = self.delta_dir
+        if d is None or not self._released or self._head() <= self.version:
+            return False
+        with self._refresh_lock:
+            head = self._head()
+            g, idx = self.graph, self._index
+            while g.version < head:
+                v = g.version + 1
+                try:
+                    rec = json.loads((d / f"v{v:08d}.json").read_text())
+                except (OSError, ValueError):
+                    rec = None
+                if rec is None or idx is None:
+                    self._reload()
+                    return True
+                g = g.apply(
+                    add=[tuple(p) for p in rec["add"]],
+                    remove=[tuple(p) for p in rec["remove"]],
+                    n=rec["n"],
+                )
+                ix = rec["index"]
+                idx = idx.with_delta(
+                    [tuple(r) for r in ix["added"]],
+                    [tuple(r) for r in ix["removed"]],
+                    {int(k): (f[0], bool(f[1]), f[2]) for k, f in ix["facts"].items()},
+                    {int(k): u for k, u in ix["uris"].items()},
+                )
+                self._index, self._graph = idx, g
+            return True
+
+    def _reload(self) -> None:
+        had_index = self._index is not None
+        self._graph = None
+        _ = self.con  # reopens read-only, retrying while a writer holds the file
+        try:
+            _ = self.graph
+            if had_index:
+                self.load_index(mmap=self.mmap)
+        finally:
+            self.release_connection()
+
+    def _index_parts(self, n_before: int, had_add: bool, had_remove: bool) -> dict:
+        """This delta's label rows, touched facts and new URIs: the arguments of ``MemIndex.with_delta``."""
         c = self.con
         lab_pred = f"p IN ('{RDFS_LABEL}', '{SKOS_ALT}') AND is_lit"
         kind_sql = f"CASE WHEN p = '{RDFS_LABEL}' THEN {LABEL} ELSE {ALT} END"
@@ -376,17 +564,49 @@ class KnowledgeBase:
         new_ids = list(range(n_before, n_now))
         facts = self._sql_entity_facts(touched | set(new_ids))
         uris = self._sql_uris(new_ids)
-        return self._index.with_delta(added_rows, removed_rows, facts, uris)
+        return {"added": added_rows, "removed": removed_rows, "facts": facts, "uris": uris}
 
-    def _remove(self, files: list[str | Path]) -> list[tuple[int, int]]:
+    def _remove(
+        self, files: list[str | Path], entities: Sequence[str] = ()
+    ) -> list[tuple[int, int]]:
+        """Stage ``rm`` (the triples to delete, with ids) from files and/or entities, then delete."""
         c = self.con
-        src = "[" + ", ".join(f"'{Path(f).as_posix()}'" for f in files) + "]"
-        c.execute(f"""CREATE OR REPLACE TEMP TABLE rm AS
-            SELECT r.*, es.id AS sid, eo.id AS oid, pr.id AS pid
+        sel = []
+        if files:
+            src = "[" + ", ".join(f"'{Path(f).as_posix()}'" for f in files) + "]"
+            sel.append(f"""SELECT r.s, r.p, r.o, r.is_lit, es.id AS sid, eo.id AS oid, pr.id AS pid
             FROM ({_PARSE_NT.format(src=src)}) r
             JOIN entities es ON es.uri = r.s
             LEFT JOIN entities eo ON NOT r.is_lit AND eo.uri = r.o
             LEFT JOIN predicates pr ON pr.uri = r.p""")
+        if entities:
+            c.execute(
+                "CREATE OR REPLACE TEMP TABLE del_ids AS "
+                "SELECT id FROM entities WHERE uri IN (SELECT unnest(?::VARCHAR[]))",
+                [list(entities)],
+            )
+            nul = "NULL::INTEGER"
+            sel += [
+                f"""SELECT e.uri, CASE WHEN l.kind = {LABEL} THEN '{RDFS_LABEL}' ELSE '{SKOS_ALT}' END,
+                       l.label, TRUE, l.entity, {nul}, {nul}
+                    FROM labels l JOIN entities e ON e.id = l.entity WHERE l.entity IN (SELECT id FROM del_ids)""",
+                f"""SELECT es.uri, '{REDIRECT}', eo.uri, FALSE, r.src, r.dst, {nul}
+                    FROM redirects r JOIN entities es ON es.id = r.src JOIN entities eo ON eo.id = r.dst
+                    WHERE r.src IN (SELECT id FROM del_ids) OR r.dst IN (SELECT id FROM del_ids)""",
+                f"""SELECT es.uri, '{DISAMB}', eo.uri, FALSE, d.entity, d.target, {nul}
+                    FROM disamb d JOIN entities es ON es.id = d.entity JOIN entities eo ON eo.id = d.target
+                    WHERE d.entity IN (SELECT id FROM del_ids) OR d.target IN (SELECT id FROM del_ids)""",
+                f"""SELECT e.uri, '{RDF_TYPE}', t.type, FALSE, t.entity, {nul}, {nul}
+                    FROM types t JOIN entities e ON e.id = t.entity WHERE t.entity IN (SELECT id FROM del_ids)""",
+                """SELECT es.uri, pr.uri, eo.uri, FALSE, ed.src, ed.dst, ed.pred
+                    FROM edges ed JOIN entities es ON es.id = ed.src JOIN entities eo ON eo.id = ed.dst
+                    JOIN predicates pr ON pr.id = ed.pred
+                    WHERE ed.src IN (SELECT id FROM del_ids) OR ed.dst IN (SELECT id FROM del_ids)""",
+            ]
+        c.execute(
+            "CREATE OR REPLACE TEMP TABLE rm(s, p, o, is_lit, sid, oid, pid) AS "
+            + " UNION ALL ".join(sel)
+        )
         c.execute("""CREATE OR REPLACE TEMP TABLE rem_pairs AS
             SELECT DISTINCT e.src, e.dst FROM edges e JOIN rm ON e.src = rm.sid AND e.pred = rm.pid
             AND e.dst = rm.oid""")
@@ -724,6 +944,9 @@ class KnowledgeBase:
         return int(self.con.execute("SELECT coalesce(max(id), -1) + 1 FROM entities").fetchone()[0])
 
     def stats(self) -> dict:
+        if self._released and self._con is None:  # no SQL: answer from the served snapshot
+            g = self.graph
+            return {"entities": g.n, "graph_edges": g.n_edges(), "version": g.version}
         q = lambda s: self.con.execute(s).fetchone()[0]
         return {
             "entities": self.n_entities(),
@@ -735,4 +958,6 @@ class KnowledgeBase:
         }
 
     def close(self) -> None:
-        self.con.close()
+        if self._con is not None:
+            self._con.close()
+            self._con = None
