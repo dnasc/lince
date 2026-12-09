@@ -35,7 +35,6 @@ dev = [
     "vulture>=2.11",
     "pip-audit>=2.7",
     "httpx>=0.27",
-    "tantivy>=0.27.0",
     "lince-core",
 ]
 
@@ -100,20 +99,16 @@ fail_under = 80
 # B905 zip() without strict=, N806/N803 X / K names in numeric code, E731 lambda assignment, E402
 # imports after sys.path setup, E741 names l / I, N812 import aliases. Fix and delete; never add.
 # See docs/decisions.md.
-"bench/*" = ["B905", "N806", "N803", "E731", "E402", "E741"]
+"bench/*" = ["B905", "E731"]
 "scripts/*" = ["B905", "N806", "E731", "E741", "N812"]
-"spike/**" = ["B905", "N806", "N812"]
+"research/**" = ["B905", "N806", "N812"]
 "tests/*" = ["B905", "N806", "E402", "E741", "N812"]
 "examples/**" = ["N806"]
-"bench/embed_bench.py" = ["BLE001", "SIM115", "PLW1510"]
 "scripts/build_pem.py" = ["BLE001"]
-"bench/fastcoh_bench.py" = ["B023"]
-"bench/rust_spike.py" = ["B023", "C901"]  # a one-off spike, kept as a record
-"bench/compare_*.py" = ["SIM115"]
 "bench/rust_perf.py" = ["B023", "PLR0915"]
-"bench/{dynamic,evaluate,rust_spike,tantivy_spike,train_cross_encoder,train_ranker}.py" = ["PLR0915"]
+"bench/{dynamic,evaluate,train_cross_encoder,train_ranker}.py" = ["PLR0915"]
 "scripts/{build_gnn_inputs,prepare_gnn_data,train_gnn,train_typer}.py" = ["PLR0915"]
-"spike/neural/nn.py" = ["PLR0915"]
+"research/neural-scorer/nn.py" = ["PLR0915"]
 
 [tool.basedpyright]
 typeCheckingMode = "standard"

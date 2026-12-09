@@ -23,7 +23,7 @@ Chosen model: seed 0 of D, copied to `data/kb/ranker_best.cbm` (+ `.json` card).
 
 ## Cheap reranker on top of D (seed 0)
 
-CE top-3, window 160, candidate 140 chars, 96 tokens, scores for every in-KB mention; (t, w) tuned on testa only (`bench/combo_rerank.py`, dump with `train_cross_encoder.py dump --ranker`). Gate: rerank only when the ranker top score < t, score = ranker + w * CE logit.
+CE top-3, window 160, candidate 140 chars, 96 tokens, scores for every in-KB mention; (t, w) tuned on testa only (`bench/combo_rerank.py`, archived in git history by issue #21; dump with `train_cross_encoder.py dump --ranker`). Gate: rerank only when the ranker top score < t, score = ranker + w * CE logit.
 
 | CE | device | t | w | gated testa | testa | testb | KORE50 | Reuters128 |
 |---|---|---|---|---|---|---|---|---|
