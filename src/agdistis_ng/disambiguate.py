@@ -301,7 +301,7 @@ class Disambiguator:
             return hit
         ents = self.kb.entities_with_tokens(label)
         if len(ents) > self.s.dense_pool:  # keep the most linked ones
-            ents = ents[np.argpartition(-deg[ents], self.s.dense_pool)[: self.s.dense_pool]]
+            ents = np.sort(ents[np.argsort(-deg[ents], kind="stable")[: self.s.dense_pool]])  # ties: lowest id
         if len(cache) >= 50_000:
             cache.clear()
         cache[key] = ents

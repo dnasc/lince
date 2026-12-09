@@ -1,6 +1,7 @@
 """Parity of agdistis_core.Engine.candidates with Disambiguator._candidates (ranker settings)."""
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 rc = pytest.importorskip("agdistis_core")
@@ -23,18 +24,22 @@ DB = Path("data/kb/wd5m.duckdb")
 def py_meta(d):
     flags = {}
     for k, m in d._tl.meta.items():
-        flags[k] = (m.get("exact", 0) | 2 * m.get("fuzzy", 0) | 4 * m.get("prior", 0), m.get("sim", -1.0))
+        flags[k] = (m.get("exact", 0) | 2 * m.get("fuzzy", 0) | 4 * m.get("prior", 0) | 8 * m.get("partial", 0)
+                    | 16 * m.get("dense", 0), m.get("sim", -1.0))
     return flags
 
 
 def check(eng, d, doc):
     per, seeds, priors = d._candidates(doc)
-    rper, rseeds, rpriors, rmeta = eng.candidates(doc.text, [(m.start, m.end) for m in doc.mentions])
+    rper, rseeds, rpriors, rmeta, rq = eng.candidates(doc.text, [(m.start, m.end) for m in doc.mentions])
     assert rper == per
     assert rseeds == seeds
     assert rpriors == priors
     assert {(i, e): (f, s) for i, e, f, s in rmeta} == py_meta(d)
     assert [(i, e) for i, e, _, _ in rmeta] == [(i, e) for i, c in enumerate(per) for e in c]
+    if rq is not None:
+        assert rq.shape == (len(doc.mentions), 256) and rq.dtype == np.float32
+        assert np.abs(rq - d._qvec).max() <= 1e-6
     return per
 
 
@@ -44,7 +49,6 @@ def doc_from(text, spans):
 
 def test_synthetic_edge_cases(tmp_path):
     import duckdb
-    import numpy as np
 
     kb, _, rng = make_kb(tmp_path)
     rows = [(rng.choice(["Paris", "New York", "Saint Louis", "Lake", "berlin"]), f"E{rng.randrange(300)}", rng.random())
@@ -110,3 +114,29 @@ def test_aida_testb_parity(real_kb):
         check(eng, d, doc)
         n += len(doc.mentions)
     assert n > 1000
+
+
+DENSE = Settings(algorithm="ranker", prior_k=30, max_out_degree=200, fuzzy_kind=LABEL, common_entities=True,
+                 dense_path="data/kb/dense/potion-base-8M", dense_k=10, dense_pool=5000, dense_pop=0.05,
+                 dense_gate=0.9, context_chars=150)
+MODEL_DIR = Path("data/raw/models/potion-base-8M")
+
+
+def test_aida_testb_dense_parity(real_kb):
+    from agdistis_ng.aida import read_aida
+
+    if not (MODEL_DIR / "model.safetensors").exists() or not Path(DENSE.dense_path).exists():
+        pytest.skip("dense index or local model2vec model missing")
+    try:
+        docs = read_aida("testb")
+    except (OSError, ValueError) as e:
+        pytest.skip(f"AIDA testb unavailable: {e}")
+    d = Disambiguator(real_kb, DENSE)
+    eng = make_engine(real_kb, dense_path=DENSE.dense_path, model_dir=str(MODEL_DIR), prior_k=30, dense_k=10,
+                      dense_pool=5000, dense_pop=0.05, dense_gate=0.9, context_chars=150)
+    n_dense = 0
+    for doc in docs:
+        per = check(eng, d, doc)
+        n_dense += sum(1 for k in d._tl.meta.values() if k.get("dense"))
+        assert len(per) == len(doc.mentions)
+    assert n_dense > 1000

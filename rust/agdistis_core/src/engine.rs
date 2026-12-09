@@ -5,7 +5,9 @@
 //! keeps strong references to them and reads them through `&'static` slices. They must not be
 //! mutated or resized while the engine lives (the MemIndex arrays are immutable snapshots).
 use crate::text::{clean_affix_impl, duck_hash_bytes, duck_key_impl, duck_tokens_impl, ngram_impl, preprocess_impl};
-use numpy::{Element, PyArray1, PyArrayMethods};
+use half::f16;
+use model2vec_rs::model::StaticModel;
+use numpy::{Element, PyArray1, PyArray2, PyArrayMethods, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -16,6 +18,7 @@ const TYPE_OTHER: i8 = 2;
 const F_EXACT: u8 = 1;
 const F_FUZZY: u8 = 2;
 const F_PRIOR: u8 = 4;
+const F_DENSE: u8 = 16; // 8 is reserved for 'partial' (as the Python feature order)
 
 enum Offs {
     I32(&'static [i32]),
@@ -66,12 +69,26 @@ struct Cfg {
     fuzzy_kind: i8,
 }
 
+/// Dense stage: model2vec encoder + entity description vectors (f16, row = entity id).
+struct Dense {
+    model: StaticModel,
+    vecs: &'static [f16],
+    rows: usize,
+    d: usize,
+    k: usize,
+    pool: usize,
+    pop: f64,
+    gate: f64,
+    chars: usize,
+}
+
 #[pyclass(frozen)]
 pub struct Engine {
     _keep: Vec<PyObject>,
     uri: Utf8,
     a: Arrays,
     cfg: Cfg,
+    dense: Option<Dense>,
 }
 
 fn get_arr<'py>(d: &Bound<'py, PyDict>, name: &str) -> PyResult<Bound<'py, PyAny>> {
@@ -89,6 +106,20 @@ fn view<T: Element>(d: &Bound<'_, PyDict>, name: &str, keep: &mut Vec<PyObject>)
     let s: &'static [T] = unsafe { std::mem::transmute::<&[T], &'static [T]>(s) };
     keep.push(obj.unbind());
     Ok(s)
+}
+
+fn view2<T: Element>(d: &Bound<'_, PyDict>, name: &str, keep: &mut Vec<PyObject>) -> PyResult<(&'static [T], usize, usize)> {
+    let obj = get_arr(d, name)?;
+    let arr = obj
+        .downcast::<PyArray2<T>>()
+        .map_err(|e| PyValueError::new_err(format!("array '{name}': {e}")))?;
+    let ro = arr.try_readonly().map_err(|e| PyValueError::new_err(format!("array '{name}': {e}")))?;
+    let s = ro.as_slice().map_err(|e| PyValueError::new_err(format!("array '{name}' must be C-contiguous: {e}")))?;
+    let (r, c) = (arr.shape()[0], arr.shape()[1]);
+    // SAFETY: as in `view`.
+    let s: &'static [T] = unsafe { std::mem::transmute::<&[T], &'static [T]>(s) };
+    keep.push(obj.unbind());
+    Ok((s, r, c))
 }
 
 fn utf8(d: &Bound<'_, PyDict>, name: &str, keep: &mut Vec<PyObject>) -> PyResult<Utf8> {
@@ -131,6 +162,49 @@ fn heuristic_expansion(seen: &mut Vec<String>, label: &str) -> String {
 
 type Row = (i32, &'static str);
 type Out = (Vec<Vec<i32>>, Vec<i32>, Vec<(usize, i32, f64)>, Vec<(usize, i32, u8, f64)>);
+
+fn py_isspace(c: char) -> bool {
+    c.is_whitespace() || ('\x1c'..='\x1f').contains(&c) // Python str.isspace / re \s
+}
+
+/// Python `context_window` on code points: the mention with up to `chars` characters each side,
+/// cut at word boundaries, whitespace collapsed and stripped.
+fn context_window(text: &[char], s: usize, e: usize, chars: usize) -> String {
+    let n = text.len();
+    let sl = |a: usize, b: usize| -> &[char] {
+        let (a, b) = (a.min(n), b.min(n));
+        if a < b { &text[a..b] } else { &[] }
+    };
+    let mut left = sl(s.saturating_sub(chars), s);
+    let mut right = sl(e, e.saturating_add(chars));
+    if s > chars {
+        if let Some(i) = left.iter().position(|&c| c == ' ') {
+            left = &left[i + 1..];
+        }
+    }
+    if e.saturating_add(chars) < n {
+        if let Some(i) = right.iter().rposition(|&c| c == ' ') {
+            right = &right[..i];
+        }
+    }
+    let mut out = String::new();
+    let mut ws = false;
+    for &c in left.iter().chain(sl(s, e)).chain(right) {
+        if py_isspace(c) {
+            ws = true;
+        } else {
+            if ws {
+                out.push(' ');
+                ws = false;
+            }
+            out.push(c);
+        }
+    }
+    // leading/trailing whitespace dropped: a pending `ws` at the end is never emitted; a leading one
+    // is removed below
+    out.trim_start_matches(' ').to_string()
+}
+
 
 impl Engine {
     fn deg(&self, e: i32) -> i64 {
@@ -265,7 +339,113 @@ impl Engine {
         (lo..hi).map(|i| (self.a.pem_entity[i], self.a.pem_p[i])).collect()
     }
 
-    fn run(&self, text: &str, spans: &[(usize, usize)]) -> Out {
+    /// `MemIndex.entities_with_tokens(label)` (no kind filter): sorted unique entities, then the
+    /// in-degree cap to `pool` (ties at the cut broken by entity id; result sorted by id).
+    fn dense_pool(&self, label: &str, pool: usize) -> Vec<i32> {
+        let mut toks = duck_tokens_impl(label);
+        toks.sort();
+        toks.dedup();
+        if toks.is_empty() {
+            return vec![];
+        }
+        let mut lists: Vec<&'static [i32]> = toks.iter().map(|t| self.postings(duck_hash_bytes(t.as_bytes()))).collect();
+        lists.sort_by_key(|l| l.len());
+        let mut ents: Vec<i32> = Vec::new();
+        'outer: for &l in lists[0] {
+            for o in &lists[1..] {
+                if o.binary_search(&l).is_err() {
+                    continue 'outer;
+                }
+            }
+            ents.push(self.a.l_entity[l as usize]);
+        }
+        ents.sort_unstable();
+        ents.dedup();
+        if ents.len() > pool {
+            let key = |e: &i32| (Reverse(self.deg(*e)), *e);
+            ents.select_nth_unstable_by_key(pool - 1, key);
+            ents.truncate(pool);
+            ents.sort_unstable();
+        }
+        ents
+    }
+
+    /// f16 row . f32 query, 8 independent lanes (as `dense_topk`).
+    fn dot(&self, dn: &Dense, e: i32, q: &[f32]) -> f32 {
+        let i = e as usize;
+        if e < 0 || i >= dn.rows {
+            return 0.0;
+        }
+        let row = &dn.vecs[i * dn.d..(i + 1) * dn.d];
+        let mut acc = [0f32; 8];
+        let mut rc = row.chunks_exact(8);
+        let mut qc = q.chunks_exact(8);
+        for (r, qq) in (&mut rc).zip(&mut qc) {
+            for j in 0..8 {
+                acc[j] += r[j].to_f32() * qq[j];
+            }
+        }
+        let mut s: f32 = acc.iter().sum();
+        for (r, qq) in rc.remainder().iter().zip(qc.remainder()) {
+            s += r.to_f32() * qq;
+        }
+        s
+    }
+
+    /// `Disambiguator._add_dense` for the mentions in `todo` (longest-first order irrelevant here).
+    fn add_dense(&self, dn: &Dense, qv: &[f32], todo: &[usize], labels: &[String], per: &mut [Vec<i32>],
+                 meta: &mut HashMap<(usize, i32), (u8, f64)>) {
+        for &i in todo {
+            let ents = self.dense_pool(&labels[i], dn.pool);
+            if ents.is_empty() {
+                continue;
+            }
+            let q = &qv[i * dn.d..(i + 1) * dn.d];
+            let sims: Vec<f64> = ents
+                .iter()
+                .map(|&e| self.dot(dn, e, q) as f64 + dn.pop * (self.deg(e) as f64).ln_1p())
+                .collect();
+            let k = (dn.k * 3).min(sims.len());
+            let mut ord: Vec<u32> = (0..sims.len() as u32).collect();
+            let cmp = |a: &u32, b: &u32| sims[*b as usize].total_cmp(&sims[*a as usize]).then(a.cmp(b));
+            if k < ord.len() && k > 0 {
+                ord.select_nth_unstable_by(k - 1, cmp);
+            }
+            ord.truncate(k);
+            ord.sort_unstable_by(cmp);
+            let mut n = 0;
+            for &o in &ord {
+                let (target, disamb, tflag) = facts(&self.a, ents[o as usize]);
+                if disamb || (!self.cfg.common_entities && tflag == TYPE_OTHER) {
+                    continue;
+                }
+                if !per[i].contains(&target) {
+                    per[i].push(target);
+                }
+                meta.entry((i, target)).or_insert((0, -1.0)).0 |= F_DENSE;
+                n += 1;
+                if n >= dn.k {
+                    break;
+                }
+            }
+        }
+    }
+
+    fn encode(&self, dn: &Dense, text: &str, mentions: &[(usize, usize)]) -> Vec<f32> {
+        let chars: Vec<char> = text.chars().collect();
+        let mut out = vec![0f32; mentions.len() * dn.d];
+        for (row, &(s, e)) in out.chunks_mut(dn.d).zip(mentions) {
+            let w = context_window(&chars, s, e, dn.chars);
+            let v = if w.is_empty() { vec![0f32; dn.d] } else { dn.model.encode_single(&w) };
+            let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-12);
+            for (o, x) in row.iter_mut().zip(&v) {
+                *o = x / norm;
+            }
+        }
+        out
+    }
+
+    fn run(&self, text: &str, spans: &[(usize, usize)], qv: Option<&[f32]>) -> Out {
         let (a, cfg) = (&self.a, &self.cfg);
         let n = spans.len();
         let surf: Vec<&str> = spans.iter().map(|&(s, e)| &text[s..e]).collect();
@@ -356,6 +536,17 @@ impl Engine {
             }
         }
 
+        if let (Some(dn), Some(qv)) = (&self.dense, qv) {
+            if dn.k > 0 {
+                let mut top = vec![0f64; n];
+                for &(i, _, p) in &priors {
+                    top[i] = top[i].max(p);
+                }
+                let todo: Vec<usize> = order.iter().copied().filter(|&i| top[i] < dn.gate).collect();
+                self.add_dense(dn, qv, &todo, &labels, &mut per, &mut meta);
+            }
+        }
+
         let mut seeds = Vec::new();
         let mut in_seeds: HashSet<i32> = HashSet::new();
         for &i in &order {
@@ -382,7 +573,8 @@ impl Engine {
     /// (int32 or int64 offsets, uint8 data) for `l_text` and `uri`.
     #[new]
     #[pyo3(signature = (arrays, prior_k=30, common_entities=true, heuristic_expansion=true,
-                        threshold_trigram=0.87, search_limit=100, fuzzy_kind=0))]
+                        threshold_trigram=0.87, search_limit=100, fuzzy_kind=0, model_dir=None, dense_k=0,
+                        dense_pool=50_000, dense_pop=0.05, dense_gate=0.9, context_chars=150))]
     fn new(
         arrays: &Bound<'_, PyDict>,
         prior_k: usize,
@@ -391,6 +583,12 @@ impl Engine {
         threshold_trigram: f64,
         search_limit: usize,
         fuzzy_kind: i8,
+        model_dir: Option<String>,
+        dense_k: usize,
+        dense_pool: usize,
+        dense_pop: f64,
+        dense_gate: f64,
+        context_chars: usize,
     ) -> PyResult<Self> {
         let mut k: Vec<PyObject> = Vec::new();
         let a = Arrays {
@@ -418,10 +616,24 @@ impl Engine {
         if a.is_disamb.len() != a.redirect_to.len() || a.type_flag.len() != a.redirect_to.len() {
             return Err(PyValueError::new_err("entity fact arrays differ in length"));
         }
+        // `dense_vectors` (f16 [n, d]) + `dense_has` are given with `model_dir` (a local model2vec directory)
+        let dense = match model_dir {
+            None => None,
+            Some(dir) => {
+                let (vecs, rows, d) = view2::<f16>(arrays, "dense_vectors", &mut k)?;
+                let model = StaticModel::from_pretrained(&dir, None, None, None)
+                    .map_err(|e| PyValueError::new_err(format!("model2vec model '{dir}': {e}")))?;
+                if model.dim() != d {
+                    return Err(PyValueError::new_err("model dimension differs from dense_vectors"));
+                }
+                Some(Dense { model, vecs, rows, d, k: dense_k, pool: dense_pool.max(1), pop: dense_pop, gate: dense_gate, chars: context_chars })
+            }
+        };
         Ok(Engine {
             _keep: k,
             uri,
             a,
+            dense,
             cfg: Cfg { prior_k, common_entities, heuristic_expansion, threshold: threshold_trigram, search_limit, fuzzy_kind },
         })
     }
@@ -442,7 +654,8 @@ impl Engine {
         Ok(self.uri.get(e).to_string())
     }
 
-    /// Returns `(per_mention, seeds, priors, meta)`: priors maps `(mention, entity) -> p(e|m)`;
+    /// Returns `(per_mention, seeds, priors, meta, qvec)`; qvec is a float32 [n_mentions, d] array of
+    /// the L2-normalised context embeddings (None without a dense model). Rest:: priors maps `(mention, entity) -> p(e|m)`;
     /// meta lists `(mention, entity, flags, best_sim)` for every candidate pair in per-mention order
     /// (flags: 1 exact, 2 fuzzy, 4 prior; best_sim = -1.0 when no string match).
     #[pyo3(signature = (doc_text, mentions))]
@@ -452,16 +665,21 @@ impl Engine {
         py: Python<'py>,
         doc_text: &str,
         mentions: Vec<(usize, usize)>,
-    ) -> PyResult<(Vec<Vec<i32>>, Vec<i32>, Bound<'py, PyDict>, Vec<(usize, i32, u8, f64)>)> {
-        let (per, seeds, priors, meta) = py.allow_threads(|| {
+    ) -> PyResult<(Vec<Vec<i32>>, Vec<i32>, Bound<'py, PyDict>, Vec<(usize, i32, u8, f64)>, Option<Bound<'py, PyArray2<f32>>>)> {
+        let ((per, seeds, priors, meta), qv) = py.allow_threads(|| {
             let spans = char_spans(doc_text, &mentions);
-            self.run(doc_text, &spans)
+            let qv = self.dense.as_ref().map(|dn| self.encode(dn, doc_text, &mentions));
+            (self.run(doc_text, &spans, qv.as_deref()), qv)
         });
+        let qvec = match (qv, &self.dense) {
+            (Some(v), Some(dn)) => Some(PyArray1::from_vec(py, v).reshape([mentions.len(), dn.d])?),
+            _ => None,
+        };
         let d = PyDict::new(py);
         for (i, e, p) in priors {
             d.set_item((i, e), p)?;
         }
-        Ok((per, seeds, d, meta))
+        Ok((per, seeds, d, meta, qvec))
     }
 }
 
