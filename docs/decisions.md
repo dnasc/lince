@@ -19,6 +19,38 @@ write into the shared git config (#29).
 
 Reopen if: Actions becomes available, or the repo moves to GitHub Pro or becomes public.
 
+## 2026-12-09: Security checks run locally: offline ones in `make check`, network ones in `make audit`
+
+Status: active
+
+GitHub Actions is unavailable for this repo (issue #32), so no CI job scans for vulnerable code,
+leaked secrets or vulnerable dependencies; every check has to run on the developer's machine.
+The split follows whether a check is offline and fast enough to run on every change:
+
+- `make check` (offline): ruff `S` (flake8-bandit) with the other ruff rules, and `make secrets`,
+  `gitleaks git` over the history. The `pre-commit` hook runs `gitleaks git --pre-commit
+  --staged`. Both print a skip line and pass when gitleaks is not installed (`brew install
+  gitleaks`). `gitleaks dir` is not used: it ignores `.gitignore` and would walk `data/` (the
+  5 GB KB) and `.venv`.
+- `make audit` (network, on demand): `pip-audit` on the hashed `uv export` of the lock, and
+  `cargo deny check` (RustSec advisories, licence allow-list, duplicates, sources) with
+  `rust/lince_core/deny.toml`. It answers from advisory databases that change daily, so it
+  is not part of the pass/fail gate.
+
+Ruff `S` when it was turned on: 612 findings (525 `S101` asserts, almost all in tests; 59 `S608`).
+Paths and config values pasted between quotes into DuckDB SQL now go through `text.sql_str`;
+the 48 remaining `S608` in `src` build SQL from constants, escaped literals or fixed table
+names and each carry `# noqa: S608 (reason)`. Outside `src` the rules that do not fit local
+tools on local data are per-file ignores in `pyproject.toml`.
+
+First `make audit` (2026-12-09): no known Python vulnerabilities (105 pinned packages); Rust:
+RUSTSEC-2026-0176 and RUSTSEC-2026-0177 in pyo3 0.25.1, fixed in pyo3 0.29, which needs a
+pyo3 and numpy upgrade (not a patch bump); licences, bans and sources pass.
+
+Reopen if: Actions (or another CI) becomes available, so these checks can run on the server; or
+`make audit` keeps being skipped, in which case it moves into `make check` with a cached
+advisory database.
+
 ## 2026-12-09: The second pass (first-pass decisions as features) is not adopted
 
 Status: active
