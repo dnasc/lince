@@ -74,6 +74,8 @@ flowchart LR
 
 ## 3. Offline build and training
 
+Blue boxes are the artefacts (mmap, fingerprinted, listed in `manifest.json`).
+
 ```mermaid
 flowchart LR
   classDef input fill:#f1f3f5,stroke:#868e96,color:#212529
@@ -86,15 +88,12 @@ flowchart LR
   KG --> DDB
   DELTA -->|versioned| DDB
 
-  subgraph ART["Artefacts (mmap, fingerprinted, manifest.json)"]
-    direction LR
     IDX["MemIndex<br/>postings · prior · flags"]:::store
     CSR["Graph CSR<br/>+ reverse · PageRank"]:::store
     DENSE["Description vectors<br/>potion f16"]:::store
     TYPES["Fine types<br/>P31 + P279"]:::store
     FRP["FastRP 64-d"]:::store
     GNN["Relational-SIGN GNN<br/>z 128-d + context tower"]:::model
-  end
 
   DDB --> IDX
   DDB --> CSR
@@ -105,9 +104,9 @@ flowchart LR
   DENSE --> GNN
   TYPES --> GNN
 
-  WIKI["Wikipedia anchors / links"]:::input
+  WIKI["Wikipedia anchors / links<br/>(GNN multitask · prior)"]:::input
   CORPUS["Annotated corpus JSONL"]:::input
-  WIKI -->|multitask training| GNN
+  WIKI --> GNN
 
   TRAIN["prior + train<br/>train split · choose on dev · test once"]:::model
   CORPUS --> TRAIN
