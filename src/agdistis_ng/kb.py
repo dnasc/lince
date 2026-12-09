@@ -23,7 +23,7 @@ import scipy.sparse as sp
 
 from .graph import GraphVersion
 from .memindex import MemIndex
-from .text import domain_whitelist, label_key, tokens
+from .text import domain_whitelist, sql_key, sql_tokens
 
 RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
 SKOS_ALT = "http://www.w3.org/2004/02/skos/core#altLabel"
@@ -372,7 +372,7 @@ class KnowledgeBase:
         preprocessed strings imply equal keys, so this returns a superset of
         what Java can accept, without Lucene's top-100 cut on a token query.
         """
-        keys = [label_key(q) for q in queries]
+        keys = [sql_key(q) for q in queries]
         out: list[list[tuple[int, str]]] = [[] for _ in queries]
         wanted = sorted({k for k in keys if k})
         if not wanted:
@@ -398,7 +398,7 @@ class KnowledgeBase:
         the query length: a trigram similarity of 0.87 is impossible otherwise.
         """
         out: list[list[tuple[int, str]]] = [[] for _ in queries]
-        qtoks = [sorted(set(tokens(q))) for q in queries]
+        qtoks = [sorted(set(sql_tokens(q))) for q in queries]
         all_toks = sorted({t for ts in qtoks for t in ts})
         if not all_toks:
             return out
@@ -514,7 +514,7 @@ class KnowledgeBase:
         return {"pairs": n, "keys": k, "seconds": round(time.time() - t0, 1)}
 
     def _sql_prior(self, queries: Sequence[str], k: int) -> list[list[tuple[int, float]]]:
-        keys = [label_key(q) for q in queries]
+        keys = [sql_key(q) for q in queries]
         out: list[list[tuple[int, float]]] = [[] for _ in queries]
         wanted = sorted({x for x in keys if x})
         if not wanted:

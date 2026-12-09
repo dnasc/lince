@@ -22,7 +22,7 @@ import duckdb
 import numpy as np
 import pyarrow as pa
 
-from .text import domain_whitelist, label_key, tokens
+from .text import domain_whitelist, sql_key, sql_tokens
 
 TYPE_NONE, TYPE_WHITE, TYPE_OTHER = 0, 1, 2
 _TOKENS_SQL = r"regexp_split_to_array(strip_accents(lower(label)), '[^\p{L}]+')"
@@ -196,7 +196,7 @@ class MemIndex:
         return [(e, t, k) for e, t, k in zip(ents, texts, kinds) if not rem or (e, k, t) not in rem]
 
     def search_exact(self, queries: Sequence[str], kind: int) -> list[list[tuple[int, str]]]:
-        keys = [label_key(q) for q in queries]
+        keys = [sql_key(q) for q in queries]
         hashes = duck_hash(keys)
         out = []
         for k, h in zip(keys, hashes.tolist()):
@@ -220,7 +220,7 @@ class MemIndex:
 
     def search_tokens(self, queries: Sequence[str], kind: int, limit: int = 2000,
                       length_window: float | None = None) -> list[list[tuple[int, str]]]:
-        qtoks = [sorted(set(tokens(q))) for q in queries]
+        qtoks = [sorted(set(sql_tokens(q))) for q in queries]
         all_toks = sorted({t for ts in qtoks for t in ts})
         hmap = dict(zip(all_toks, duck_hash(all_toks).tolist()))
         out = []
@@ -245,7 +245,7 @@ class MemIndex:
             o = np.lexsort((self.l_entity[lids], self.l_len[lids]))
             rows = [(e, t, len(t)) for e, t, _ in self._alive(lids[o][: limit * 2])]
             for e, kk, t, _ in self.overlay.labels:
-                if kk == kind and lo <= len(t) <= hi and set(ts) <= set(tokens(t)):
+                if kk == kind and lo <= len(t) <= hi and set(ts) <= set(sql_tokens(t)):
                     rows.append((e, t, len(t)))
             rows = sorted(set(rows), key=lambda r: (r[2], r[0]))[:limit]
             out.append([(e, t) for e, t, _ in rows])
@@ -253,7 +253,7 @@ class MemIndex:
 
     def entities_with_tokens(self, query: str, kind: int | None = None) -> np.ndarray:
         """Unique entity ids having a label that contains every token of ``query`` (ids only)."""
-        ts = sorted(set(tokens(query)))
+        ts = sorted(set(sql_tokens(query)))
         if not ts:
             return np.empty(0, dtype=np.int64)
         if _RUST is not None and not self.overlay.removed and not self.overlay.labels:
@@ -276,11 +276,11 @@ class MemIndex:
         else:
             ents = self.l_entity[lids].astype(np.int64)
         extra = [e for e, kk, t, _ in self.overlay.labels
-                 if (kind is None or kk == kind) and set(ts) <= set(tokens(t))]
+                 if (kind is None or kk == kind) and set(ts) <= set(sql_tokens(t))]
         return np.unique(np.concatenate([ents, np.asarray(extra, dtype=np.int64)]))
 
     def prior(self, queries: Sequence[str], k: int = 100) -> list[list[tuple[int, float]]]:
-        keys = [label_key(q) for q in queries]
+        keys = [sql_key(q) for q in queries]
         hashes = duck_hash(keys)
         out = []
         for key, h in zip(keys, hashes.tolist()):

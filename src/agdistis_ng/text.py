@@ -35,6 +35,45 @@ def preprocess(label: str) -> str:
     return label
 
 
+# ----- DuckDB-side normalisation (what built the index and the prior table) -------------------
+# The index stores DuckDB hash() of `lower(strip_accents(label))` keys (non letters/digits
+# removed) and of `strip_accents(lower(label))` tokens (split on non-letters). Queries must
+# normalise the same way, or compatibility characters ("1ª", "½", Hangul) never match.
+# strip_accents = utf8proc STABLE|COMPOSE|STRIPMARK: NFD, drop Mn/Mc/Me, NFC.
+# lower = per code point simple lowercase (first char of Python's full mapping).
+
+def _strip_accents(s: str) -> str:
+    if s.isascii():
+        return s
+    d = unicodedata.normalize("NFD", s)
+    return unicodedata.normalize("NFC", "".join(c for c in d if unicodedata.category(c) not in ("Mn", "Mc", "Me")))
+
+
+def _lower(s: str) -> str:
+    if s.isascii():
+        return s.lower()
+    return "".join((c.lower() or c)[0] for c in s)
+
+
+def sql_key(text: str) -> str:
+    """``regexp_replace(lower(strip_accents(x)), '[^\\p{L}\\p{N}]+', '', 'g')`` in DuckDB."""
+    return "".join(c for c in _lower(_strip_accents(text)) if unicodedata.category(c)[0] in "LN")
+
+
+def sql_tokens(text: str) -> list[str]:
+    """Non-empty parts of ``regexp_split_to_array(strip_accents(lower(x)), '[^\\p{L}]+')``."""
+    out, cur = [], []
+    for c in _strip_accents(_lower(text)):
+        if unicodedata.category(c)[0] == "L":
+            cur.append(c)
+        elif cur:
+            out.append("".join(cur))
+            cur = []
+    if cur:
+        out.append("".join(cur))
+    return out
+
+
 def tokens(text: str) -> list[str]:
     """Lucene 4.4 ``LowerCaseTokenizer`` + ``ASCIIFoldingFilter`` (``util/LiteralAnalyzer``).
 
