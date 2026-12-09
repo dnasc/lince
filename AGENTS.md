@@ -34,11 +34,12 @@ follow `language` in `.github/flow.toml`. The owner chats in Portuguese.
   a milestone.
 - Branches: `feat/`, `fix/`, `docs/`, `chore/`, `refactor/`, `test/` + slug. Squash merge. Never
   push to `main` (the `pre-push` hook refuses).
-- **The server guards `main`**: a no-bypass ruleset requires a PR and the CI checks, and the
-  CI `process` job is the commit policy; the local hooks are a fast signal. Agent permission
-  rules are a convenience. Admin `gh` actions (transfer, visibility, rulesets, collaborators)
-  are an accepted risk; the owner's `gh` login doesn't carry `delete_repo`. See the README,
-  "What guards `main`".
+- **Nothing on the server guards `main` today.** Rulesets and branch protection need GitHub Pro
+  for a private repo (403), and Actions is unavailable, so the guard is local: the `pre-push`
+  hook refuses `main`, `commit-msg` runs `scripts/process_policy.py`, and every PR is merged only
+  after `ci-local` passes `make check` on its head. Admin `gh` actions (transfer, visibility,
+  collaborators) are an accepted risk; the owner's `gh` login doesn't carry `delete_repo`. See the
+  README, "What guards `main`".
 - Titles: `type(scope): summary`, max 72 characters. The body proves: command, number, where to
   check.
 - **No attribution footers.** Never `Co-Authored-By: Claude`, "Generated with", robot emoji or

@@ -61,9 +61,10 @@ issues.
 
 ### What guards `main`
 
-A no-bypass ruleset on the server requires a PR and the CI checks; the CI `process` job
-enforces the commit policy (`scripts/process_policy.py`). The local `commit-msg` and
-`pre-push` hooks are a fast signal, not the guard.
+No server-side guard: rulesets and branch protection need GitHub Pro for a private repo, and
+GitHub Actions is unavailable. The `pre-push` hook refuses pushes to `main`, the `commit-msg`
+hook enforces the commit policy (`scripts/process_policy.py`), and a PR is merged only after
+`ci-local` runs `make check` on its head commit (decision 2026-12-09).
 
 ## Where things live
 
