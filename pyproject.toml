@@ -80,6 +80,10 @@ max-complexity = 23
 # per-file ignore elsewhere. Remove one when it is split; never add one.
 max-statements = 50
 
+[tool.ruff.lint.flake8-bugbear]
+# frozen dataclass: a safe default argument (B008 only sees that when it is defined in the same file)
+extend-immutable-calls = ["lince.settings.Settings"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["lince"]
 
