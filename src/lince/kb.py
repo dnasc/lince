@@ -27,7 +27,7 @@ import scipy.sparse as sp
 
 from .graph import GraphVersion
 from .memindex import MemIndex
-from .text import domain_whitelist, sql_key, sql_tokens
+from .text import domain_whitelist, sql_key, sql_list, sql_str, sql_tokens
 
 RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
 SKOS_ALT = "http://www.w3.org/2004/02/skos/core#altLabel"
@@ -193,8 +193,7 @@ class KnowledgeBase:
 
     def ingest(self, files: Sequence[str | Path], note: str = "initial load") -> dict:
         """Bulk-load N-Triples files (gzip ok) into an empty KB and build the CSR."""
-        src = "[" + ", ".join(f"'{Path(f).as_posix()}'" for f in files) + "]"
-        return self.ingest_query(_PARSE_NT.format(src=src), note)
+        return self.ingest_query(_PARSE_NT.format(src=sql_list(files)), note)
 
     def ingest_query(self, select_sql: str, note: str = "initial load") -> dict:
         """Bulk-load from any SQL returning (s, p, o, is_lit): the adapter seam.
@@ -204,7 +203,7 @@ class KnowledgeBase:
         """
         t0 = time.time()
         c = self.con
-        c.execute(f"CREATE OR REPLACE TEMP TABLE raw AS SELECT DISTINCT * FROM ({select_sql})")
+        c.execute(f"CREATE OR REPLACE TEMP TABLE raw AS SELECT DISTINCT * FROM ({select_sql})")  # noqa: S608 (the project's own ingest SQL)
         n_raw = c.execute("SELECT count(*) FROM raw").fetchone()[0]
         self._load_from_raw(initial=True)
         c.execute(
@@ -219,7 +218,7 @@ class KnowledgeBase:
 
     def _load_from_raw(self, initial: bool) -> None:
         """Insert rows of temp table ``raw`` into the KB tables (dictionary is append-only)."""
-        c, nt, et = self.con, self.config.node_type, self.config.edge_type
+        c, nt, et = self.con, sql_str(self.config.node_type), sql_str(self.config.edge_type)
         c.execute("""
             INSERT INTO entities
             SELECT (SELECT coalesce(max(id), -1) FROM entities) + row_number() OVER (ORDER BY uri), uri
@@ -244,18 +243,18 @@ class KnowledgeBase:
                        CASE WHEN p = '{RDFS_LABEL}' THEN {LABEL} ELSE {ALT} END AS kind, o AS label,
                        len(list_filter({_TOKENS_SQL.format(col="o")}, lambda t: t <> '')) AS ntok,
                        {_KEY_SQL.format(col="o")} AS key
-                FROM raw_ids WHERE is_lit AND p IN ('{RDFS_LABEL}', '{SKOS_ALT}')""",
+                FROM raw_ids WHERE is_lit AND p IN ('{RDFS_LABEL}', '{SKOS_ALT}')""",  # noqa: S608 (constants and sql_str literals)
             "label_tokens": f"""SELECT DISTINCT entity, kind, label, tok AS token FROM (
                   SELECT sid AS entity, CASE WHEN p = '{RDFS_LABEL}' THEN {LABEL} ELSE {ALT} END AS kind,
                          o AS label, unnest({_TOKENS_SQL.format(col="o")}) AS tok
                   FROM raw_ids WHERE is_lit AND p IN ('{RDFS_LABEL}', '{SKOS_ALT}')
-                ) WHERE tok <> ''""",
-            "redirects": f"SELECT DISTINCT sid AS src, oid AS dst FROM raw_ids WHERE p = '{REDIRECT}' AND oid IS NOT NULL",
-            "disamb": f"SELECT DISTINCT sid AS entity, oid AS target FROM raw_ids WHERE p = '{DISAMB}' AND oid IS NOT NULL",
-            "types": f"SELECT DISTINCT sid AS entity, o AS type FROM raw_ids WHERE p = '{RDF_TYPE}' AND NOT is_lit",
+                ) WHERE tok <> ''""",  # noqa: S608 (constants and sql_str literals)
+            "redirects": f"SELECT DISTINCT sid AS src, oid AS dst FROM raw_ids WHERE p = '{REDIRECT}' AND oid IS NOT NULL",  # noqa: S608 (constants and sql_str literals)
+            "disamb": f"SELECT DISTINCT sid AS entity, oid AS target FROM raw_ids WHERE p = '{DISAMB}' AND oid IS NOT NULL",  # noqa: S608 (constants and sql_str literals)
+            "types": f"SELECT DISTINCT sid AS entity, o AS type FROM raw_ids WHERE p = '{RDF_TYPE}' AND NOT is_lit",  # noqa: S608 (constants and sql_str literals)
             "edges": f"""SELECT DISTINCT sid AS src, pid AS pred, oid AS dst FROM raw_ids
-                WHERE NOT is_lit AND starts_with(p, '{et}') AND starts_with(s, '{nt}')
-                  AND starts_with(o, '{nt}')""",
+                WHERE NOT is_lit AND starts_with(p, {et}) AND starts_with(s, {nt})
+                  AND starts_with(o, {nt})""",  # noqa: S608 (constants and sql_str literals)
         }
         cols = {
             "labels": "entity, kind, label",
@@ -270,7 +269,7 @@ class KnowledgeBase:
                 c.execute(f"INSERT INTO {table} {sql}")
             else:  # deltas: skip rows that already exist (keeps tables duplicate-free)
                 c.execute(
-                    f"INSERT INTO {table} SELECT n.* FROM ({sql}) n ANTI JOIN {table} USING ({cols[table]})"
+                    f"INSERT INTO {table} SELECT n.* FROM ({sql}) n ANTI JOIN {table} USING ({cols[table]})"  # noqa: S608 (fixed table names; derived SQL from constants)
                 )
         if initial:
             self._cluster_and_index()
@@ -286,10 +285,10 @@ class KnowledgeBase:
             ("disamb", "entity"),
         ):
             c.execute(
-                f"CREATE OR REPLACE TEMP TABLE _sorted AS SELECT * FROM {table} ORDER BY {key}"
+                f"CREATE OR REPLACE TEMP TABLE _sorted AS SELECT * FROM {table} ORDER BY {key}"  # noqa: S608 (table names from a fixed list)
             )
-            c.execute(f"DELETE FROM {table}")
-            c.execute(f"INSERT INTO {table} SELECT * FROM _sorted")
+            c.execute(f"DELETE FROM {table}")  # noqa: S608 (table names from a fixed list)
+            c.execute(f"INSERT INTO {table} SELECT * FROM _sorted")  # noqa: S608 (table names from a fixed list)
             c.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_{key} ON {table}({key})")
         c.execute("DROP TABLE IF EXISTS _sorted")
         # token document frequency, to drive lookups by the rarest token (Lucene's trick).
@@ -382,9 +381,9 @@ class KnowledgeBase:
                 add_pairs: list[tuple[int, int]] = []
                 n_added = 0
                 if added:
-                    src = "[" + ", ".join(f"'{Path(f).as_posix()}'" for f in added) + "]"
+                    src = sql_list(added)
                     c.execute(
-                        f"CREATE OR REPLACE TEMP TABLE raw AS SELECT DISTINCT * FROM ({_PARSE_NT.format(src=src)})"
+                        f"CREATE OR REPLACE TEMP TABLE raw AS SELECT DISTINCT * FROM ({_PARSE_NT.format(src=src)})"  # noqa: S608 (constants and sql_str literals)
                     )
                     n_added = c.execute("SELECT count(*) FROM raw").fetchone()[0]
                     self._load_from_raw(initial=False)
@@ -392,9 +391,9 @@ class KnowledgeBase:
                         tuple(r)
                         for r in c.execute(
                             f"""SELECT DISTINCT eo.sid, eo.oid FROM raw_ids eo
-                            WHERE NOT eo.is_lit AND starts_with(eo.p, '{self.config.edge_type}')
-                              AND starts_with(eo.s, '{self.config.node_type}')
-                              AND starts_with(eo.o, '{self.config.node_type}')"""
+                            WHERE NOT eo.is_lit AND starts_with(eo.p, {sql_str(self.config.edge_type)})
+                              AND starts_with(eo.s, {sql_str(self.config.node_type)})
+                              AND starts_with(eo.o, {sql_str(self.config.node_type)})"""  # noqa: S608 (constants and sql_str literals)
                         ).fetchall()
                     ]
                 top = c.execute("SELECT coalesce(max(version), 0) FROM versions").fetchone()
@@ -472,7 +471,7 @@ class KnowledgeBase:
         if deleted:
             parts.append("SELECT id FROM del_ids")
         c.execute(
-            "INSERT INTO delta_touched SELECT DISTINCT ?, e FROM ("
+            "INSERT INTO delta_touched SELECT DISTINCT ?, e FROM ("  # noqa: S608 (constant fragments only)
             + " UNION ".join(parts)
             + ") t(e)",
             [version],
@@ -480,8 +479,8 @@ class KnowledgeBase:
         preds = self.config.description_predicates
         if not preds:
             return
-        q = ", ".join("'" + p.replace("'", "''") + "'" for p in preds)
-        rank = " ".join(f"WHEN p = '{p}' THEN {i}" for i, p in enumerate(preds))
+        q = ", ".join(sql_str(p) for p in preds)
+        rank = " ".join(f"WHEN p = {sql_str(p)} THEN {i}" for i, p in enumerate(preds))
         if deleted:
             c.execute(
                 "INSERT INTO descriptions SELECT id, ?, CAST(NULL AS VARCHAR) FROM del_ids",
@@ -489,7 +488,7 @@ class KnowledgeBase:
             )
         if had_remove:  # a removed description with no replacement leaves a NULL: no description
             c.execute(
-                f"INSERT INTO descriptions SELECT DISTINCT sid, ?, CAST(NULL AS VARCHAR) FROM rm WHERE is_lit AND p IN ({q})",
+                f"INSERT INTO descriptions SELECT DISTINCT sid, ?, CAST(NULL AS VARCHAR) FROM rm WHERE is_lit AND p IN ({q})",  # noqa: S608 (constants and sql_str literals)
                 [version],
             )
         if had_add:
@@ -499,7 +498,7 @@ class KnowledgeBase:
                 f"""SELECT sid, o FROM (
                       SELECT sid, o, row_number() OVER (PARTITION BY sid ORDER BY CASE {rank} END,
                                                         length(o) DESC) r
-                      FROM raw_ids WHERE is_lit AND p IN ({q}) AND length(trim(o)) > 0) WHERE r = 1"""
+                      FROM raw_ids WHERE is_lit AND p IN ({q}) AND length(trim(o)) > 0) WHERE r = 1"""  # noqa: S608 (constants and sql_str literals)
             ).fetchall()
             if rows:
                 c.executemany(
@@ -657,22 +656,23 @@ class KnowledgeBase:
             added_rows = [
                 tuple(r)
                 for r in c.execute(
-                    f"SELECT DISTINCT sid, {kind_sql}, o, {_KEY_SQL.format(col='o')} FROM raw_ids WHERE {lab_pred}"
+                    f"SELECT DISTINCT sid, {kind_sql}, o, {_KEY_SQL.format(col='o')} FROM raw_ids WHERE {lab_pred}"  # noqa: S608 (constants and sql_str literals)
                 ).fetchall()
             ]
             touched |= {
                 r[0]
-                for r in c.execute(f"SELECT DISTINCT sid FROM raw_ids WHERE {fact_pred}").fetchall()
+                for r in c.execute(f"SELECT DISTINCT sid FROM raw_ids WHERE {fact_pred}").fetchall()  # noqa: S608 (constants and sql_str literals)
             }
         if had_remove:
             removed_rows = [
                 tuple(r)
                 for r in c.execute(
-                    f"SELECT DISTINCT sid, {kind_sql}, o FROM rm WHERE {lab_pred}"
+                    f"SELECT DISTINCT sid, {kind_sql}, o FROM rm WHERE {lab_pred}"  # noqa: S608 (constants and sql_str literals)
                 ).fetchall()
             ]
             touched |= {
-                r[0] for r in c.execute(f"SELECT DISTINCT sid FROM rm WHERE {fact_pred}").fetchall()
+                r[0]
+                for r in c.execute(f"SELECT DISTINCT sid FROM rm WHERE {fact_pred}").fetchall()  # noqa: S608 (constants only)
             }
         n_now = self.n_entities()
         new_ids = list(range(n_before, n_now))
@@ -687,12 +687,11 @@ class KnowledgeBase:
         c = self.con
         sel = []
         if files:
-            src = "[" + ", ".join(f"'{Path(f).as_posix()}'" for f in files) + "]"
             sel.append(f"""SELECT r.s, r.p, r.o, r.is_lit, es.id AS sid, eo.id AS oid, pr.id AS pid
-            FROM ({_PARSE_NT.format(src=src)}) r
+            FROM ({_PARSE_NT.format(src=sql_list(files))}) r
             JOIN entities es ON es.uri = r.s
             LEFT JOIN entities eo ON NOT r.is_lit AND eo.uri = r.o
-            LEFT JOIN predicates pr ON pr.uri = r.p""")
+            LEFT JOIN predicates pr ON pr.uri = r.p""")  # noqa: S608 (constants and sql_str literals)
         if entities:
             c.execute(
                 "CREATE OR REPLACE TEMP TABLE del_ids AS "
@@ -703,15 +702,15 @@ class KnowledgeBase:
             sel += [
                 f"""SELECT e.uri, CASE WHEN l.kind = {LABEL} THEN '{RDFS_LABEL}' ELSE '{SKOS_ALT}' END,
                        l.label, TRUE, l.entity, {nul}, {nul}
-                    FROM labels l JOIN entities e ON e.id = l.entity WHERE l.entity IN (SELECT id FROM del_ids)""",
+                    FROM labels l JOIN entities e ON e.id = l.entity WHERE l.entity IN (SELECT id FROM del_ids)""",  # noqa: S608 (constants and sql_str literals)
                 f"""SELECT es.uri, '{REDIRECT}', eo.uri, FALSE, r.src, r.dst, {nul}
                     FROM redirects r JOIN entities es ON es.id = r.src JOIN entities eo ON eo.id = r.dst
-                    WHERE r.src IN (SELECT id FROM del_ids) OR r.dst IN (SELECT id FROM del_ids)""",
+                    WHERE r.src IN (SELECT id FROM del_ids) OR r.dst IN (SELECT id FROM del_ids)""",  # noqa: S608 (constants and sql_str literals)
                 f"""SELECT es.uri, '{DISAMB}', eo.uri, FALSE, d.entity, d.target, {nul}
                     FROM disamb d JOIN entities es ON es.id = d.entity JOIN entities eo ON eo.id = d.target
-                    WHERE d.entity IN (SELECT id FROM del_ids) OR d.target IN (SELECT id FROM del_ids)""",
+                    WHERE d.entity IN (SELECT id FROM del_ids) OR d.target IN (SELECT id FROM del_ids)""",  # noqa: S608 (constants and sql_str literals)
                 f"""SELECT e.uri, '{RDF_TYPE}', t.type, FALSE, t.entity, {nul}, {nul}
-                    FROM types t JOIN entities e ON e.id = t.entity WHERE t.entity IN (SELECT id FROM del_ids)""",
+                    FROM types t JOIN entities e ON e.id = t.entity WHERE t.entity IN (SELECT id FROM del_ids)""",  # noqa: S608 (constants and sql_str literals)
                 """SELECT es.uri, pr.uri, eo.uri, FALSE, ed.src, ed.dst, ed.pred
                     FROM edges ed JOIN entities es ON es.id = ed.src JOIN entities eo ON eo.id = ed.dst
                     JOIN predicates pr ON pr.id = ed.pred
@@ -730,18 +729,18 @@ class KnowledgeBase:
         for table, kind in (("labels", LABEL), ("label_tokens", LABEL)):
             for pred, k in ((RDFS_LABEL, LABEL), (SKOS_ALT, ALT)):
                 c.execute(
-                    f"DELETE FROM {table} WHERE (entity, kind, label) IN "
+                    f"DELETE FROM {table} WHERE (entity, kind, label) IN "  # noqa: S608 (fixed table names and constants)
                     f"(SELECT sid, {k}, o FROM rm WHERE is_lit AND p = '{pred}')"
                 )
             del kind
         c.execute(
-            f"DELETE FROM redirects WHERE (src, dst) IN (SELECT sid, oid FROM rm WHERE p = '{REDIRECT}')"
+            f"DELETE FROM redirects WHERE (src, dst) IN (SELECT sid, oid FROM rm WHERE p = '{REDIRECT}')"  # noqa: S608 (constants and sql_str literals)
         )
         c.execute(
-            f"DELETE FROM disamb WHERE (entity, target) IN (SELECT sid, oid FROM rm WHERE p = '{DISAMB}')"
+            f"DELETE FROM disamb WHERE (entity, target) IN (SELECT sid, oid FROM rm WHERE p = '{DISAMB}')"  # noqa: S608 (constants and sql_str literals)
         )
         c.execute(
-            f"DELETE FROM types WHERE (entity, type) IN (SELECT sid, o FROM rm WHERE p = '{RDF_TYPE}')"
+            f"DELETE FROM types WHERE (entity, type) IN (SELECT sid, o FROM rm WHERE p = '{RDF_TYPE}')"  # noqa: S608 (constants and sql_str literals)
         )
         return [tuple(r) for r in c.execute("SELECT src, dst FROM rem_pairs").fetchall()]
 
@@ -844,7 +843,7 @@ class KnowledgeBase:
                 AND list_has_all({_TOKENS_SQL.format(col="lt.label")}, q.toks)
             )
             SELECT qi, entity, label FROM hits WHERE r <= {limit} ORDER BY qi, r
-        """,
+        """,  # noqa: S608 (constants and sql_str literals)
             [qi_l, rare_l, toks_l, lo_l, hi_l, kind, sorted(set(rare_l))],
         ).fetchall()
         for qi, e, lab in res:
@@ -910,16 +909,16 @@ class KnowledgeBase:
         cols = {
             r[0]
             for r in c.execute(
-                f"DESCRIBE SELECT * FROM read_parquet('{Path(parquet).as_posix()}')"
+                f"DESCRIBE SELECT * FROM read_parquet({sql_str(Path(parquet).as_posix())})"  # noqa: S608 (constants and sql_str literals)
             ).fetchall()
         }
         weight = "count" if "count" in cols else "p"
         c.execute(f"""
             CREATE OR REPLACE TABLE pem AS
             WITH raw AS (
-              SELECT mention, {_KEY_SQL.format(col="mention")} AS key, '{prefix}' || qid AS uri,
+              SELECT mention, {_KEY_SQL.format(col="mention")} AS key, {sql_str(prefix)} || qid AS uri,
                      CAST({weight} AS DOUBLE) AS w
-              FROM read_parquet('{Path(parquet).as_posix()}') WHERE qid IS NOT NULL
+              FROM read_parquet({sql_str(Path(parquet).as_posix())}) WHERE qid IS NOT NULL
             ), canon AS (  -- per key, the raw anchor with most entities (rare variants dilute p)
               SELECT key, arg_max(mention, n) AS mention FROM (
                 SELECT key, mention, count(*) AS n FROM raw WHERE key <> '' GROUP BY key, mention)
@@ -931,7 +930,7 @@ class KnowledgeBase:
             )
             SELECT key, entity, count, count / sum(count) OVER (PARTITION BY key) AS p
             FROM agg ORDER BY key, p DESC
-        """)
+        """)  # noqa: S608 (constants and sql_str literals)
         c.execute("CREATE INDEX IF NOT EXISTS idx_pem_key ON pem(key)")
         n, k = c.execute("SELECT count(*), count(DISTINCT key) FROM pem").fetchone()
         return {"pairs": n, "keys": k, "seconds": round(time.time() - t0, 1)}
@@ -969,9 +968,9 @@ class KnowledgeBase:
         c.execute(f"""
             CREATE OR REPLACE TABLE coarse AS
             SELECT e.id AS entity, any_value(t.coarse) AS coarse
-            FROM read_parquet('{Path(parquet).as_posix()}') t
-            JOIN entities e ON e.uri = '{prefix}' || t.qid
-            WHERE t.coarse IN ('PER', 'LOC', 'ORG', 'MISC') GROUP BY e.id""")
+            FROM read_parquet({sql_str(Path(parquet).as_posix())}) t
+            JOIN entities e ON e.uri = {sql_str(prefix)} || t.qid
+            WHERE t.coarse IN ('PER', 'LOC', 'ORG', 'MISC') GROUP BY e.id""")  # noqa: S608 (constants and sql_str literals)
         self._coarse = None
         return dict(c.execute("SELECT coarse, count(*) FROM coarse GROUP BY ALL").fetchall())
 

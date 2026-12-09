@@ -253,14 +253,17 @@ _GRAPH_EXTRA_ORDER = {g.member_of: g.name for g in LEAVES.values() if g.member_o
 
 def _check() -> None:
     cols = [c for g in LEAVES.values() for c in g.columns]
-    assert len(cols) == len(set(cols)), "a column belongs to two groups"
-    assert set(BASE_COLUMNS) | set(COREF_COLUMNS) | set(TEAM_COLUMNS) | set(DOC_COLUMNS) | set(
+    if len(cols) != len(set(cols)):
+        raise RuntimeError("a column belongs to two groups")
+    if set(BASE_COLUMNS) | set(COREF_COLUMNS) | set(TEAM_COLUMNS) | set(DOC_COLUMNS) | set(
         SECOND_COLUMNS
     ) | set(TYPE_FEATURES) | set(GNN_FEATURES) | {
         c for v in GRAPH_EXTRA_GROUPS.values() for c in v
-    } == set(cols)
+    } != set(cols):
+        raise RuntimeError("feature groups and column lists disagree")
     for members in COMPOSITES.values():
-        assert all(m in LEAVES for m in members)
+        if not all(m in LEAVES for m in members):
+            raise RuntimeError("a composite group names an unknown leaf")
 
 
 _check()

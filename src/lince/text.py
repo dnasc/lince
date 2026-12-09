@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from functools import lru_cache
 from importlib import resources
+from pathlib import Path
 
 _CAMEL = re.compile(r"(?<=[a-z])([A-Z])")
 _LETTERS = re.compile(r"[^\W\d_]+", re.UNICODE)
@@ -199,3 +201,13 @@ def label_variants(label: str) -> list[str]:
     elif base.endswith("s"):
         out.append(base[: base.rfind("s")])
     return out
+
+
+def sql_str(value: object) -> str:
+    """A DuckDB string literal for a path or config value: paths may contain quotes."""
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def sql_list(values: Iterable[str | Path]) -> str:
+    """``['a', 'b']``: the file list DuckDB readers take."""
+    return "[" + ", ".join(sql_str(Path(v).as_posix()) for v in values) + "]"

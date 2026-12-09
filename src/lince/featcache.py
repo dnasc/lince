@@ -55,8 +55,10 @@ DEFAULT_ROOT = ".tmp/featcache"
 AIDA_SPLITS = ("train", "testa", "testb", "validation", "test")
 
 
-def _sha(data: bytes | str) -> str:
-    return hashlib.sha1(data if isinstance(data, bytes) else data.encode()).hexdigest()
+def sha1_hex(data: bytes | str) -> str:
+    return hashlib.sha1(
+        data if isinstance(data, bytes) else data.encode(), usedforsecurity=False
+    ).hexdigest()
 
 
 SOURCE_ROOT = Path(__file__).parent
@@ -64,7 +66,7 @@ SOURCE_ROOT = Path(__file__).parent
 
 def source_hash() -> str:
     """Hash of the contents of the files that decide feature values."""
-    return _sha("".join(_sha((SOURCE_ROOT / f).read_bytes()) for f in SOURCE_FILES))[:16]
+    return sha1_hex("".join(sha1_hex((SOURCE_ROOT / f).read_bytes()) for f in SOURCE_FILES))[:16]
 
 
 def file_hash(path: str | Path) -> str:
@@ -73,7 +75,7 @@ def file_hash(path: str | Path) -> str:
         from .corpus import corpus_fingerprint
 
         return corpus_fingerprint(path)[:16]
-    return hashlib.sha1(Path(path).read_bytes()).hexdigest()[:16]
+    return sha1_hex(Path(path).read_bytes())[:16]
 
 
 def artefact_fp(path: str | None) -> str | None:
@@ -84,7 +86,7 @@ def artefact_fp(path: str | None) -> str | None:
     if p.is_file():
         return file_hash(p)
     cards = sorted(p.glob("card.json")) + sorted(p.glob("*/card.json"))
-    return _sha("".join(c.read_text() for c in cards))[:16] if cards else f"path:{path}"
+    return sha1_hex("".join(c.read_text() for c in cards))[:16] if cards else f"path:{path}"
 
 
 def corpus_path(spec: str, root: str = "data/corpus") -> Path:
@@ -130,7 +132,7 @@ def drop_tags(docs, rate: float, seed: int = 0):
     """Hide NER tags on a fraction of documents (same RNG sequence as bench/train_ranker.py)."""
     import random
 
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311 (sampling, not secrets)
     for d in docs:
         if rng.random() < rate:
             d.mentions = [dataclasses.replace(m, tag=None) for m in d.mentions]
@@ -226,7 +228,7 @@ class FeatureStore:
 
     def key(self, s, spec: str, tag_dropout: float = 0.0, stage: str = "full") -> tuple[str, dict]:
         parts = key_parts(s, spec, tag_dropout, stage, self.kb_fp, self.corpus_root)
-        return _sha(json.dumps(parts, sort_keys=True, default=str))[:16], parts
+        return sha1_hex(json.dumps(parts, sort_keys=True, default=str))[:16], parts
 
     def path(self, s, spec: str, tag_dropout: float = 0.0, stage: str = "full") -> Path:
         return self.root / f"{Path(spec).stem}_{self.key(s, spec, tag_dropout, stage)[0]}.pkl"
@@ -241,7 +243,7 @@ class FeatureStore:
         need = group_fps(s) if stage != "cheap" else {}
         entry = None
         if cache and file.exists():
-            entry = pickle.loads(file.read_bytes())
+            entry = pickle.loads(file.read_bytes())  # noqa: S301 (the cache this module wrote)
             have = entry.meta["group_fps"]
             if all(have.get(g) == fp for g, fp in need.items()):
                 self.stats["hit" if set(have) == set(need) else "sliced"] += 1
