@@ -88,6 +88,16 @@ tag_dropout: 0.3                       # train and early-stopping tables; scorin
 `base` is always the first row. A variant that resolves to the same columns and candidates as the base
 (for example `-coref` when coref is off) is listed as `= base (no-op)` and not trained.
 
+## Second stage
+
+A variant with `second_pass: true` (all `SECOND_COLUMNS`) or `second_pass: [s1, p1, ...]` (a subset) trains a second
+model after the usual first stage. The second model's training rows carry first-stage scores from
+`second_folds` (default 5) cross-fitted models, split by document, so they are not overfit to the rows they
+describe; selection (`select`) and report rows carry the scores of the first-stage model trained on all of
+train, as serving does. Tables then show the second-stage accuracy (the row), the first-stage-only accuracy and the
+latency added per document (`second_columns` + second model on the cached rows of testb). A run costs
+`second_folds + 2` CatBoost fits per seed.
+
 ## Reading the table
 
 * **select** split (default AIDA testa): early stopping and the place to choose. **report** splits (testb,
@@ -106,7 +116,7 @@ tag_dropout: 0.3                       # train and early-stopping tables; scorin
 
 ## Limits
 
-* Second-pass models are not trained by the runner (`second_pass` columns exist in the registry).
+* The second stage is evaluated from cached feature rows (see "Second stage"); Rust parity for it is not part of the runner.
 * With `project:` the prior is whatever the project's KB holds; for a prior built from the training corpus use
   `lince train` (which cross-fits it), not an experiment, or give the experiment a held-out prior.
 * The older entry points keep working: `bench/train_ranker.py` and `bench/combo_eval.py` now call the same

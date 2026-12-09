@@ -5,6 +5,31 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-09: The second pass (first-pass decisions as features) is not adopted
+
+Status: active
+
+Question (issue #5): does a second model fed the first pass's top-1 decisions (`SECOND_FEATURES`) beat config D?
+Setup: `lince experiment experiments/second_pass.yaml` (commit `b90d0f0`, results in
+`experiments/second_pass/results.md`). The second model trains on 5-fold, by-document out-of-fold first-stage
+scores of AIDA train; early stopping and evaluation rows use the first stage trained on all of train. Selected on
+testa, testb/KORE50/Reuters128 scored once, 2 seeds, mean ± sd in-KB accuracy:
+
+| variant | testa (select) | testb | kore50 | reuters128 | OOD pooled | added p50 / doc |
+|---|---|---|---|---|---|---|
+| D (base) | 92.07 ± 0.29 | 90.11 ± 0.35 | 57.80 ± 1.50 | 79.97 ± 0.46 | 75.86 | 0 |
+| D + second_pass (9 cols) | 92.94 ± 0.17 | 90.24 ± 0.24 | 57.09 ± 0.50 | 80.05 ± 1.49 | 75.79 | 0.89 ms |
+| D + second_cheap (5 cols, no graph) | 92.67 ± 0.09 | 90.28 ± 0.24 | 56.74 ± 1.00 | 79.40 ± 0.11 | 75.20 | 0.92 ms |
+
+The gain on testa (+0.6 to +0.9, the set the second model early-stops on) does not carry over: testb moves
++0.12 and +0.17, below the 0.3 to 0.5 point seed spread, and the out-of-domain sets are flat or lower.
+The added latency is small (p50 0.9 ms per testb document on top of 0.3 ms of first-stage scoring; second columns
+plus second model on the cached rows, so it does not repeat feature extraction) but buys no accuracy.
+The cheap variant costs the same as the full one, so the cost is the extra model call, not the graph lookups.
+
+Reopen if: a second pass uses decisions the first pass cannot see (a different model family or a joint
+decoding step over mentions), or a larger train set makes the out-of-fold scores less noisy.
+
 ## 2026-12-09: The dev-kit gate is adopted as a ratchet over pre-existing debt
 
 Status: active
