@@ -235,3 +235,61 @@ def test_engine_refuses_unknown_features(real_kb, tmp_path):
     with pytest.raises(ValueError, match="cand_is_team"):
         make_engine(real_kb, dense_path=DENSE.dense_path, model_dir=str(MODEL_DIR), kge_path=KGE,
                     model_path=str(model), prune_model_path=PRUNE, prune_k=10, max_out_degree=200)
+
+
+# ----- performance paths: same outputs as the plain paths ---------------------------------------
+def test_gbdt_block_matches_rows():
+    p = Path("data/kb/prune_potion.model.json")
+    if not p.exists():
+        pytest.skip("prune model json missing")
+    g = rc.Gbdt.from_json(str(p))
+    rng = np.random.default_rng(0)
+    nf = g.n_features_
+    x = rng.normal(size=(1000, nf)) * rng.choice([0.01, 1.0, 50.0], size=nf)
+    x[:, :3] = rng.integers(0, 3, size=(1000, 3))
+    x[rng.random(x.shape) < 0.05] = np.nan
+    assert np.array_equal(g.predict_raw(x), g.predict_raw_block(x))
+
+
+def test_f16_conversion_exact():
+    assert rc.h2f_selftest() == 0
+
+
+def test_fast_paths_identical(real_kb):
+    from agdistis_ng.aida import read_aida
+    from agdistis_ng.rust_engine import annotate_args
+
+    ranker = "data/kb/ranker_team_yeti.cbm"
+    needed = [MODEL_DIR / "model.safetensors", Path(DENSE.dense_path), Path(ranker), Path(ranker + ".json"),
+              Path(PRUNE), Path(PRUNE + ".json"), Path(KGE), Path(TEAM) / "flags.npy"]
+    if not all(p.exists() for p in needed):
+        pytest.skip("models or indexes missing")
+    try:
+        docs = read_aida("testb")[:80]
+    except (OSError, ValueError) as e:
+        pytest.skip(f"AIDA testb unavailable: {e}")
+    eng = make_engine(real_kb, dense_path=DENSE.dense_path, model_dir=str(MODEL_DIR), kge_path=KGE, model_path=ranker,
+                      prune_model_path=PRUNE, prior_k=30, dense_k=10, dense_pool=5000, dense_pop=0.05,
+                      dense_gate=0.9, context_chars=150, prune_k=10, max_out_degree=200)
+    work = [annotate_args(d) for d in docs]
+    plain = dict(prefix_encode=False, block_gbdt=False, prune_skip=False, prune_early_exit=False, cache=False)
+    fast = dict(prefix_encode=True, block_gbdt=True, prune_skip=True, prune_early_exit=True, cache=True)
+    try:
+        rc.set_opts(**plain)
+        ref = [eng.annotate(*w) for w in work]
+        qref = [eng.candidates(d.text, [(m.start, m.end) for m in d.mentions])[4] for d in docs if d.mentions]
+        rc.set_opts(**fast)
+        eng.clear_cache()
+        first = [eng.annotate(*w) for w in work]
+        again = [eng.annotate(*w) for w in work]  # served from the cache
+        batch = eng.annotate_batch(work, 4)
+        qfast = [eng.candidates(d.text, [(m.start, m.end) for m in d.mentions])[4] for d in docs if d.mentions]
+        stats = eng.cache_stats()
+    finally:
+        rc.set_opts(prefix_encode=True, block_gbdt=True, prune_skip=True, prune_early_exit=False, cache=True)
+    for got in (first, again, batch):
+        assert [[e for e, _ in r] for r in got] == [[e for e, _ in r] for r in ref]
+        assert max(abs(a - b) for r, q in zip(ref, got) for (_, a), (_, b) in zip(r, q)) <= 1e-6
+    assert again == first and batch == first
+    assert stats["phase"]["hits"] > 0 and stats["prior"]["hits"] > 0
+    assert max(np.abs(a - b).max() for a, b in zip(qref, qfast)) <= 1e-6

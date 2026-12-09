@@ -1,0 +1,306 @@
+"""Rust engine performance + parity harness (one KB load per run).
+
+    PYTHONPATH=src:.tmp/pylib python bench/rust_perf.py --tag step3 --ref .tmp/ref.pkl [--save-ref]
+        [--threads 1,4,8] [--repeats 3] [--profile] [--batch] [--stream] [--no-parity]
+
+* parity: ``annotate_debug`` on AIDA testb vs a reference pickle written with --save-ref by the baseline build
+  (identical pairs/kept/best, max |dx1|, |dx2|, |dscore|).
+* speed: docs/s (min of repeats) per thread count with ThreadPoolExecutor over ``annotate``; with --batch also
+  ``annotate_batch``; with --stream testa+testb+train docs twice in a row (cache hit rates).
+* --profile: per-stage CPU time (summed over threads) from ``agdistis_core.profile_take``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pickle
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+
+from agdistis_ng.adapters import WIKIDATA
+from agdistis_ng.aida import read_aida
+from agdistis_ng.kb import KnowledgeBase
+from agdistis_ng.rust_engine import annotate_args, make_engine
+
+
+def build(kb, **extra):
+    return make_engine(kb, dense_path="data/kb/dense/potion-base-8M", model_dir="data/raw/models/potion-base-8M",
+                       kge_path="data/kb/kge/fastrp64", model_path="data/kb/ranker_team_yeti.cbm",
+                       prune_model_path="data/kb/prune_potion.cbm", prior_k=30, dense_k=10, dense_pool=5000,
+                       dense_pop=0.05, dense_gate=0.9, context_chars=150, prune_k=10, max_out_degree=200, **extra)
+
+
+def trace(eng, work):
+    out = []
+    for text, ments in work:
+        d = eng.annotate_debug(text, ments)
+        out.append({k: (np.asarray(v) if k in ("x1", "x2", "scores") else v) for k, v in d.items()})
+    return out
+
+
+def compare(a, b):
+    same = True
+    mx = {"x1": 0.0, "x2": 0.0, "scores": 0.0}
+    for da, db in zip(a, b):
+        for k in ("pairs1", "kept", "pairs2", "best"):
+            if k == "best":
+                same &= [e for e, _ in da[k]] == [e for e, _ in db[k]]
+            else:
+                same &= da[k] == db[k]
+        for k in mx:
+            if da[k].shape == db[k].shape and da[k].size:
+                mx[k] = max(mx[k], float(np.abs(da[k] - db[k]).max()))
+            elif da[k].shape != db[k].shape:
+                same = False
+    return same, mx
+
+
+def timeit(fn, repeats):
+    best = float("inf")
+    for _ in range(repeats):
+        t = time.perf_counter()
+        fn()
+        best = min(best, time.perf_counter() - t)
+    return best
+
+
+def prefix_check(core, eng, res):
+    out = {}
+    for sp in ("testb", "testa", "train"):
+        docs = read_aida(sp)
+        mx, n, nd = 0.0, 0, 0
+        core.counters(True)
+        for d in docs:
+            ments = [(m.start, m.end) for m in d.mentions]
+            if not ments:
+                continue
+            core.set_opts(prefix_encode=False)
+            q0 = eng.candidates(d.text, ments)[4]
+            core.set_opts(prefix_encode=True)
+            q1 = eng.candidates(d.text, ments)[4]
+            diff = np.abs(q0 - q1).max(1)
+            mx = max(mx, float(diff.max()))
+            n += len(ments)
+            nd += int((diff > 1e-6).sum())
+        c = core.counters(True)
+        out[sp] = {"docs": len(docs), "windows": n, "max_abs_diff": mx, "windows_over_1e-6": nd,
+                   "prefix_windows": c["prefix_windows"], "fallback_windows": c["prefix_fallback"]}
+        print("prefix check", sp, json.dumps(out[sp]), flush=True)
+    res["prefix_check"] = out
+
+
+def batch_check(core, eng, work, args, res):
+    out = []
+    ref = [eng.annotate(*w) for w in work]
+    for nt in [int(x) for x in args.threads.split(",")]:
+        def pool():
+            with ThreadPoolExecutor(nt) as ex:
+                return list(ex.map(lambda w: eng.annotate(*w), work))
+        r = {"threads": nt}
+        for cache in (False, True):
+            core.set_opts(cache=cache)
+            eng.clear_cache()
+            if cache:
+                pool()  # warm
+            r[f"pool_{'warm' if cache else 'nocache'}_docs_s"] = round(len(work) / timeit(pool, args.repeats), 1)
+            r[f"batch_{'warm' if cache else 'nocache'}_docs_s"] = round(len(work) / timeit(lambda: eng.annotate_batch(work, nt), args.repeats), 1)
+        assert eng.annotate_batch(work, nt) == ref
+        r["batch_equals_annotate"] = True
+        out.append(r)
+        print("batch", json.dumps(r), flush=True)
+    core.set_opts(cache=True)
+    res["batch"] = out
+
+
+STEPS = [  # name, switches (cumulative)
+    ("legacy", dict(prefix_encode=False, block_gbdt=False, prune_skip=False, prune_early_exit=False, cache=False)),
+    ("+block_gbdt", dict(block_gbdt=True)),
+    ("+prune_skip", dict(prune_skip=True)),
+    ("+prune_early_exit", dict(prune_early_exit=True)),
+    ("+prefix_encode", dict(prefix_encode=True)),
+    ("+cache", dict(cache=True)),
+]
+
+
+def ab(core, eng, work, args, res):
+    ref = None
+    if args.ref and not args.save_ref:
+        with open(args.ref, "rb") as f:
+            ref = pickle.load(f)
+    res["ab"] = []
+    threads = [int(x) for x in args.threads.split(",")]
+    for name, sw in STEPS:
+        core.set_opts(**sw)
+        row = {"step": name, "load": [round(x, 1) for x in os.getloadavg()]}
+        if ref is not None:
+            eng.clear_cache()
+            core.counters(True)
+            same, mx = compare(trace(eng, work), ref)
+            row["parity"] = {"same": same, **{k: float(f"{v:.3g}") for k, v in mx.items()}}
+            row["counters"] = core.counters(True)
+        for nt in threads:
+            def run_pool():
+                with ThreadPoolExecutor(nt) as ex:
+                    list(ex.map(lambda w: eng.annotate(*w), work))
+            best_cold = float("inf")
+            for _ in range(args.repeats):
+                eng.clear_cache()
+                t = time.perf_counter()
+                run_pool()
+                best_cold = min(best_cold, time.perf_counter() - t)
+            row[f"cold_{nt}t_docs_s"] = round(len(work) / best_cold, 1)
+            if name == "+cache":
+                eng.clear_cache()
+                run_pool()  # fill
+                best = timeit(run_pool, args.repeats)
+                row[f"warm_{nt}t_docs_s"] = round(len(work) / best, 1)
+        if args.profile:
+            for mode in ("cold", "warm"):
+                if mode == "cold":
+                    eng.clear_cache()
+                else:
+                    pass
+                core.profile_enable(True)
+                core.profile_take()
+                for w in work:
+                    eng.annotate(*w)
+                core.profile_enable(False)
+                p = core.profile_take()
+                row[f"profile_{mode}_ms_doc"] = {k: round(v * 1e3 / len(work), 3) for k, v in p.items()}
+        res["ab"].append(row)
+        print(json.dumps(row), flush=True)
+
+
+def main() -> None:
+    import agdistis_core as core
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tag", default="run")
+    ap.add_argument("--ref", default=None)
+    ap.add_argument("--save-ref", action="store_true")
+    ap.add_argument("--no-parity", action="store_true")
+    ap.add_argument("--threads", default="1,4,8")
+    ap.add_argument("--repeats", type=int, default=3)
+    ap.add_argument("--profile", action="store_true")
+    ap.add_argument("--batch", action="store_true")
+    ap.add_argument("--stream", action="store_true")
+    ap.add_argument("--no-cache", action="store_true")
+    ap.add_argument("--ab", action="store_true", help="cumulative A/B of the runtime switches in one process")
+    ap.add_argument("--prefix-check", action="store_true", help="prefix-sum vs exact context vectors on all AIDA splits")
+    ap.add_argument("--batch-check", action="store_true", help="annotate_batch vs ThreadPoolExecutor scaling")
+    ap.add_argument("--json", default=None)
+    args = ap.parse_args()
+    print("core:", core.__file__, "load:", [round(x, 1) for x in os.getloadavg()], flush=True)
+    kb = KnowledgeBase("data/kb/wd5m.duckdb", WIKIDATA, read_only=True)
+    kb.load_index()
+    eng = build(kb)
+    if args.no_cache and hasattr(eng, "set_cache"):
+        eng.set_cache(False)
+    docs = read_aida("testb")
+    work = [annotate_args(d) for d in docs]
+    res: dict = {"tag": args.tag, "core": core.__file__}
+    if not args.no_parity and args.ref:
+        tr = trace(eng, work)
+        if args.save_ref:
+            with open(args.ref, "wb") as f:
+                pickle.dump(tr, f)
+            print("reference saved", flush=True)
+        else:
+            with open(args.ref, "rb") as f:
+                ref = pickle.load(f)
+            same, mx = compare(tr, ref)
+            res["parity"] = {"identical_structure_and_best": same, **mx}
+            print("parity:", res["parity"], flush=True)
+        del tr
+    if hasattr(eng, "clear_cache"):
+        eng.clear_cache()
+    for w in work:  # warm-up (page in the mapped indexes)
+        eng.annotate(*w)
+    if args.prefix_check:
+        prefix_check(core, eng, res)
+    if args.batch_check:
+        batch_check(core, eng, work, args, res)
+    if args.ab:
+        ab(core, eng, work, args, res)
+        res["load_after"] = [round(x, 1) for x in os.getloadavg()]
+        if args.json:
+            with open(args.json, "w") as f:
+                json.dump(res, f, indent=1)
+        return
+    res["levels"] = []
+    prof = hasattr(core, "profile_enable")
+    for nt in [int(x) for x in args.threads.split(",")]:
+        row = {"threads": nt, "load": [round(x, 1) for x in os.getloadavg()]}
+
+        def run_pool():
+            with ThreadPoolExecutor(nt) as ex:
+                list(ex.map(lambda w: eng.annotate(*w), work))
+
+        if hasattr(eng, "clear_cache"):
+            eng.clear_cache()
+        t = timeit(run_pool, args.repeats)  # repeats run with a warm cache when the cache is on
+        row["pool_docs_s"] = round(len(work) / t, 1)
+        if hasattr(eng, "clear_cache"):
+            eng.clear_cache()
+            t1 = timeit(run_pool, 1)
+            row["pool_cold_docs_s"] = round(len(work) / t1, 1)
+        if args.batch and hasattr(eng, "annotate_batch"):
+            if hasattr(eng, "clear_cache"):
+                eng.clear_cache()
+            row["batch_cold_docs_s"] = round(len(work) / timeit(lambda: eng.annotate_batch(work, nt), 1), 1)
+            row["batch_docs_s"] = round(len(work) / timeit(lambda: eng.annotate_batch(work, nt), args.repeats), 1)
+        res["levels"].append(row)
+        print(json.dumps(row), flush=True)
+    if args.profile and prof:
+        for nt in (1,):
+            if hasattr(eng, "clear_cache"):
+                eng.clear_cache()
+            core.profile_enable(True)
+            core.profile_take()
+            t = time.perf_counter()
+            with ThreadPoolExecutor(nt) as ex:
+                list(ex.map(lambda w: eng.annotate(*w), work))
+            wall = time.perf_counter() - t
+            core.profile_enable(False)
+            p = core.profile_take()
+            tot = sum(p.values())
+            res["profile_cold_1thread"] = {"wall_s": round(wall, 3), "stages_ms_per_doc":
+                                           {k: round(v * 1e3 / len(work), 3) for k, v in p.items()}}
+            print("profile (cold cache, 1 thread), ms/doc:", json.dumps(res["profile_cold_1thread"]), "sum", round(tot / len(work) * 1e3, 2), flush=True)
+            # warm cache
+            core.profile_enable(True)
+            core.profile_take()
+            t = time.perf_counter()
+            with ThreadPoolExecutor(nt) as ex:
+                list(ex.map(lambda w: eng.annotate(*w), work))
+            wall = time.perf_counter() - t
+            core.profile_enable(False)
+            p = core.profile_take()
+            res["profile_warm_1thread"] = {"wall_s": round(wall, 3), "stages_ms_per_doc":
+                                           {k: round(v * 1e3 / len(work), 3) for k, v in p.items()}}
+            print("profile (warm cache, 1 thread), ms/doc:", json.dumps(res["profile_warm_1thread"]), flush=True)
+    if args.stream and hasattr(eng, "cache_stats"):
+        sdocs = [annotate_args(d) for sp in ("validation", "test", "train") for d in read_aida(sp)]
+        eng.clear_cache()
+        eng.cache_stats(True)
+        out = {}
+        for rnd in (1, 2):
+            t = time.perf_counter()
+            with ThreadPoolExecutor(4) as ex:
+                list(ex.map(lambda w: eng.annotate(*w), sdocs))
+            dt = time.perf_counter() - t
+            out[f"round{rnd}"] = {"docs": len(sdocs), "docs_s": round(len(sdocs) / dt, 1), "cache": eng.cache_stats(True)}
+            print("stream", rnd, json.dumps(out[f"round{rnd}"]), flush=True)
+        res["stream"] = out
+    res["load_after"] = [round(x, 1) for x in os.getloadavg()]
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump(res, f, indent=1)
+
+
+if __name__ == "__main__":
+    main()

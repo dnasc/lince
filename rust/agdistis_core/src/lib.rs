@@ -1,6 +1,11 @@
+#[cfg(feature = "mimalloc")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod digits;
 mod engine;
 mod gbdt;
+mod perf;
 mod text;
 use half::f16;
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
@@ -190,6 +195,11 @@ fn agdistis_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(bfs_subgraph, m)?)?;
     m.add_function(wrap_pyfunction!(postings_and, m)?)?;
     m.add_function(wrap_pyfunction!(dense_topk, m)?)?;
+    m.add_function(wrap_pyfunction!(perf::profile_enable, m)?)?;
+    m.add_function(wrap_pyfunction!(perf::profile_take, m)?)?;
+    m.add_function(wrap_pyfunction!(perf::set_opts, m)?)?;
+    m.add_function(wrap_pyfunction!(perf::counters, m)?)?;
+    m.add_function(wrap_pyfunction!(engine::h2f_selftest, m)?)?;
     engine::register(m)?;
     text::register(m)?;
     gbdt::register(m)?;
