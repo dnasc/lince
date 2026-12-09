@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 
-from fastapi import FastAPI, Form, HTTPException
+from fastapi import FastAPI, Form, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
+from .deltas import DeltaJobs, spec_from_ops, spec_from_paths
 from .disambiguate import Disambiguator, Settings
 from .kb import KnowledgeBase
 from .nif import Document
@@ -15,12 +18,6 @@ from .nif import Document
 
 class DisambiguateIn(BaseModel):
     text: str  # with <entity>…</entity> marks
-
-
-class DeltaIn(BaseModel):
-    added: list[str] = []  # N-Triples file paths readable by the server
-    removed: list[str] = []
-    note: str = ""
 
 
 def create_app(
@@ -42,8 +39,10 @@ def create_app(
     # connection), are serialised.
     write_lock = threading.Lock()
     read_lock = threading.Lock() if serialize else None
+    jobs = DeltaJobs(kb)
 
     def run(text: str) -> dict:
+        kb.refresh()  # adopt versions published by another process (no-op unless following)
         try:
             doc = Document.from_annotated(text)
         except ValueError as exc:
@@ -82,22 +81,72 @@ def create_app(
             raise HTTPException(403, "server is read-only; start it with --writable")
 
     @app.post("/kb/delta")
-    def delta(body: DeltaIn) -> dict:
+    async def delta(
+        request: Request,
+        response: Response,
+        batch_id: str | None = None,
+        note: str = "",
+        mode: str = "add",
+    ) -> dict:
+        """Inline N-Triples body (text/plain; ``mode=remove`` deletes them), JSON ops, or the
+        original ``{"added": [paths], "removed": [paths]}``. Inline forms answer 202 with a job."""
         require_writable()
-        with write_lock:
-            return kb.apply_delta(body.added, body.removed, body.note)
+        raw = await request.body()
+        ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        try:
+            if ctype == "application/json":
+                body = json.loads(raw)
+                if not isinstance(body, dict):
+                    raise ValueError("the JSON body must be an object")
+                body.setdefault("batch_id", batch_id)
+                body.setdefault("note", note)
+                paths = "ops" not in body
+                spec = spec_from_paths(body) if paths else spec_from_ops(body)
+                wait = paths and not body.get("async")
+            else:
+                if mode not in ("add", "remove"):
+                    raise ValueError("mode must be add or remove")
+                text = raw.decode("utf-8")
+                spec = spec_from_ops({"ops": [], "batch_id": batch_id, "note": note})
+                if mode == "add":
+                    spec.added_nt = text
+                else:
+                    spec.removed_nt = text
+                wait = False
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if wait:  # the original synchronous form
+            rec = await run_in_threadpool(jobs.run, spec)
+            if rec["status"] == "failed":
+                raise HTTPException(500, rec["error"])
+            return rec["result"]
+        rec = await run_in_threadpool(jobs.submit, spec)
+        response.status_code = 202
+        response.headers["Location"] = f"/kb/jobs/{rec['id']}"
+        return {"job_id": rec["id"], "status": rec["status"], "batch_id": spec.batch_id}
+
+    @app.get("/kb/jobs/{job_id}")
+    def delta_job(job_id: str) -> dict:
+        rec = jobs.get(job_id)
+        if rec is None:
+            raise HTTPException(404, "unknown job")
+        return rec
 
     @app.post("/kb/compact")
     def compact() -> dict:
         require_writable()
+        if kb.follower:
+            raise HTTPException(409, "compaction needs a single-process --writable server")
         with write_lock:
             return kb.compact()
 
     @app.get("/kb/stats")
     def stats() -> dict:
+        kb.refresh()
         with write_lock:
             return kb.stats()
 
+    app.router.on_shutdown.append(jobs.close)
     return app
 
 
@@ -119,21 +168,23 @@ def app_from_env() -> FastAPI:
 
     Reads LINCE_KB, LINCE_WIKIDATA (1/0) and LINCE_SETTINGS (JSON of Settings fields), or
     LINCE_PROJECT + LINCE_PROFILE (+ LINCE_SETTINGS as overrides on top of the profile).
-    Each worker process opens the KB read-only and loads its own index.
+    Each worker process loads its own index, then releases the DuckDB file and follows the
+    writer's delta log (``KnowledgeBase.follow``); LINCE_WRITABLE=1 enables ``/kb/delta``.
     """
-    import json
-
+    writable = os.environ.get("LINCE_WRITABLE") == "1"
     if os.environ.get("LINCE_PROJECT"):
         from .project import Project
 
         proj = Project.open(os.environ["LINCE_PROJECT"])
         mmap = os.environ.get("LINCE_MMAP") == "1"
-        kb = proj.kb(read_only=True, mmap=mmap)
+        kb = proj.kb(read_only=True, mmap=mmap, lock_timeout=30.0)
         over = json.loads(os.environ.get("LINCE_SETTINGS", "{}"))
         dis = proj.disambiguator(kb, os.environ.get("LINCE_PROFILE", "fast"), **over)
         if mmap:
             prewarm_mapped(kb, dis.s)
-        return create_app(kb, writable=False, disambiguator=dis)
+        app = create_app(kb, writable=writable, disambiguator=dis)
+        kb.follow()
+        return app
 
     from .adapters import WIKIDATA
     from .kb import Config
@@ -142,10 +193,13 @@ def app_from_env() -> FastAPI:
         os.environ["LINCE_KB"],
         WIKIDATA if os.environ.get("LINCE_WIKIDATA") == "1" else Config(),
         read_only=True,
+        lock_timeout=30.0,
     )
     mmap = os.environ.get("LINCE_MMAP") == "1"
     kb.load_index(mmap=mmap)
     settings = Settings(**json.loads(os.environ.get("LINCE_SETTINGS", "{}")))
     if mmap:
         prewarm_mapped(kb, settings)
-    return create_app(kb, settings, writable=False)
+    app = create_app(kb, settings, writable=writable)
+    kb.follow()
+    return app

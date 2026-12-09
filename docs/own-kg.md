@@ -306,8 +306,38 @@ dev accuracy is optimistic if dev is part of the prior corpus: build the prior f
 * Descriptions of new entities are not part of a delta (they live in `descriptions.parquet`). For those,
   add the triples to the source files and run `build` again (the KB is rebuilt, then `prior` and
   `train` again, because entity ids change).
-* The writable HTTP endpoints (`/kb/delta`, `/kb/compact`) update the KB but not the static artefacts: with
-  the `fast` profile run `delta` + `refresh` on the project directory and restart the server instead.
+* The writable HTTP endpoints update the KB and the in-memory index and graph, but not the static
+  artefacts: with the `fast` profile run `delta` + `refresh` on the project directory and restart the
+  server instead.
+
+### Delta API
+
+Start the server with `--writable` (any number of `--workers`). Removals apply before additions.
+
+| Request | Body | Answer |
+|---|---|---|
+| `POST /kb/delta?batch_id=B&note=N` | N-Triples text (`text/plain` or `application/n-triples`); `&mode=remove` deletes them | `202 {"job_id", "status": "queued"}` |
+| `POST /kb/delta` | JSON `{"ops": [...], "batch_id": "B", "note": "N"}` | `202`, same |
+| `POST /kb/delta` | `{"added": [paths], "removed": [paths]}` (server-side files, the original form) | `200` with the result; add `"async": true` for a `202` job |
+| `GET /kb/jobs/{id}` | | `{"status": "queued\|running\|done\|failed", "result" or "error", "batch_id", ...}` |
+
+Ops: `{"op": "add"\|"remove", "s": uri, "p": uri, "o": uri}` (or `"literal": text, "lang": "en"` instead
+of `o`) and `{"op": "delete_entity", "entity": uri}`, which removes every triple with that entity as
+subject or object (labels, types, redirects, disambiguation links, edges). The entity's id stays in the
+dictionary (ids are append-only). A malformed body is a `400` before any job exists.
+
+`batch_id` makes a retry safe: it is stored in the `versions` table, and a batch that is already there
+is not applied again; the job finishes `done` with the original `version` and `"duplicate": true`.
+Jobs run one at a time; a failed job leaves the KB unchanged. Job records are files under
+`<kb>.duckdb.deltas/jobs/`, so any worker answers for any job (the 500 newest are kept; a record left
+`running` by a killed process stays `running`).
+
+With `--workers N` every worker serves the new version on its next request: the writer publishes the
+delta under `<kb>.duckdb.deltas/` and the workers replay it (design: `docs/decisions.md`, 2026-12-09
+delta propagation). Because workers hold no DuckDB connection, a stage that queries SQL at serving time
+(the `quality` profile's reranker texts) reopens one read-only and then blocks writers; a delta waits up to
+30 s for it. `/kb/compact` needs a single-process `--writable` server (`409` otherwise). `lince delta`
+on the command line also publishes, so running workers pick its versions up.
 
 ## 8. Without Wikipedia anchors
 
