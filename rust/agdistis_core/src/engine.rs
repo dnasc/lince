@@ -4,6 +4,7 @@
 //! The arrays are owned by Python (numpy arrays / Arrow buffers viewed as numpy arrays); the engine
 //! keeps strong references to them and reads them through `&'static` slices. They must not be
 //! mutated or resized while the engine lives (the MemIndex arrays are immutable snapshots).
+use crate::gbdt::Gbdt;
 use crate::text::{clean_affix_impl, duck_hash_bytes, duck_key_impl, duck_tokens_impl, ngram_impl, preprocess_impl};
 use half::f16;
 use model2vec_rs::model::StaticModel;
@@ -73,6 +74,7 @@ struct Cfg {
 struct Dense {
     model: StaticModel,
     vecs: &'static [f16],
+    has: &'static [bool],
     rows: usize,
     d: usize,
     k: usize,
@@ -89,6 +91,19 @@ pub struct Engine {
     a: Arrays,
     cfg: Cfg,
     dense: Option<Dense>,
+    pipe: Option<Pipe>,
+}
+
+/// Phase 3: graph, types, graph embeddings and the two GBDTs.
+struct Pipe {
+    indptr: &'static [i32],
+    indices: &'static [i32],
+    coarse: &'static [i8],
+    kge: Option<(&'static [f16], usize, usize)>,
+    prune: Option<Gbdt>,
+    ranker: Gbdt,
+    prune_k: usize,
+    max_out_degree: Option<usize>,
 }
 
 fn get_arr<'py>(d: &Bound<'py, PyDict>, name: &str) -> PyResult<Bound<'py, PyAny>> {
@@ -574,7 +589,8 @@ impl Engine {
     #[new]
     #[pyo3(signature = (arrays, prior_k=30, common_entities=true, heuristic_expansion=true,
                         threshold_trigram=0.87, search_limit=100, fuzzy_kind=0, model_dir=None, dense_k=0,
-                        dense_pool=50_000, dense_pop=0.05, dense_gate=0.9, context_chars=150))]
+                        dense_pool=50_000, dense_pop=0.05, dense_gate=0.9, context_chars=150, ranker_json=None,
+                        prune_json=None, prune_k=10, max_out_degree=None))]
     fn new(
         arrays: &Bound<'_, PyDict>,
         prior_k: usize,
@@ -589,6 +605,10 @@ impl Engine {
         dense_pop: f64,
         dense_gate: f64,
         context_chars: usize,
+        ranker_json: Option<String>,
+        prune_json: Option<String>,
+        prune_k: usize,
+        max_out_degree: Option<usize>,
     ) -> PyResult<Self> {
         let mut k: Vec<PyObject> = Vec::new();
         let a = Arrays {
@@ -626,7 +646,37 @@ impl Engine {
                 if model.dim() != d {
                     return Err(PyValueError::new_err("model dimension differs from dense_vectors"));
                 }
-                Some(Dense { model, vecs, rows, d, k: dense_k, pool: dense_pool.max(1), pop: dense_pop, gate: dense_gate, chars: context_chars })
+                let has = view::<bool>(arrays, "dense_has", &mut k)?;
+                Some(Dense { model, vecs, has, rows, d, k: dense_k, pool: dense_pool.max(1), pop: dense_pop, gate: dense_gate, chars: context_chars })
+            }
+        };
+        let load = |p: &str| -> PyResult<Gbdt> {
+            let t = std::fs::read_to_string(p).map_err(|e| PyValueError::new_err(format!("{p}: {e}")))?;
+            Gbdt::parse(&t).map_err(|e| PyValueError::new_err(format!("{p}: {e}")))
+        };
+        let pipe = match ranker_json {
+            None => None,
+            Some(rj) => {
+                let kge = if arrays.contains("kge_vectors")? {
+                    Some(view2::<f16>(arrays, "kge_vectors", &mut k)?)
+                } else {
+                    None
+                };
+                let pr = match &prune_json { Some(p) => Some(load(p)?), None => None };
+                let ranker = load(&rj)?;
+                if ranker.n_features() > FULL.len() || pr.as_ref().is_some_and(|g| g.n_features() > CHEAP.len()) {
+                    return Err(PyValueError::new_err("model uses more features than the pipeline computes"));
+                }
+                Some(Pipe {
+                    indptr: view(arrays, "indptr", &mut k)?,
+                    indices: view(arrays, "indices", &mut k)?,
+                    coarse: view(arrays, "coarse_types", &mut k)?,
+                    kge,
+                    prune: pr,
+                    ranker,
+                    prune_k,
+                    max_out_degree,
+                })
             }
         };
         Ok(Engine {
@@ -634,8 +684,55 @@ impl Engine {
             uri,
             a,
             dense,
+            pipe,
             cfg: Cfg { prior_k, common_entities, heuristic_expansion, threshold: threshold_trigram, search_limit, fuzzy_kind },
         })
+    }
+
+    /// `Disambiguator.run` (ranker, two-stage, graph_mode fast): per mention `(entity id or -1, score)`.
+    /// `mentions` are `(start, end, tag)` with code-point offsets and tag in PER/LOC/ORG/MISC or None.
+    #[pyo3(signature = (doc_text, mentions))]
+    fn annotate(&self, py: Python<'_>, doc_text: &str, mentions: Vec<(usize, usize, Option<String>)>) -> PyResult<Vec<(i64, f64)>> {
+        if self.pipe.is_none() {
+            return Err(PyValueError::new_err("engine built without the ranking pipeline (ranker_json)"));
+        }
+        let spans: Vec<(usize, usize)> = mentions.iter().map(|m| (m.0, m.1)).collect();
+        let tags = tag_codes(&mentions);
+        let (best, _) = py.allow_threads(|| self.annotate_impl(doc_text, &spans, &tags, false));
+        Ok(best.into_iter().map(|(e, s)| (e as i64, s)).collect())
+    }
+
+    /// Like `annotate` with URIs (None when the mention has no candidate).
+    #[pyo3(signature = (doc_text, mentions))]
+    fn annotate_uris(&self, py: Python<'_>, doc_text: &str, mentions: Vec<(usize, usize, Option<String>)>) -> PyResult<Vec<(Option<String>, f64)>> {
+        let r = self.annotate(py, doc_text, mentions)?;
+        r.into_iter().map(|(e, s)| if e < 0 { Ok((None, s)) } else { self.uri(e as usize).map(|u| (Some(u), s)) }).collect()
+    }
+
+    /// Intermediates of `annotate` for parity tests: dict with pairs1/x1 (stage 1, only when pruning
+    /// ran), kept (per-mention candidates after pruning), pairs2/x2 (stage 2), scores, best.
+    #[pyo3(signature = (doc_text, mentions))]
+    fn annotate_debug<'py>(&self, py: Python<'py>, doc_text: &str, mentions: Vec<(usize, usize, Option<String>)>) -> PyResult<Bound<'py, PyDict>> {
+        if self.pipe.is_none() {
+            return Err(PyValueError::new_err("engine built without the ranking pipeline (ranker_json)"));
+        }
+        let spans: Vec<(usize, usize)> = mentions.iter().map(|m| (m.0, m.1)).collect();
+        let tags = tag_codes(&mentions);
+        let (_, tr) = py.allow_threads(|| self.annotate_impl(doc_text, &spans, &tags, true));
+        let tr = tr.unwrap();
+        let d = PyDict::new(py);
+        let mat = |v: Vec<f64>, c: usize| -> PyResult<Bound<'py, PyArray2<f64>>> {
+            let r = if c == 0 { 0 } else { v.len() / c };
+            PyArray1::from_vec(py, v).reshape([r, c])
+        };
+        d.set_item("pairs1", tr.pairs1)?;
+        d.set_item("x1", mat(tr.x1, CHEAP.len())?)?;
+        d.set_item("kept", tr.kept)?;
+        d.set_item("pairs2", tr.pairs2)?;
+        d.set_item("x2", mat(tr.x2, FULL.len())?)?;
+        d.set_item("scores", PyArray1::from_vec(py, tr.scores))?;
+        d.set_item("best", tr.best)?;
+        Ok(d)
     }
 
     fn n_entities(&self) -> usize {
@@ -703,4 +800,430 @@ fn char_spans(text: &str, mentions: &[(usize, usize)]) -> Vec<(usize, usize)> {
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Engine>()
+}
+
+// ----- phase 3: features, pruning, ranking -----------------------------------------------------
+
+/// Column order of `Disambiguator.CHEAP_FEATURES` / `FEATURES` (checked against the model cards in Python).
+const CHEAP: [&str; 23] = [
+    "prior", "log_prior", "prior_rank", "prior_rel", "src_exact", "src_fuzzy", "src_prior", "src_partial",
+    "string_sim", "log_indegree", "n_candidates", "mention_chars", "mention_tokens", "n_mentions",
+    "indegree_rank", "entity_coarse", "mention_tag", "type_match", "dense_sim", "dense_rank", "dense_gap",
+    "has_description", "src_dense",
+];
+const FULL: [&str; 30] = [
+    "prior", "log_prior", "prior_rank", "prior_rel", "src_exact", "src_fuzzy", "src_prior", "src_partial",
+    "string_sim", "coherence", "hits_auth", "local_pagerank", "log_indegree", "n_candidates", "mention_chars",
+    "mention_tokens", "n_mentions", "indegree_rank", "coherence_gap", "entity_coarse", "mention_tag",
+    "type_match", "dense_sim", "dense_rank", "dense_gap", "has_description", "src_dense", "kge_coh",
+    "kge_coh_w", "kge_gap",
+];
+
+/// Named f64 columns, one value per (mention, candidate) pair.
+struct Cols {
+    names: Vec<&'static str>,
+    data: Vec<Vec<f64>>,
+}
+
+impl Cols {
+    fn new() -> Self {
+        Cols { names: vec![], data: vec![] }
+    }
+    fn put(&mut self, name: &'static str, v: Vec<f64>) {
+        self.names.push(name);
+        self.data.push(v);
+    }
+    fn get(&self, name: &str) -> &[f64] {
+        let i = self.names.iter().position(|n| *n == name).expect("column");
+        &self.data[i]
+    }
+    fn matrix(&self, names: &[&str], m: usize) -> Vec<f64> {
+        let cols: Vec<&[f64]> = names.iter().map(|n| self.get(n)).collect();
+        let mut x = Vec::with_capacity(m * names.len());
+        for r in 0..m {
+            for c in &cols {
+                x.push(c[r]);
+            }
+        }
+        x
+    }
+}
+
+/// Pairs (mention, entity) in per-mention order and the consecutive per-mention groups.
+struct Pairs {
+    pairs: Vec<(usize, i32)>,
+    groups: Vec<(usize, usize)>,
+}
+
+impl Pairs {
+    fn new(per: &[Vec<i32>]) -> Pairs {
+        let mut pairs = Vec::new();
+        let mut groups = Vec::new();
+        for (i, c) in per.iter().enumerate() {
+            if !c.is_empty() {
+                groups.push((pairs.len(), pairs.len() + c.len()));
+            }
+            pairs.extend(c.iter().map(|&e| (i, e)));
+        }
+        Pairs { pairs, groups }
+    }
+}
+
+fn py_split_count(s: &str) -> usize {
+    s.split(py_isspace).filter(|t| !t.is_empty()).count()
+}
+
+/// Everything `annotate` computes, for the parity checks.
+pub struct Trace {
+    pub pairs1: Vec<(usize, i32)>,
+    pub x1: Vec<f64>,
+    pub kept: Vec<Vec<i32>>,
+    pub pairs2: Vec<(usize, i32)>,
+    pub x2: Vec<f64>,
+    pub scores: Vec<f64>,
+    pub best: Vec<(i32, f64)>,
+}
+
+impl Engine {
+    fn cheap_cols(&self, pipe: &Pipe, per: &[Vec<i32>], pr: &HashMap<(usize, i32), f64>,
+                  meta: &HashMap<(usize, i32), (u8, f64)>, surf: &[(f64, f64)], tags: &[u8],
+                  qv: Option<&[f32]>) -> (Pairs, Cols) {
+        let ps = Pairs::new(per);
+        let m = ps.pairs.len();
+        let mut c = Cols::new();
+        if m == 0 {
+            return (ps, c);
+        }
+        let ent: Vec<i32> = ps.pairs.iter().map(|p| p.1).collect();
+        let pv: Vec<f64> = ps.pairs.iter().map(|p| pr.get(p).copied().unwrap_or(0.0)).collect();
+        let dv: Vec<f64> = ent.iter().map(|&e| self.deg(e) as f64).collect();
+        let mt: Vec<(u8, f64)> = ps.pairs.iter().map(|p| meta.get(p).copied().unwrap_or((0, -1.0))).collect();
+        let (mut prior_rank, mut prior_rel, mut deg_rank, mut n_cands) = (vec![0.0; m], vec![0.0; m], vec![0.0; m], vec![0.0; m]);
+        for &(lo, hi) in &ps.groups {
+            let top = pv[lo..hi].iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            for i in lo..hi {
+                prior_rank[i] = if pv[i] > 0.0 { pv[lo..hi].iter().filter(|&&q| q > pv[i]).count() as f64 } else { 999.0 };
+                prior_rel[i] = if top > 0.0 { pv[i] / top } else { 0.0 };
+                deg_rank[i] = dv[lo..hi].iter().filter(|&&q| q > dv[i]).count() as f64;
+                n_cands[i] = (hi - lo) as f64;
+            }
+        }
+        let (mut dsim, mut drank, mut dgap, mut has) = (vec![0.0; m], vec![0.0; m], vec![0.0; m], vec![0.0; m]);
+        if let (Some(dn), Some(qv)) = (&self.dense, qv) {
+            for (i, &(mi, e)) in ps.pairs.iter().enumerate() {
+                dsim[i] = self.dot(dn, e, &qv[mi * dn.d..(mi + 1) * dn.d]) as f64;
+                has[i] = (e >= 0 && (e as usize) < dn.has.len() && dn.has[e as usize]) as u8 as f64;
+            }
+            for &(lo, hi) in &ps.groups {
+                let mx = dsim[lo..hi].iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                for i in lo..hi {
+                    drank[i] = dsim[lo..hi].iter().filter(|&&q| q > dsim[i]).count() as f64;
+                    dgap[i] = mx - dsim[i];
+                }
+            }
+        }
+        let coarse: Vec<f64> = ent.iter().map(|&e| pipe.coarse.get(e as usize).copied().unwrap_or(0) as f64).collect();
+        let tag: Vec<f64> = ps.pairs.iter().map(|p| tags[p.0] as f64).collect();
+        let tm: Vec<f64> = (0..m)
+            .map(|i| if tag[i] == 0.0 || coarse[i] == 0.0 { -1.0 } else { (tag[i] == coarse[i]) as u8 as f64 })
+            .collect();
+        let n = per.len() as f64;
+        c.put("prior", pv.clone());
+        c.put("log_prior", pv.iter().map(|p| (p + 1e-4).ln()).collect());
+        c.put("prior_rank", prior_rank);
+        c.put("prior_rel", prior_rel);
+        c.put("src_exact", mt.iter().map(|x| (x.0 & F_EXACT != 0) as u8 as f64).collect());
+        c.put("src_fuzzy", mt.iter().map(|x| (x.0 & F_FUZZY != 0) as u8 as f64).collect());
+        c.put("src_prior", mt.iter().map(|x| (x.0 & F_PRIOR != 0) as u8 as f64).collect());
+        c.put("src_partial", vec![0.0; m]);
+        c.put("src_dense", mt.iter().map(|x| (x.0 & F_DENSE != 0) as u8 as f64).collect());
+        c.put("string_sim", mt.iter().map(|x| x.1).collect());
+        c.put("log_indegree", dv.iter().map(|d| d.ln_1p()).collect());
+        c.put("n_candidates", n_cands);
+        c.put("mention_chars", ps.pairs.iter().map(|p| surf[p.0].0).collect());
+        c.put("mention_tokens", ps.pairs.iter().map(|p| surf[p.0].1).collect());
+        c.put("n_mentions", vec![n; m]);
+        c.put("indegree_rank", deg_rank);
+        c.put("entity_coarse", coarse);
+        c.put("mention_tag", tag);
+        c.put("type_match", tm);
+        c.put("dense_sim", dsim);
+        c.put("dense_rank", drank);
+        c.put("dense_gap", dgap);
+        c.put("has_description", has);
+        (ps, c)
+    }
+
+    /// Out-neighbours of `u` unless it is a hub (`candidate_coherence.nonhub`) or outside the graph.
+    fn nonhub(&self, pipe: &Pipe, u: i32) -> Option<&'static [i32]> {
+        if u < 0 || u as usize + 1 >= pipe.indptr.len() {
+            return None;
+        }
+        let (a, b) = (pipe.indptr[u as usize] as usize, pipe.indptr[u as usize + 1] as usize);
+        if pipe.max_out_degree.is_some_and(|c| b - a > c) {
+            return None;
+        }
+        Some(&pipe.indices[a..b])
+    }
+
+    /// `fastcoh.candidate_coherence` (counts, not yet divided by n_mentions - 1).
+    fn coherence(&self, pipe: &Pipe, ps: &Pairs, n_mentions: usize) -> Vec<f64> {
+        let mut cands: Vec<i32> = ps.pairs.iter().map(|p| p.1).collect();
+        cands.sort_unstable();
+        cands.dedup();
+        let nc = cands.len();
+        let mut rows: Vec<Vec<u32>> = vec![Vec::new(); nc];
+        let mut l1: HashMap<i32, u32, std::hash::BuildHasherDefault<FxHasher>> = HashMap::default();
+        let mut l1_nodes: Vec<i32> = Vec::new();
+        for (i, &u) in cands.iter().enumerate() {
+            if let Some(nb) = self.nonhub(pipe, u) {
+                for &v in nb {
+                    match cands.binary_search(&v) {
+                        Ok(p) => {
+                            rows[i].push(p as u32);
+                            rows[p].push(i as u32);
+                        }
+                        Err(_) => {
+                            let id = *l1.entry(v).or_insert_with(|| {
+                                l1_nodes.push(v);
+                                (l1_nodes.len() - 1) as u32
+                            });
+                            rows[i].push(nc as u32 + id);
+                        }
+                    }
+                }
+            }
+        }
+        for (id, &w) in l1_nodes.iter().enumerate() {
+            if let Some(nb) = self.nonhub(pipe, w) {
+                for &v in nb {
+                    if let Ok(p) = cands.binary_search(&v) {
+                        rows[p].push((nc + id) as u32);
+                    }
+                }
+            }
+        }
+        let mut by_col: Vec<Vec<u32>> = vec![Vec::new(); nc + l1_nodes.len()];
+        for (i, r) in rows.iter_mut().enumerate() {
+            r.sort_unstable();
+            r.dedup();
+            for &x in r.iter() {
+                by_col[x as usize].push(i as u32);
+            }
+        }
+        // mentions of each candidate
+        let mut ments: Vec<Vec<usize>> = vec![Vec::new(); nc];
+        for &(mi, e) in &ps.pairs {
+            let p = cands.binary_search(&e).unwrap();
+            if !ments[p].contains(&mi) {
+                ments[p].push(mi);
+            }
+        }
+        // hit[c] = number of mentions with a candidate related to c (R[c, c'] = M[c, c'] or shared column)
+        let mut marks: Vec<Vec<bool>> = Vec::with_capacity(nc);
+        let mut seen = vec![usize::MAX; nc];
+        for c in 0..nc {
+            let mut mk = vec![false; n_mentions];
+            let mut visit = |c2: usize, mk: &mut Vec<bool>| {
+                if seen[c2] != c {
+                    seen[c2] = c;
+                    for &mi in &ments[c2] {
+                        mk[mi] = true;
+                    }
+                }
+            };
+            for &x in &rows[c] {
+                if (x as usize) < nc {
+                    visit(x as usize, &mut mk);
+                }
+                for &c2 in &by_col[x as usize] {
+                    visit(c2 as usize, &mut mk);
+                }
+            }
+            marks.push(mk);
+        }
+        ps.pairs
+            .iter()
+            .map(|&(mi, e)| {
+                let mk = &marks[cands.binary_search(&e).unwrap()];
+                (mk.iter().filter(|&&b| b).count() - mk[mi] as usize) as f64
+            })
+            .collect()
+    }
+
+    /// kge_coh, kge_coh_w, kge_gap (zeros unless a KGE is loaded and there are >= 2 mentions).
+    fn kge_cols(&self, pipe: &Pipe, ps: &Pairs, pv: &[f64], n_mentions: usize) -> [Vec<f64>; 3] {
+        let m = ps.pairs.len();
+        let (mut coh, mut cw, mut gap) = (vec![0.0; m], vec![0.0; m], vec![0.0; m]);
+        let Some((vecs, rows, d)) = pipe.kge else { return [coh, cw, gap] };
+        if n_mentions <= 1 {
+            return [coh, cw, gap];
+        }
+        let emb: Vec<f32> = ps
+            .pairs
+            .iter()
+            .flat_map(|&(_, e)| {
+                let r = e as usize;
+                let row: Vec<f32> = if e >= 0 && r < rows { vecs[r * d..(r + 1) * d].iter().map(|x| x.to_f32()).collect() } else { vec![0.0; d] };
+                row
+            })
+            .collect();
+        let dotf = |a: usize, b: usize| -> f32 {
+            let (x, y) = (&emb[a * d..(a + 1) * d], &emb[b * d..(b + 1) * d]);
+            let mut acc = [0f32; 8];
+            let mut xc = x.chunks_exact(8);
+            let mut yc = y.chunks_exact(8);
+            for (p, q) in (&mut xc).zip(&mut yc) {
+                for j in 0..8 {
+                    acc[j] += p[j] * q[j];
+                }
+            }
+            let mut s: f32 = acc.iter().sum();
+            for (p, q) in xc.remainder().iter().zip(yc.remainder()) {
+                s += p * q;
+            }
+            s
+        };
+        let mut cos = vec![0f32; m * m];
+        for a in 0..m {
+            for b in a..m {
+                let v = dotf(a, b);
+                cos[a * m + b] = v;
+                cos[b * m + a] = v;
+            }
+        }
+        let w: Vec<f32> = pv.iter().map(|&p| p.max(1e-3) as f32).collect();
+        for i in 0..m {
+            let own = ps.pairs[i].0;
+            let (mut s, mut sw, mut cnt) = (0f64, 0f64, 0usize);
+            for &(lo, hi) in &ps.groups {
+                if ps.pairs[lo].0 == own {
+                    continue;
+                }
+                let (mut b, mut bw) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+                for k in lo..hi {
+                    let c = cos[i * m + k];
+                    b = b.max(c);
+                    bw = bw.max(c * w[k]);
+                }
+                s += b as f64;
+                sw += bw as f64;
+                cnt += 1;
+            }
+            let cnt = cnt.max(1) as f64;
+            coh[i] = s / cnt;
+            cw[i] = sw / cnt;
+        }
+        for &(lo, hi) in &ps.groups {
+            let mx = coh[lo..hi].iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            for i in lo..hi {
+                gap[i] = mx - coh[i];
+            }
+        }
+        [coh, cw, gap]
+    }
+
+    /// `Disambiguator.run` for the ranker/fast configuration; `trace` also keeps the intermediates.
+    fn annotate_impl(&self, text: &str, mentions: &[(usize, usize)], tags: &[u8], trace: bool) -> (Vec<(i32, f64)>, Option<Trace>) {
+        let pipe = self.pipe.as_ref().expect("pipeline not configured");
+        let spans = char_spans(text, mentions);
+        let n = spans.len();
+        let qv = self.dense.as_ref().map(|dn| self.encode(dn, text, mentions));
+        let (mut per, mut seeds, priors, meta_v) = self.run(text, &spans, qv.as_deref());
+        let pr: HashMap<(usize, i32), f64> = priors.iter().map(|&(i, e, p)| ((i, e), p)).collect();
+        let meta: HashMap<(usize, i32), (u8, f64)> = meta_v.iter().map(|&(i, e, f, s)| ((i, e), (f, s))).collect();
+        let surf: Vec<(f64, f64)> = spans
+            .iter()
+            .map(|&(s, e)| (text[s..e].chars().count() as f64, py_split_count(&text[s..e]) as f64))
+            .collect();
+        let mut tr = Trace { pairs1: vec![], x1: vec![], kept: vec![], pairs2: vec![], x2: vec![], scores: vec![], best: vec![] };
+
+        // stage 1: keep the prune_k best candidates per mention
+        if let Some(pm) = &pipe.prune {
+            if per.iter().any(|c| c.len() > pipe.prune_k) {
+                let (ps, cols) = self.cheap_cols(pipe, &per, &pr, &meta, &surf, tags, qv.as_deref());
+                let m = ps.pairs.len();
+                let x = cols.matrix(&CHEAP, m);
+                let sc: Vec<f64> = (0..m).map(|r| pm.predict_row(&x[r * CHEAP.len()..(r + 1) * CHEAP.len()])).collect();
+                let mut keep_set: HashSet<i32> = HashSet::new();
+                for &(lo, hi) in &ps.groups {
+                    let mut o: Vec<usize> = (lo..hi).collect();
+                    o.sort_by(|&a, &b| sc[b].total_cmp(&sc[a]).then(a.cmp(&b)));
+                    let keep: HashSet<i32> = o.iter().take(pipe.prune_k).map(|&k| ps.pairs[k].1).collect();
+                    let mi = ps.pairs[lo].0;
+                    per[mi].retain(|e| keep.contains(e));
+                    keep_set.extend(keep);
+                }
+                seeds.retain(|e| keep_set.contains(e));
+                if trace {
+                    tr.pairs1 = ps.pairs.clone();
+                    tr.x1 = x;
+                }
+            }
+        }
+
+        // stage 2
+        let (ps, mut cols) = self.cheap_cols(pipe, &per, &pr, &meta, &surf, tags, qv.as_deref());
+        let m = ps.pairs.len();
+        let mut best = vec![(-1i32, 0.0f64); n];
+        if m > 0 {
+            let div = (n.saturating_sub(1)).max(1) as f64;
+            let coh: Vec<f64> = self.coherence(pipe, &ps, n).into_iter().map(|c| c / div).collect();
+            let mut gap = vec![0.0; m];
+            for &(lo, hi) in &ps.groups {
+                let mx = coh[lo..hi].iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                for i in lo..hi {
+                    gap[i] = mx - coh[i];
+                }
+            }
+            let pv = cols.get("prior").to_vec();
+            let [kc, kw, kg] = self.kge_cols(pipe, &ps, &pv, n);
+            cols.put("coherence", coh);
+            cols.put("hits_auth", vec![0.0; m]);
+            cols.put("local_pagerank", vec![0.0; m]);
+            cols.put("coherence_gap", gap);
+            cols.put("kge_coh", kc);
+            cols.put("kge_coh_w", kw);
+            cols.put("kge_gap", kg);
+            let x = cols.matrix(&FULL, m);
+            let nf = FULL.len();
+            let sc: Vec<f64> = (0..m).map(|r| pipe.ranker.predict_row(&x[r * nf..(r + 1) * nf])).collect();
+            let pos: HashMap<i32, usize> = seeds.iter().enumerate().map(|(k, &e)| (e, k)).collect();
+            for &(lo, hi) in &ps.groups {
+                let mut b = lo;
+                for k in lo + 1..hi {
+                    let (ek, eb) = (ps.pairs[k].1, ps.pairs[b].1);
+                    let better = sc[k] > sc[b] || (sc[k] == sc[b] && pos[&ek] < pos[&eb]);
+                    if better {
+                        b = k;
+                    }
+                }
+                best[ps.pairs[lo].0] = (ps.pairs[b].1, sc[b]);
+            }
+            if trace {
+                tr.pairs2 = ps.pairs.clone();
+                tr.x2 = x;
+                tr.scores = sc;
+            }
+        }
+        if trace {
+            tr.kept = per;
+            tr.best = best.clone();
+        }
+        (best, trace.then_some(tr))
+    }
+}
+
+#[derive(Default)]
+struct FxHasher(u64);
+impl std::hash::Hasher for FxHasher {
+    fn finish(&self) -> u64 { self.0 }
+    fn write(&mut self, b: &[u8]) { for &x in b { self.0 = (self.0.rotate_left(5) ^ x as u64).wrapping_mul(0x517cc1b727220a95); } }
+    fn write_i32(&mut self, i: i32) { self.0 = (self.0.rotate_left(5) ^ i as u64).wrapping_mul(0x517cc1b727220a95); }
+}
+
+const TAGS: [&str; 5] = ["NONE", "PER", "LOC", "ORG", "MISC"];
+
+fn tag_codes(m: &[(usize, usize, Option<String>)]) -> Vec<u8> {
+    m.iter().map(|t| t.2.as_deref().and_then(|s| TAGS.iter().position(|x| *x == s)).unwrap_or(0) as u8).collect()
 }

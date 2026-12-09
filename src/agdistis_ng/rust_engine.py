@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pyarrow as pa
 
@@ -23,7 +26,26 @@ def _arrow_utf8(arr: pa.Array) -> tuple[np.ndarray, np.ndarray]:
     return offsets, (np.frombuffer(data, dtype=np.uint8) if data is not None else np.empty(0, np.uint8))
 
 
-def make_engine(kb: KnowledgeBase, dense_path: str | None = None, model_dir: str | None = None, **settings):
+def model_json(model_path: str) -> str:
+    """CatBoost JSON export next to the .cbm (``<name>.model.json``), written on first use."""
+    from pathlib import Path
+
+    src = Path(model_path)
+    out = src.with_suffix(".model.json")
+    if not out.exists() or out.stat().st_mtime < src.stat().st_mtime:
+        from catboost import CatBoost
+
+        cb = CatBoost()
+        cb.load_model(str(src))
+        tmp = out.with_suffix(".tmp")
+        cb.save_model(str(tmp), format="json")
+        tmp.replace(out)
+    return str(out)
+
+
+def make_engine(kb: KnowledgeBase, dense_path: str | None = None, model_dir: str | None = None,
+                kge_path: str | None = None, model_path: str | None = None,
+                prune_model_path: str | None = None, **settings):
     """Build an ``agdistis_core.Engine`` over the base snapshot of ``kb.index``.
 
     Keyword settings go to the engine (prior_k, common_entities, heuristic_expansion,
@@ -32,6 +54,10 @@ def make_engine(kb: KnowledgeBase, dense_path: str | None = None, model_dir: str
     ``DenseIndex`` directory) and ``model_dir`` (the local model2vec directory, e.g.
     ``data/raw/models/potion-base-8M``) are given. Raises ``ValueError`` when the index has an
     overlay (deltas): callers must then fall back to the Python path.
+
+    With ``model_path`` (the stage-2 ranker .cbm; JSON export made on demand) the engine also runs
+    ``annotate`` (ranker, graph_mode="fast"): it then needs ``prune_k`` / ``max_out_degree`` settings,
+    optionally ``prune_model_path`` (stage 1) and ``kge_path`` (FastRP directory), and a graph without deltas.
     """
     import agdistis_core
 
@@ -60,4 +86,30 @@ def make_engine(kb: KnowledgeBase, dense_path: str | None = None, model_dir: str
         arrays["dense_vectors"] = np.ascontiguousarray(dense.vectors, dtype=np.float16)
         arrays["dense_has"] = np.ascontiguousarray(dense.has, dtype=np.bool_)
         settings["model_dir"] = str(model_dir)
+    if model_path is not None:
+        from .disambiguate import Disambiguator
+
+        for path, feats in ((model_path, Disambiguator.FEATURES), (prune_model_path, Disambiguator.CHEAP_FEATURES)):
+            if path is not None:
+                card = json.loads(Path(path + ".json").read_text())
+                if tuple(card["features"]) != tuple(feats):
+                    raise ValueError(f"model {path} was trained on other features than the Rust pipeline computes")
+        g = kb.graph
+        if g.add or g.deleted or g.base.shape[0] < g.n:
+            raise ValueError("the graph has deltas: the Rust engine handles the base CSR only")
+        arrays["indptr"] = np.ascontiguousarray(g.base.indptr, dtype=np.int32)
+        arrays["indices"] = np.ascontiguousarray(g.base.indices, dtype=np.int32)
+        arrays["coarse_types"] = np.ascontiguousarray(kb.coarse_types(), dtype=np.int8)
+        if kge_path is not None:
+            from .dense import DenseIndex
+
+            arrays["kge_vectors"] = np.ascontiguousarray(DenseIndex.load(kge_path).vectors, dtype=np.float16)
+        settings["ranker_json"] = model_json(model_path)
+        if prune_model_path is not None:
+            settings["prune_json"] = model_json(prune_model_path)
     return agdistis_core.Engine(arrays, **settings)
+
+
+def annotate_args(doc) -> tuple[str, list[tuple[int, int, str | None]]]:
+    """Arguments of ``Engine.annotate`` for a ``Document``."""
+    return doc.text, [(m.start, m.end, m.tag) for m in doc.mentions]

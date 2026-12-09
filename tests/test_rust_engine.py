@@ -140,3 +140,63 @@ def test_aida_testb_dense_parity(real_kb):
         n_dense += sum(1 for k in d._tl.meta.values() if k.get("dense"))
         assert len(per) == len(doc.mentions)
     assert n_dense > 1000
+
+
+# ----- phase 3: annotate (features, pruning, ranking) -----------------------------------------
+RANKER = "data/kb/ranker_p10_fast.cbm"
+PRUNE = "data/kb/prune_potion.cbm"
+KGE = "data/kb/kge/fastrp64"
+FLOAT_TOL = {"dense_sim": 1e-6, "dense_gap": 1e-6, "dense_rank": 1.0, "kge_coh": 1e-6, "kge_coh_w": 1e-6, "kge_gap": 1e-6}
+
+
+def test_aida_testb_annotate_parity(real_kb):
+    import dataclasses
+
+    from agdistis_ng.aida import read_aida
+    from agdistis_ng.rust_engine import annotate_args
+
+    needed = [MODEL_DIR / "model.safetensors", Path(DENSE.dense_path), Path(RANKER), Path(RANKER + ".json"),
+              Path(PRUNE), Path(PRUNE + ".json"), Path(KGE)]
+    if not all(p.exists() for p in needed):
+        pytest.skip("ranker, prune model, KGE, dense index or model2vec model missing")
+    try:
+        docs = read_aida("testb")
+    except (OSError, ValueError) as e:
+        pytest.skip(f"AIDA testb unavailable: {e}")
+    s = dataclasses.replace(DENSE, model_path=RANKER, prune_model_path=PRUNE, prune_k=10, kge_path=KGE,
+                            graph_mode="fast")
+    d = Disambiguator(real_kb, s)
+    eng = make_engine(real_kb, dense_path=s.dense_path, model_dir=str(MODEL_DIR), kge_path=KGE, model_path=RANKER,
+                      prune_model_path=PRUNE, prior_k=30, dense_k=10, dense_pool=5000, dense_pop=0.05,
+                      dense_gate=0.9, context_chars=150, prune_k=10, max_out_degree=200)
+    g = real_kb.graph
+    mx1 = np.zeros(len(d.CHEAP_FEATURES))
+    mx2 = np.zeros(len(d.FEATURES))
+    n = 0
+    for doc in docs:
+        text, ments = annotate_args(doc)
+        dbg = eng.annotate_debug(text, ments)
+        per, seeds, priors = d._candidates(doc)
+        if any(len(c) > s.prune_k for c in per):
+            pairs1, x1 = d.cheap_features(doc, per, priors)
+            assert dbg["pairs1"] == pairs1
+            mx1 = np.maximum(mx1, np.abs(x1 - dbg["x1"]).max(0))
+        kept, _ = d._prune(doc, per, seeds, priors)
+        assert dbg["kept"] == kept
+        d._tl.graph = g
+        pairs2, x2 = d._features(doc, kept, priors, None, {})
+        assert dbg["pairs2"] == pairs2
+        if pairs2:
+            mx2 = np.maximum(mx2, np.abs(x2 - dbg["x2"]).max(0))
+        res, _ = d.run(doc)
+        out = eng.annotate_uris(text, ments)
+        assert [u for u, _ in out] == [r.uri for r in res]
+        ids = eng.annotate(text, ments)
+        assert [None if e < 0 else eng.uri(e) for e, _ in ids] == [u for u, _ in out]
+        assert [s_ for _, s_ in ids] == [s_ for _, s_ in out]
+        n += len(res)
+    for f, v in zip(d.CHEAP_FEATURES, mx1):
+        assert v <= FLOAT_TOL.get(f, 1e-9), (f, v)
+    for f, v in zip(d.FEATURES, mx2):
+        assert v <= FLOAT_TOL.get(f, 1e-9), (f, v)
+    assert n > 5000
