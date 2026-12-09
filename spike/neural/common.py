@@ -31,10 +31,10 @@ def feats(name: str) -> list[str]:
 def load_split(split: str) -> dict:
     """dict(X (n,60) float32, y, mention (global mention id per row), doc, ent, mi, n_inkb)."""
     if split == "train":
-        x, y, g, k, segs = pickle.loads((MAIN / ".tmp/featcache/train_0a8308cf0dbb5865.pkl").read_bytes())
+        x, y, _g, _k, segs = pickle.loads((MAIN / ".tmp/featcache/train_0a8308cf0dbb5865.pkl").read_bytes())
         n = json.loads((SPIKE / "train_n_inkb.json").read_text())
     else:
-        x, y, g, k, segs, n = pickle.loads((SPIKE / f"{split}.pkl").read_bytes())
+        x, y, _g, _k, segs, n = pickle.loads((SPIKE / f"{split}.pkl").read_bytes())
     ent = np.zeros(len(y), dtype=np.int64)
     mi = np.zeros(len(y), dtype=np.int64)
     doc = np.zeros(len(y), dtype=np.int64)
@@ -44,7 +44,7 @@ def load_split(split: str) -> dict:
         doc[lo:hi] = d
     key = doc * 10_000 + mi
     mention = np.cumsum(np.r_[0, (key[1:] != key[:-1]).astype(np.int64)])
-    return dict(X=x.astype(np.float32), y=np.asarray(y), mention=mention, doc=doc, ent=ent, mi=mi, n_inkb=n)
+    return {"X": x.astype(np.float32), "y": np.asarray(y), "mention": mention, "doc": doc, "ent": ent, "mi": mi, "n_inkb": n}
 
 
 def select(d: dict, names: list[str]) -> np.ndarray:

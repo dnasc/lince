@@ -17,4 +17,4 @@ for seed in (0, 1):
           eval_set=Pool(select(va, cols), va["y"], feature_names=cols, group_id=va["mention"]), use_best_model=True)
     sa = accuracy(va, m.predict(select(va, cols), prediction_type="RawFormulaVal"))
     sb = accuracy(te, m.predict(select(te, cols), prediction_type="RawFormulaVal"))
-    print(name, "seed", seed, "iters", m.get_best_iteration(), "testa %.4f testb %.4f" % (sa, sb), flush=True)
+    print(name, "seed", seed, "iters", m.get_best_iteration(), f"testa {sa:.4f} testb {sb:.4f}", flush=True)

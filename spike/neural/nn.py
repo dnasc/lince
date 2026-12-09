@@ -148,7 +148,7 @@ class Scorer(nn.Module):
 
 def mention_loss(s, y, ml):
     """Softmax CE over each mention's candidates; mentions without the gold among candidates are skipped."""
-    B, T = s.shape
+    B, _T = s.shape
     M = int(ml.max()) + 1
     flat = (torch.arange(B)[:, None] * M + ml).clamp(min=0)
     valid = ml >= 0
@@ -247,8 +247,8 @@ def main():
                 x, y, ml, pad, embs = te.collate([i])
                 model(x, ml, pad, embs)
         ms = (time.perf_counter() - t) / len(te.docs) * 1e3
-        r = dict(tag=a.tag, arch=a.arch, feats=a.feats, emb=a.emb, seed=seed, testa=round(sa, 4), testb=round(sb, 4),
-                 params=model.n_params(), ms_per_doc_cpu=round(ms, 2), epochs=ep + 1)
+        r = {"tag": a.tag, "arch": a.arch, "feats": a.feats, "emb": a.emb, "seed": seed, "testa": round(sa, 4), "testb": round(sb, 4),
+                 "params": model.n_params(), "ms_per_doc_cpu": round(ms, 2), "epochs": ep + 1}
         print("RESULT", json.dumps(r), flush=True)
         res.append(r)
     if a.json:
