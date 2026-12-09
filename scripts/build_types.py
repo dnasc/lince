@@ -27,6 +27,7 @@ from lince.kb import KnowledgeBase
 def read_parents(lmdb_path: str, classes: set[str], hops: int) -> dict[str, list[str]]:
     """P279 parents for ``classes`` and, transitively, their ancestors."""
     import lmdb
+
     env = lmdb.open(lmdb_path, readonly=True, lock=False, subdir=False)
     parents: dict[str, list[str]] = {}
     frontier = set(classes)
@@ -68,20 +69,34 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     labels = {}
     try:
-        labels = {k: v for k, v in json.loads(Path(".tmp/refined-data/wikipedia_data/class_to_label.json").read_text()).items()}
+        labels = {
+            k: v
+            for k, v in json.loads(
+                Path(".tmp/refined-data/wikipedia_data/class_to_label.json").read_text()
+            ).items()
+        }
     except OSError:
         pass
     (out / "vocab.json").write_text(json.dumps(vocab))
     np.save(out / "indptr.npy", indptr)
     np.save(out / "indices.npy", indices)
     typed = int((np.diff(indptr) > 0).sum())
-    card = {"vocab": len(vocab), "entities": n + 1, "entities_with_types": typed,
-            "mean_types": round(float(indices.size / max(1, typed)), 2),
-            "source": {"P31": "KB types table (Wikidata5M rdf:type)", "P279": args.subclasses_lmdb},
-            "hops": args.hops, "min_count": args.min_count, "max_frac": args.max_frac,
-            "generic_dropped": sorted(GENERIC), "p31_classes": len(classes), "kb": {"path": args.kb, "fingerprint": fp},
-            "top_labels": [labels.get(c, c) for c in vocab[:40]],
-            "seconds": round(time.time() - t0, 1), "created": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    card = {
+        "vocab": len(vocab),
+        "entities": n + 1,
+        "entities_with_types": typed,
+        "mean_types": round(float(indices.size / max(1, typed)), 2),
+        "source": {"P31": "KB types table (Wikidata5M rdf:type)", "P279": args.subclasses_lmdb},
+        "hops": args.hops,
+        "min_count": args.min_count,
+        "max_frac": args.max_frac,
+        "generic_dropped": sorted(GENERIC),
+        "p31_classes": len(classes),
+        "kb": {"path": args.kb, "fingerprint": fp},
+        "top_labels": [labels.get(c, c) for c in vocab[:40]],
+        "seconds": round(time.time() - t0, 1),
+        "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
     (out / "card.json").write_text(json.dumps(card, indent=1))
     print(json.dumps(card, indent=1))
 

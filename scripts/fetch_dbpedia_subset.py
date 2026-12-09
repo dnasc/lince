@@ -43,10 +43,17 @@ OTHER_TYPE = "urn:agdistis:non-whitelisted-type"
 ROW_CAP = 10_000  # Virtuoso's result-size limit on the public endpoint
 # dbo: predicates that are page metadata, not facts (absent from the 2016 mappingbased files)
 SKIP_PRED = {
-    DBO + "wikiPageWikiLink", DBO + "wikiPageExternalLink", DBO + "wikiPageID",
-    DBO + "wikiPageRevisionID", DBO + "wikiPageLength", DBO + "wikiPageOutDegree",
-    DBO + "thumbnail", DBO + "wikiPageUsesTemplate", DBO + "abstract",
+    DBO + "wikiPageWikiLink",
+    DBO + "wikiPageExternalLink",
+    DBO + "wikiPageID",
+    DBO + "wikiPageRevisionID",
+    DBO + "wikiPageLength",
+    DBO + "wikiPageOutDegree",
+    DBO + "thumbnail",
+    DBO + "wikiPageUsesTemplate",
+    DBO + "abstract",
 }
+
 
 class PartialRows(list):
     """Rows from a query the endpoint cut short."""
@@ -61,14 +68,19 @@ def sparql(query: str, tries: int = 6) -> list[dict]:
     for attempt in range(tries):
         try:
             req = urllib.request.Request(
-                ENDPOINT, data=data.encode(),
-                headers={"Accept": "application/sparql-results+json",
-                         "User-Agent": "lince-research/0.1"},
+                ENDPOINT,
+                data=data.encode(),
+                headers={
+                    "Accept": "application/sparql-results+json",
+                    "User-Agent": "lince-research/0.1",
+                },
             )
             with urllib.request.urlopen(req, timeout=120) as resp:
                 rows = json.load(resp)["results"]["bindings"]
                 # Virtuoso "anytime" queries return partial results with HTTP 200
-                if resp.headers.get("X-SQL-State") or resp.headers.get("X-Exec-Milliseconds-Partial"):
+                if resp.headers.get("X-SQL-State") or resp.headers.get(
+                    "X-Exec-Milliseconds-Partial"
+                ):
                     with _lock:
                         _stats["partial"] = _stats.get("partial", 0) + 1
                     rows = PartialRows(rows)
@@ -81,7 +93,7 @@ def sparql(query: str, tries: int = 6) -> list[dict]:
                 _stats["retries"] += 1
             if attempt == tries - 1:
                 raise RuntimeError(f"SPARQL failed after {tries} tries: {exc}") from exc
-            time.sleep(2 ** attempt)
+            time.sleep(2**attempt)
     return []
 
 
@@ -104,20 +116,26 @@ def fetch_split(make_query, items: list[str], parse) -> list[tuple]:
     except RuntimeError as exc:
         if len(items) > 1:
             mid = len(items) // 2
-            return fetch_split(make_query, items[:mid], parse) + fetch_split(make_query, items[mid:], parse)
+            return fetch_split(make_query, items[:mid], parse) + fetch_split(
+                make_query, items[mid:], parse
+            )
         print(f"  skipped {items[0]!r}: {exc}", file=sys.stderr, flush=True)
         with _lock:
             _stats["skipped"] = _stats.get("skipped", 0) + 1
         return []
     if (len(rows) >= ROW_CAP or isinstance(rows, PartialRows)) and len(items) > 1:
         mid = len(items) // 2
-        return fetch_split(make_query, items[:mid], parse) + fetch_split(make_query, items[mid:], parse)
+        return fetch_split(make_query, items[:mid], parse) + fetch_split(
+            make_query, items[mid:], parse
+        )
     if len(rows) >= ROW_CAP or isinstance(rows, PartialRows):
         print(f"  warning: {items[0]} returned partial/capped results", file=sys.stderr)
     return [t for r in rows for t in parse(r)]
 
 
-def run_batches(name: str, items: list[str], size: int, make_query, parse, workers: int) -> list[tuple]:
+def run_batches(
+    name: str, items: list[str], size: int, make_query, parse, workers: int
+) -> list[tuple]:
     batches = [items[i : i + size] for i in range(0, len(items), size)]
     out: list[tuple] = []
     t0 = time.time()
@@ -125,8 +143,11 @@ def run_batches(name: str, items: list[str], size: int, make_query, parse, worke
         for i, res in enumerate(ex.map(lambda b: fetch_split(make_query, b, parse), batches)):
             out.extend(res)
             if (i + 1) % 25 == 0 or i + 1 == len(batches):
-                print(f"  {name}: {i + 1}/{len(batches)} batches, {len(out):,} triples, "
-                      f"{time.time() - t0:.0f}s", flush=True)
+                print(
+                    f"  {name}: {i + 1}/{len(batches)} batches, {len(out):,} triples, "
+                    f"{time.time() - t0:.0f}s",
+                    flush=True,
+                )
     return out
 
 
@@ -169,7 +190,7 @@ def q_edges(uris: list[str]) -> str:
       VALUES ?s {{ {values_iris(uris)} }}
       ?s ?p ?o .
       FILTER(STRSTARTS(STR(?p), "{DBO}") && isIRI(?o) && STRSTARTS(STR(?o), "{DBR}"))
-      FILTER(?p NOT IN ({', '.join(iri(p) for p in sorted(SKIP_PRED))}))
+      FILTER(?p NOT IN ({", ".join(iri(p) for p in sorted(SKIP_PRED))}))
     }}"""
 
 
@@ -230,8 +251,10 @@ def main() -> None:
     labels = run_batches("labels", forms_l, 1, q_labels, p_labels, args.workers)
     write_nt(out / "01_labels.nt", labels)
 
-    cands = sorted({t[0] for t in labels if t[1] in (SKOS_ALT, RDFS_LABEL)} |
-                   {t[2] for t in labels if t[1] == REDIRECT})
+    cands = sorted(
+        {t[0] for t in labels if t[1] in (SKOS_ALT, RDFS_LABEL)}
+        | {t[2] for t in labels if t[1] == REDIRECT}
+    )
     print(f"{len(cands):,} candidate resources")
     facts = run_batches("facts", cands, 60, q_facts, p_facts, args.workers)
     targets = sorted({o for _, p, o, _ in facts if p == REDIRECT} - set(cands))

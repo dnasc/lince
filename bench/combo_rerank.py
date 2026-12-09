@@ -50,7 +50,7 @@ def main() -> None:
             print(f"{key}: {len(flat)} pairs in {time.time() - t0:.0f}s", flush=True)
             scores, j = {}, 0
             for i, _, cts in its:
-                scores[i] = s[j:j + len(cts)]
+                scores[i] = s[j : j + len(cts)]
                 j += len(cts)
             cp.write_bytes(pickle.dumps(scores))
         tabs[key] = table(data, scores, a.k)
@@ -58,8 +58,18 @@ def main() -> None:
     ts = sorted(set(np.round(np.percentile(Ra[:, 0], np.arange(5, 101, 5)), 3).tolist()))
     w, t = tune(Ra, Ca, pa, ts)
     print(f"{a.tag}: chosen on testa w={w} t={t}")
-    out = {"tag": a.tag, "model": a.model, "backend": a.backend, "k": a.k, "window": a.window,
-           "cand_chars": a.cand_chars, "max_len": a.max_len, "w": w, "t": t, "splits": {}}
+    out = {
+        "tag": a.tag,
+        "model": a.model,
+        "backend": a.backend,
+        "k": a.k,
+        "window": a.window,
+        "cand_chars": a.cand_chars,
+        "max_len": a.max_len,
+        "w": w,
+        "t": t,
+        "splits": {},
+    }
     for key, (R, C, pos, _) in tabs.items():
         out["splits"][key] = summarize(R, C, pos, w, t)
         out["splits"][key]["oracle_topk"] = float((pos >= 0).mean())

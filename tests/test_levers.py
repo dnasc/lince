@@ -13,10 +13,19 @@ def m(surface, gold=None, start=0):
 
 
 def test_coref_antecedent_detection():
-    ms = [m("Bill Clinton"), m("Clinton"), m("Dean Jones"), m("Jones"), m("Hillary Bill Clinton Jr"),
-          m("US"), m("US Open"), m("Open"), m("Paris")]
+    ms = [
+        m("Bill Clinton"),
+        m("Clinton"),
+        m("Dean Jones"),
+        m("Jones"),
+        m("Hillary Bill Clinton Jr"),
+        m("US"),
+        m("US Open"),
+        m("Open"),
+        m("Paris"),
+    ]
     ante = Disambiguator.coref_antecedents(ms)
-    assert ante[0] == 4          # longest superset wins
+    assert ante[0] == 4  # longest superset wins
     assert ante[1] == 4
     assert ante[3] == 2
     assert ante[5] == 6 and ante[7] == 6
@@ -33,7 +42,9 @@ def test_coref_does_not_read_gold():
 
 def _dis(**kw):
     g = GraphVersion.from_edges(np.array([0, 1, 4]), np.array([1, 2, 5]), 8)
-    kb = types.SimpleNamespace(graph=g, coarse_types=lambda: np.array([0, 1, 1, 2, 1, 2, 0, 0, 0], dtype=np.int8))
+    kb = types.SimpleNamespace(
+        graph=g, coarse_types=lambda: np.array([0, 1, 1, 2, 1, 2, 0, 0, 0], dtype=np.int8)
+    )
     return Disambiguator(kb, Settings(**kw))
 
 
@@ -59,22 +70,40 @@ def test_second_pass_columns_use_only_ids_and_scores():
 
 def test_second_pass_ignores_own_mention_top1():
     d = _dis()
-    cols = d.second_columns([(0, 0), (0, 1)], 1, np.array([3.0, 0.0]))  # one mention: nothing to compare to
+    cols = d.second_columns(
+        [(0, 0), (0, 1)], 1, np.array([3.0, 0.0])
+    )  # one mention: nothing to compare to
     names = Disambiguator.SECOND_FEATURES
-    assert (cols[:, names.index("coh2")] == 0).all() and (cols[:, names.index("type_agree")] == 0).all()
+    assert (cols[:, names.index("coh2")] == 0).all() and (
+        cols[:, names.index("type_agree")] == 0
+    ).all()
 
 
 def test_feature_names_compose():
     base = Disambiguator.FEATURES
     assert _dis().feature_names() == base
     d = _dis(coref=True, team_path="x", doc_context=True)
-    assert d.feature_names() == base + Disambiguator.COREF_FEATURES + Disambiguator.TEAM_FEATURES + Disambiguator.DOC_FEATURES
-    assert d.feature_names("second")[-len(Disambiguator.SECOND_FEATURES):] == Disambiguator.SECOND_FEATURES
+    assert (
+        d.feature_names()
+        == base
+        + Disambiguator.COREF_FEATURES
+        + Disambiguator.TEAM_FEATURES
+        + Disambiguator.DOC_FEATURES
+    )
+    assert (
+        d.feature_names("second")[-len(Disambiguator.SECOND_FEATURES) :]
+        == Disambiguator.SECOND_FEATURES
+    )
 
 
 def test_old_card_defaults(tmp_path):
     import json
-    card = {"features": list(Disambiguator.FEATURES), "settings": dataclasses.asdict(Settings()), "kge": None}
+
+    card = {
+        "features": list(Disambiguator.FEATURES),
+        "settings": dataclasses.asdict(Settings()),
+        "kge": None,
+    }
     for k in ("coref", "coref_k", "team_path", "doc_context"):
         card["settings"].pop(k)  # a card written before the flags existed
     f = tmp_path / "m.cbm"

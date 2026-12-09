@@ -27,8 +27,13 @@ def alias_counts(kb: KnowledgeBase, weight: float = 0.1) -> dict[tuple[str, str]
     if weight <= 0:
         return {}
     deg = kb.in_degree()
-    rows = kb.con.cursor().execute(
-        "SELECT DISTINCT l.label, l.entity, e.uri FROM labels l JOIN entities e ON e.id = l.entity").fetchall()
+    rows = (
+        kb.con.cursor()
+        .execute(
+            "SELECT DISTINCT l.label, l.entity, e.uri FROM labels l JOIN entities e ON e.id = l.entity"
+        )
+        .fetchall()
+    )
     return {(label, uri): weight * (1.0 + math.log1p(float(deg[ent]))) for label, ent, uri in rows}
 
 
@@ -44,7 +49,7 @@ def corpus_counts(docs: Iterable[Document]) -> Counter:
 
 def merge(*parts: dict[tuple[str, str], float]) -> dict[str, dict[str, float]]:
     """Sum counts by normalised key; returns key -> {"mention": representative surface, uri: count}."""
-    keys: dict[str, str] = {}   # key -> representative surface (the most frequent / first seen)
+    keys: dict[str, str] = {}  # key -> representative surface (the most frequent / first seen)
     freq: dict[str, Counter] = defaultdict(Counter)
     tot: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     for part in parts:
@@ -74,8 +79,13 @@ def write_prior(counts: dict[str, dict[str, float]], path: str | Path) -> int:
     return len(m)
 
 
-def load_prior(kb: KnowledgeBase, docs: Iterable[Document], path: str | Path,
-               alias_weight: float = 0.1, extra: dict | None = None) -> dict:
+def load_prior(
+    kb: KnowledgeBase,
+    docs: Iterable[Document],
+    path: str | Path,
+    alias_weight: float = 0.1,
+    extra: dict | None = None,
+) -> dict:
     """Build the merged prior from ``docs`` (+ ``extra`` counts) and load it into ``kb``.
 
     Returns the ``load_pem`` stats plus the number of linked mentions that went in. The in-memory

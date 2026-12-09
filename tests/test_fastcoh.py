@@ -14,8 +14,10 @@ def test_matches_bfs_coherence(seed, cap, delta):
     m = int(rng.integers(n, 5 * n))
     g = GraphVersion.from_edges(rng.integers(0, n, m), rng.integers(0, n, m), n)
     if delta:
-        g = g.apply(add=[(int(a), int(b)) for a, b in rng.integers(0, n, (15, 2))],
-                    remove=[(int(a), int(b)) for a, b in zip(*g.base.nonzero())][:10])
+        g = g.apply(
+            add=[(int(a), int(b)) for a, b in rng.integers(0, n, (15, 2))],
+            remove=[(int(a), int(b)) for a, b in zip(*g.base.nonzero())][:10],
+        )
     nm = int(rng.integers(2, 8))
     k = int(rng.integers(2, 25))
     ids = rng.integers(0, n, k)  # duplicates across mentions allowed
@@ -29,4 +31,7 @@ def test_matches_bfs_coherence(seed, cap, delta):
 
 def test_empty():
     g = GraphVersion.from_edges(np.array([0]), np.array([1]), 3)
-    assert len(candidate_coherence(g, np.array([], dtype=np.int64), np.array([], dtype=int), 2, 5)) == 0
+    assert (
+        len(candidate_coherence(g, np.array([], dtype=np.int64), np.array([], dtype=int), 2, 5))
+        == 0
+    )

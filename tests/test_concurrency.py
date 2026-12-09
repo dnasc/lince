@@ -1,4 +1,5 @@
 """One Disambiguator serves concurrent requests: same answers as sequential, deltas don't break reads."""
+
 import random
 from concurrent.futures import ThreadPoolExecutor
 
@@ -13,7 +14,10 @@ def docs(n=200, seed=1):
     rng = random.Random(seed)
     out = []
     for _ in range(n):
-        names = [" ".join(rng.choice(WORDS) for _ in range(rng.randint(1, 2))) for _ in range(rng.randint(1, 5))]
+        names = [
+            " ".join(rng.choice(WORDS) for _ in range(rng.randint(1, 2)))
+            for _ in range(rng.randint(1, 5))
+        ]
         out.append(" and ".join(f"<entity>{x}</entity>" for x in names) + ".")
     return out
 
@@ -45,7 +49,10 @@ def test_reads_survive_concurrent_deltas(tmp_path):
     files = []
     for k in range(3):
         f = tmp_path / f"add{k}.nt"
-        f.write_text(nt([(R + f"New{k}", LABEL_P, "@Paris"), (R + f"New{k}", R + "rel", R + "E1")]), encoding="utf-8")
+        f.write_text(
+            nt([(R + f"New{k}", LABEL_P, "@Paris"), (R + f"New{k}", R + "rel", R + "E1")]),
+            encoding="utf-8",
+        )
         files.append(f)
     with ThreadPoolExecutor(8) as ex:
         futs = [ex.submit(answers, dis, t) for t in texts]

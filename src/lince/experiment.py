@@ -49,8 +49,14 @@ import numpy as np
 from .featcache import DEFAULT_ROOT, IGNORED_FIELDS, SLICE_FIELDS, FeatureStore, Table, merge_slice
 from .features import feature_columns, switch_off, switch_on
 
-DEFAULT_CATBOOST = {"iterations": 1500, "depth": 6, "learning_rate": 0.05, "loss": "YetiRank", "od_wait": 100,
-                    "threads": 8}
+DEFAULT_CATBOOST = {
+    "iterations": 1500,
+    "depth": 6,
+    "learning_rate": 0.05,
+    "loss": "YetiRank",
+    "od_wait": 100,
+    "threads": 8,
+}
 DEFAULT_SPLITS = {"train": "train", "select": "testa", "report": ["testb", "kore50", "reuters128"]}
 OOD = ("kore50", "reuters128")
 
@@ -67,7 +73,9 @@ class Variant:
     loss: str | None = None
     catboost: dict = field(default_factory=dict)
     columns: tuple[str, ...] = ()
-    noop_of: str | None = None  # name of the variant it duplicates (e.g. "-coref" when coref is off)
+    noop_of: str | None = (
+        None  # name of the variant it duplicates (e.g. "-coref" when coref is off)
+    )
     extraction: str = ""  # id of the extraction group (candidate-shaping settings)
 
 
@@ -94,6 +102,7 @@ def _tuple(v):
 
 def _settings_from(d: dict):
     from .disambiguate import Settings
+
     known = Settings.__dataclass_fields__
     bad = sorted(set(d) - set(known))
     if bad:
@@ -106,6 +115,7 @@ def base_settings(base: dict, project: str | None = None):
     import dataclasses as dc
 
     from .disambiguate import Settings, model_card_path
+
     d: dict = {}
     if "card" in base:
         card = json.loads(Path(model_card_path(base["card"])).read_text())["settings"]
@@ -113,6 +123,7 @@ def base_settings(base: dict, project: str | None = None):
     d.update(base.get("settings") or {})
     if project and "card" not in base:
         from .project import Project
+
         s = Project.open(project).settings(base.get("profile", "fast"))
         s = dc.replace(s, **{k: _tuple(v) for k, v in d.items()})
     else:
@@ -152,14 +163,24 @@ def _parse_variant(item, base, artefacts) -> Variant:
         raise ExperimentError(f"variant {item!r} has no name and no change")
     s = base
     if item.get("settings"):
-        s = dataclasses.replace(s, **{k: _tuple(v) for k, v in _settings_from_partial(item["settings"]).items()})
+        s = dataclasses.replace(
+            s, **{k: _tuple(v) for k, v in _settings_from_partial(item["settings"]).items()}
+        )
     s = apply_ops(s, ops, artefacts)
-    return Variant(name, s, ops, item.get("loss"), dict(item.get("catboost") or {}), feature_columns(s),
-                   extraction=extraction_id(s))
+    return Variant(
+        name,
+        s,
+        ops,
+        item.get("loss"),
+        dict(item.get("catboost") or {}),
+        feature_columns(s),
+        extraction=extraction_id(s),
+    )
 
 
 def _settings_from_partial(d: dict) -> dict:
     from .disambiguate import Settings
+
     bad = sorted(set(d) - set(Settings.__dataclass_fields__))
     if bad:
         raise ExperimentError(f"unknown Settings fields: {bad}")
@@ -169,22 +190,44 @@ def _settings_from_partial(d: dict) -> dict:
 def parse_experiment(raw: dict, path: str | Path = "<memory>") -> Experiment:
     if "name" not in raw:
         raise ExperimentError("experiment needs a name")
-    unknown = sorted(set(raw) - {"name", "kb", "project", "wikidata", "base", "variants", "seeds", "splits",
-                                 "catboost", "tag_dropout", "description"})
+    unknown = sorted(
+        set(raw)
+        - {
+            "name",
+            "kb",
+            "project",
+            "wikidata",
+            "base",
+            "variants",
+            "seeds",
+            "splits",
+            "catboost",
+            "tag_dropout",
+            "description",
+        }
+    )
     if unknown:
         raise ExperimentError(f"unknown keys {unknown}")
     base_cfg = raw.get("base") or {}
     base = base_settings(base_cfg, raw.get("project"))
     artefacts = base_cfg.get("artefacts") or {}
-    variants = [Variant("base", base, (), None, {}, feature_columns(base), extraction=extraction_id(base))]
+    variants = [
+        Variant("base", base, (), None, {}, feature_columns(base), extraction=extraction_id(base))
+    ]
     for item in raw.get("variants") or []:
         v = _parse_variant(item, base, artefacts)
         if any(v.name == o.name for o in variants):
             raise ExperimentError(f"duplicate variant name {v.name!r}")
         variants.append(v)
-    for v in variants[1:]:  # a variant identical to base (switching off a group that is off) is not run
-        if v.columns == variants[0].columns and v.extraction == variants[0].extraction \
-                and not v.loss and not v.catboost:
+    for v in variants[
+        1:
+    ]:  # a variant identical to base (switching off a group that is off) is not run
+        if (
+            v.columns == variants[0].columns
+            and v.extraction == variants[0].extraction
+            and not v.loss
+            and not v.catboost
+        ):
             v.noop_of = "base"
     splits = {**DEFAULT_SPLITS, **(raw.get("splits") or {})}
     if isinstance(splits["report"], str):
@@ -192,13 +235,25 @@ def parse_experiment(raw: dict, path: str | Path = "<memory>") -> Experiment:
     cb = {**DEFAULT_CATBOOST, **(raw.get("catboost") or {})}
     canonical = json.dumps(raw, sort_keys=True, default=str)
     return Experiment(
-        raw["name"], Path(path), hashlib.sha256(canonical.encode()).hexdigest()[:16], raw.get("kb"),
-        raw.get("project"), bool(raw.get("wikidata", False)), base, variants,
-        [int(x) for x in raw.get("seeds", [0])], splits, cb, float(raw.get("tag_dropout", 0.3)), raw)
+        raw["name"],
+        Path(path),
+        hashlib.sha256(canonical.encode()).hexdigest()[:16],
+        raw.get("kb"),
+        raw.get("project"),
+        bool(raw.get("wikidata", False)),
+        base,
+        variants,
+        [int(x) for x in raw.get("seeds", [0])],
+        splits,
+        cb,
+        float(raw.get("tag_dropout", 0.3)),
+        raw,
+    )
 
 
 def load_experiment(path: str | Path) -> Experiment:
     import yaml
+
     raw = yaml.safe_load(Path(path).read_text())
     if not isinstance(raw, dict):
         raise ExperimentError(f"{path}: expected a YAML mapping")
@@ -214,7 +269,9 @@ def table_accuracy(model, tab: Table, columns) -> dict:
     g = np.asarray(tab.groups)
     starts = np.flatnonzero(np.r_[True, g[1:] != g[:-1]])
     ends = np.r_[starts[1:], len(g)]
-    correct = sum(int(tab.y[lo + int(np.argmax(score[lo:hi]))]) for lo, hi in zip(starts, ends, strict=True))
+    correct = sum(
+        int(tab.y[lo + int(np.argmax(score[lo:hi]))]) for lo, hi in zip(starts, ends, strict=True)
+    )
     return {"n": tab.n_inkb, "correct": correct, "acc": correct / max(1, tab.n_inkb)}
 
 
@@ -233,20 +290,40 @@ def mention_accuracy_given_gold(model, tab: Table, columns) -> float:
 
 
 def _git(*args) -> str:
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=False).stdout.strip()
+    return subprocess.run(
+        ["git", *args], capture_output=True, text=True, check=False
+    ).stdout.strip()
 
 
 def code_state(name: str) -> dict:
-    dirty = _git("status", "--porcelain", "--", "src", "bench", "experiments", f":(exclude)experiments/{name}")
+    dirty = _git(
+        "status",
+        "--porcelain",
+        "--",
+        "src",
+        "bench",
+        "experiments",
+        f":(exclude)experiments/{name}",
+    )
     return {"commit": _git("rev-parse", "--short", "HEAD") or None, "dirty": bool(dirty)}
 
 
 # ----- running ---------------------------------------------------------------------------------------
-def run_experiment(exp: Experiment, *, select_only: bool = False, use_cache: bool = True, seeds=None,
-                   out_dir: str | Path | None = None, work_dir: str | Path = ".tmp/experiments", cache_root: str | Path = DEFAULT_ROOT,
-                   log=print, kb=None,
-                   store: FeatureStore | None = None) -> dict:
+def run_experiment(
+    exp: Experiment,
+    *,
+    select_only: bool = False,
+    use_cache: bool = True,
+    seeds=None,
+    out_dir: str | Path | None = None,
+    work_dir: str | Path = ".tmp/experiments",
+    cache_root: str | Path = DEFAULT_ROOT,
+    log=print,
+    kb=None,
+    store: FeatureStore | None = None,
+) -> dict:
     from .training import fit_catboost
+
     seeds = list(seeds) if seeds else exp.seeds
     out = Path(out_dir) if out_dir else exp.path.parent / exp.name
     runs_dir = Path(work_dir) / exp.name / "runs"
@@ -277,34 +354,75 @@ def run_experiment(exp: Experiment, *, select_only: bool = False, use_cache: boo
             if v.loss:
                 cb["loss"] = v.loss
             for seed in seeds:
-                ident = hashlib.sha1(json.dumps([cols, cb, seed, report, _tab_id(tr), _tab_id(es),
-                                                 {k: _tab_id(t) for k, t in evals.items()}],
-                                                sort_keys=True).encode()).hexdigest()[:16]
+                ident = hashlib.sha1(
+                    json.dumps(
+                        [
+                            cols,
+                            cb,
+                            seed,
+                            report,
+                            _tab_id(tr),
+                            _tab_id(es),
+                            {k: _tab_id(t) for k, t in evals.items()},
+                        ],
+                        sort_keys=True,
+                    ).encode()
+                ).hexdigest()[:16]
                 f = runs_dir / f"{ident}.json"
                 if use_cache and f.exists():
                     run = json.loads(f.read_text())
                     log(f"[{v.name} seed {seed}] cached")
                 else:
                     t0 = time.time()
-                    model = fit_catboost(tr.select(cols), tr.y, tr.groups, es.select(cols), es.y, es.groups, cols,
-                                         iterations=cb["iterations"], loss=cb["loss"], depth=cb["depth"],
-                                         learning_rate=cb["learning_rate"], seed=seed, threads=cb["threads"],
-                                         od_wait=cb["od_wait"])
-                    run = {"variant": v.name, "seed": seed, "n_features": len(cols),
-                           "best_iteration": int(model.get_best_iteration()),
-                           "early_stop_acc_given_gold": round(mention_accuracy_given_gold(model, es, cols), 4),
-                           "acc": {k: table_accuracy(model, t, cols) for k, t in evals.items()},
-                           "seconds": round(time.time() - t0, 1)}
+                    model = fit_catboost(
+                        tr.select(cols),
+                        tr.y,
+                        tr.groups,
+                        es.select(cols),
+                        es.y,
+                        es.groups,
+                        cols,
+                        iterations=cb["iterations"],
+                        loss=cb["loss"],
+                        depth=cb["depth"],
+                        learning_rate=cb["learning_rate"],
+                        seed=seed,
+                        threads=cb["threads"],
+                        od_wait=cb["od_wait"],
+                    )
+                    run = {
+                        "variant": v.name,
+                        "seed": seed,
+                        "n_features": len(cols),
+                        "best_iteration": int(model.get_best_iteration()),
+                        "early_stop_acc_given_gold": round(
+                            mention_accuracy_given_gold(model, es, cols), 4
+                        ),
+                        "acc": {k: table_accuracy(model, t, cols) for k, t in evals.items()},
+                        "seconds": round(time.time() - t0, 1),
+                    }
                     f.write_text(json.dumps(run))
-                    log(f"[{v.name} seed {seed}] {run['best_iteration']} it, {run['seconds']}s, "
-                        + ", ".join(f"{k} {100 * a['acc']:.2f}" for k, a in run["acc"].items()
-                                    if k == sp["select"]))
+                    log(
+                        f"[{v.name} seed {seed}] {run['best_iteration']} it, {run['seconds']}s, "
+                        + ", ".join(
+                            f"{k} {100 * a['acc']:.2f}"
+                            for k, a in run["acc"].items()
+                            if k == sp["select"]
+                        )
+                    )
                 results[v.name].append(run)
     summary = summarise(exp, results, report, seeds)
-    summary["meta"] = {**code_state(exp.name), "config_hash": exp.config_hash, "created": time.strftime(
-        "%Y-%m-%dT%H:%M:%S%z"), "seconds": round(time.time() - t_all, 1), "seeds": seeds,
-        "kb": kb.fingerprint(), "cache": store.stats, "select_only": select_only,
-        "splits": {"train": sp["train"], "select": sp["select"], "report": report}}
+    summary["meta"] = {
+        **code_state(exp.name),
+        "config_hash": exp.config_hash,
+        "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "seconds": round(time.time() - t_all, 1),
+        "seeds": seeds,
+        "kb": kb.fingerprint(),
+        "cache": store.stats,
+        "select_only": select_only,
+        "splits": {"train": sp["train"], "select": sp["select"], "report": report},
+    }
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(json.dumps(summary, indent=1))
     (out / "results.md").write_text(render_markdown(exp, summary))
@@ -313,16 +431,19 @@ def run_experiment(exp: Experiment, *, select_only: bool = False, use_cache: boo
 
 
 def _tab_id(t: Table) -> str:
-    return hashlib.sha1(json.dumps([t.meta["key"], t.meta["group_fps"]], sort_keys=True, default=str).encode()
-                        ).hexdigest()[:12]
+    return hashlib.sha1(
+        json.dumps([t.meta["key"], t.meta["group_fps"]], sort_keys=True, default=str).encode()
+    ).hexdigest()[:12]
 
 
 def _open_kb(exp: Experiment):
     if exp.project:
         from .project import Project
+
         return Project.open(exp.project).kb(read_only=True, load_index=False)
     from .adapters import WIKIDATA
     from .kb import Config, KnowledgeBase
+
     if not exp.kb:
         raise ExperimentError("experiment needs kb: or project:")
     return KnowledgeBase(exp.kb, WIKIDATA if exp.wikidata else Config(), read_only=True)
@@ -340,30 +461,55 @@ def summarise(exp: Experiment, results: dict, report: list[str], seeds) -> dict:
     base_mean: dict[str, float] = {}
     for v in exp.variants:
         runs = results[v.name]
-        row: dict = {"name": v.name, "ops": list(v.ops), "n_features": len(v.columns),
-                     "removed": sorted(base_cols - set(v.columns)), "added": sorted(set(v.columns) - base_cols),
-                     "noop": v.noop_of, "runs": runs, "acc": {}}
+        row: dict = {
+            "name": v.name,
+            "ops": list(v.ops),
+            "n_features": len(v.columns),
+            "removed": sorted(base_cols - set(v.columns)),
+            "added": sorted(set(v.columns) - base_cols),
+            "noop": v.noop_of,
+            "runs": runs,
+            "acc": {},
+        }
         if runs:
             for c in corpora:
-                row["acc"][c] = dict(zip(("mean", "sd"), _ms([r["acc"][c]["acc"] for r in runs]), strict=True))
+                row["acc"][c] = dict(
+                    zip(("mean", "sd"), _ms([r["acc"][c]["acc"] for r in runs]), strict=True)
+                )
             if all(o in report for o in OOD):
-                pooled = [sum(r["acc"][o]["correct"] for o in OOD) / sum(r["acc"][o]["n"] for o in OOD)
-                          for r in runs]
+                pooled = [
+                    sum(r["acc"][o]["correct"] for o in OOD) / sum(r["acc"][o]["n"] for o in OOD)
+                    for r in runs
+                ]
                 row["acc"]["ood_pooled"] = dict(zip(("mean", "sd"), _ms(pooled), strict=True))
-            row["best_iteration_mean"] = round(statistics.fmean(r["best_iteration"] for r in runs), 1)
+            row["best_iteration_mean"] = round(
+                statistics.fmean(r["best_iteration"] for r in runs), 1
+            )
         if v.name == "base":
             base_mean = {c: a["mean"] for c, a in row["acc"].items()}
         for c, a in row["acc"].items():
             a["delta"] = a["mean"] - base_mean.get(c, a["mean"])
         out_vars.append(row)
-    return {"experiment": exp.name, "description": exp.raw.get("description"), "corpora": corpora,
-            "ood": [*OOD] if all(o in report for o in OOD) else None, "catboost": exp.catboost,
-            "tag_dropout": exp.tag_dropout, "base_settings_changed_by_variant": {
-                v.name: _diff(exp.base, v.settings) for v in exp.variants[1:]}, "variants": out_vars}
+    return {
+        "experiment": exp.name,
+        "description": exp.raw.get("description"),
+        "corpora": corpora,
+        "ood": [*OOD] if all(o in report for o in OOD) else None,
+        "catboost": exp.catboost,
+        "tag_dropout": exp.tag_dropout,
+        "base_settings_changed_by_variant": {
+            v.name: _diff(exp.base, v.settings) for v in exp.variants[1:]
+        },
+        "variants": out_vars,
+    }
 
 
 def _diff(a, b) -> dict:
-    return {k: getattr(b, k) for k in a.__dataclass_fields__ if getattr(a, k) != getattr(b, k) and k != "drop_features"}
+    return {
+        k: getattr(b, k)
+        for k in a.__dataclass_fields__
+        if getattr(a, k) != getattr(b, k) and k != "drop_features"
+    }
 
 
 def render_markdown(exp: Experiment, res: dict) -> str:
@@ -379,25 +525,40 @@ def render_markdown(exp: Experiment, res: dict) -> str:
     if res.get("description"):
         lines += [str(res["description"]).strip(), ""]
     lines += [
-        (f"commit `{m['commit']}`{' (dirty)' if m['dirty'] else ''} | config `{exp.config_hash}` | "
-        f"{m['created']} | seeds {m['seeds']} | {m['seconds']:.0f}s | feature cache {m['cache']}"), "",
+        (
+            f"commit `{m['commit']}`{' (dirty)' if m['dirty'] else ''} | config `{exp.config_hash}` | "
+            f"{m['created']} | seeds {m['seeds']} | {m['seconds']:.0f}s | feature cache {m['cache']}"
+        ),
+        "",
         f"Train: `{sp['train']}` (tag dropout {res['tag_dropout']}). **Select**: `{sp['select']}` (early stopping and "
         "model choice; scored here with the tags as given). **Report**: "
         + (", ".join(f"`{r}`" for r in sp["report"]) if sp["report"] else "skipped (--select-only)")
         + " (scored once after the configuration is fixed, never used to choose).",
-        (f"CatBoost {json.dumps(res['catboost'])}. Cells: in-KB accuracy in points, mean ± sample sd over "
-        f"{len(m['seeds'])} seeds, (Δ vs base)."), "",
+        (
+            f"CatBoost {json.dumps(res['catboost'])}. Cells: in-KB accuracy in points, mean ± sample sd over "
+            f"{len(m['seeds'])} seeds, (Δ vs base)."
+        ),
+        "",
         "| variant | #feat | " + " | ".join(head(c) for c in cols) + " |",
-        "|---|---|" + "---|" * len(cols)]
+        "|---|---|" + "---|" * len(cols),
+    ]
     for v in res["variants"]:
         if v["noop"]:
-            lines.append(f"| {v['name']} | {v['n_features']} | " + " | ".join(["= base (no-op)"] * len(cols)) + " |")
+            lines.append(
+                f"| {v['name']} | {v['n_features']} | "
+                + " | ".join(["= base (no-op)"] * len(cols))
+                + " |"
+            )
             continue
         cells = []
         for c in cols:
             a = v["acc"].get(c)
-            cells.append("-" if a is None else f"{a['mean']:.2f} ± {a['sd']:.2f}"
-                         + ("" if v["name"] == "base" else f" ({a['delta']:+.2f})"))
+            cells.append(
+                "-"
+                if a is None
+                else f"{a['mean']:.2f} ± {a['sd']:.2f}"
+                + ("" if v["name"] == "base" else f" ({a['delta']:+.2f})")
+            )
         lines.append(f"| {v['name']} | {v['n_features']} | " + " | ".join(cells) + " |")
     noop = [v["name"] for v in res["variants"] if v["noop"]]
     if noop:
@@ -405,6 +566,9 @@ def render_markdown(exp: Experiment, res: dict) -> str:
     lines += ["", "Columns removed relative to base:"]
     for v in res["variants"][1:]:
         if not v["noop"]:
-            lines.append(f"- {v['name']}: -{len(v['removed'])}" + (f" ({', '.join(v['removed'])})" if v["removed"] else "")
-                         + (f", +{len(v['added'])} ({', '.join(v['added'])})" if v["added"] else ""))
+            lines.append(
+                f"- {v['name']}: -{len(v['removed'])}"
+                + (f" ({', '.join(v['removed'])})" if v["removed"] else "")
+                + (f", +{len(v['added'])} ({', '.join(v['added'])})" if v["added"] else "")
+            )
     return "\n".join(lines) + "\n"

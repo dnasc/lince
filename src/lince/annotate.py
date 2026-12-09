@@ -33,8 +33,9 @@ from .corpus import MENTION_TYPE, CorpusError, corpus_fingerprint, iter_batches,
 from .nif import Document
 from .project import Project, ProjectError
 
-PRED_MENTION = pa.struct([*MENTION_TYPE, ("uri", pa.string()), ("score", pa.float64()),
-                          ("n_candidates", pa.int32())])
+PRED_MENTION = pa.struct(
+    [*MENTION_TYPE, ("uri", pa.string()), ("score", pa.float64()), ("n_candidates", pa.int32())]
+)
 
 
 def output_schema(include_text: bool = True) -> pa.Schema:
@@ -58,6 +59,7 @@ class _PythonEngine:
         def one(d: Document):
             res, _ = self.dis.run(d) if d.mentions else ([], None)
             return [(r.uri, float(r.score), len(r.candidates)) for r in res]
+
         return list(self.pool.map(one, docs)) if self.pool else [one(d) for d in docs]
 
     def close(self) -> None:
@@ -73,6 +75,7 @@ class _RustEngine:
 
     def predict(self, docs: list[Document]) -> list[list[tuple[str | None, float, int | None]]]:
         from .rust_engine import annotate_args
+
         out = self.eng.annotate_batch([annotate_args(d) for d in docs], self.threads)
         return [[(self.eng.uri(e) if e >= 0 else None, float(s), None) for e, s in r] for r in out]
 
@@ -103,26 +106,59 @@ def make_rust_engine(proj: Project, kb, settings, model_dir: str | None):
     if why:
         raise ValueError("; ".join(why))
     from .rust_engine import make_engine
+
     s = settings
-    over = {k: getattr(s, k) for k in ("prior_k", "common_entities", "heuristic_expansion", "threshold_trigram",
-                                       "search_limit", "fuzzy_kind", "prune_k")}
+    over = {
+        k: getattr(s, k)
+        for k in (
+            "prior_k",
+            "common_entities",
+            "heuristic_expansion",
+            "threshold_trigram",
+            "search_limit",
+            "fuzzy_kind",
+            "prune_k",
+        )
+    }
     over["max_out_degree"] = s.max_out_degree if s.max_out_degree is not None else 200
     if s.dense_path:
         if not model_dir or not Path(model_dir).is_dir():
-            raise ValueError("the dense stage needs a local model2vec directory (--model-dir); "
-                             f"encoder {proj.config['encoder']['model']!r} runs in Python only")
-        over.update(dense_k=s.dense_k, dense_pool=s.dense_pool, dense_pop=s.dense_pop,
-                    dense_gate=s.dense_gate, context_chars=s.context_chars)
+            raise ValueError(
+                "the dense stage needs a local model2vec directory (--model-dir); "
+                f"encoder {proj.config['encoder']['model']!r} runs in Python only"
+            )
+        over.update(
+            dense_k=s.dense_k,
+            dense_pool=s.dense_pool,
+            dense_pop=s.dense_pop,
+            dense_gate=s.dense_gate,
+            context_chars=s.context_chars,
+        )
     try:
-        return make_engine(kb, dense_path=s.dense_path, model_dir=model_dir, kge_path=s.kge_path,
-                           model_path=s.model_path, prune_model_path=s.prune_model_path,
-                           team_path=s.team_path, doc_context=s.doc_context, **over)
+        return make_engine(
+            kb,
+            dense_path=s.dense_path,
+            model_dir=model_dir,
+            kge_path=s.kge_path,
+            model_path=s.model_path,
+            prune_model_path=s.prune_model_path,
+            team_path=s.team_path,
+            doc_context=s.doc_context,
+            **over,
+        )
     except (RuntimeError, OSError, KeyError) as exc:
         raise ValueError(f"engine refused the project: {exc}") from exc
 
 
-def open_engine(proj: Project, kb, profile: str, threads: int, engine: str = "auto",
-                model_dir: str | None = None, log: Callable[[str], None] = print):
+def open_engine(
+    proj: Project,
+    kb,
+    profile: str,
+    threads: int,
+    engine: str = "auto",
+    model_dir: str | None = None,
+    log: Callable[[str], None] = print,
+):
     settings = proj.settings(profile)  # ProjectError with what to build when artefacts are missing
     if engine != "python" and profile != "quality":
         try:
@@ -143,17 +179,37 @@ def predictions_table(docs: list[Document], preds, schema: pa.Schema) -> pa.Tabl
     include_text = "text" in schema.names
     rows = []
     for d, ps in zip(docs, preds, strict=True):
-        ms = [{"start": m.start, "end": m.end, "surface": m.surface, "tag": m.tag, "entity": m.gold,
-               "uri": uri, "score": score, "n_candidates": nc}
-              for m, (uri, score, nc) in zip(d.mentions, ps, strict=True)]
+        ms = [
+            {
+                "start": m.start,
+                "end": m.end,
+                "surface": m.surface,
+                "tag": m.tag,
+                "entity": m.gold,
+                "uri": uri,
+                "score": score,
+                "n_candidates": nc,
+            }
+            for m, (uri, score, nc) in zip(d.mentions, ps, strict=True)
+        ]
         rows.append({"id": d.id, **({"text": d.text} if include_text else {}), "mentions": ms})
     return pa.Table.from_pylist(rows, schema=schema)
 
 
-def annotate_corpus(project: str | Path | Project, source: str | Path, out_dir: str | Path, profile: str = "fast",
-                    batch_size: int = 256, threads: int | None = None, partition_rows: int = 100_000,
-                    resume: bool = False, engine: str = "auto", model_dir: str | None = None,
-                    include_text: bool = True, log: Callable[[str], None] = print) -> dict:
+def annotate_corpus(
+    project: str | Path | Project,
+    source: str | Path,
+    out_dir: str | Path,
+    profile: str = "fast",
+    batch_size: int = 256,
+    threads: int | None = None,
+    partition_rows: int = 100_000,
+    resume: bool = False,
+    engine: str = "auto",
+    model_dir: str | None = None,
+    include_text: bool = True,
+    log: Callable[[str], None] = print,
+) -> dict:
     """Annotate ``source`` into ``out_dir``; returns a summary (docs, mentions, parts, docs_per_s, engine)."""
     if batch_size < 1 or partition_rows < 1:
         raise ProjectError("--batch-size and --partition-rows must be positive")
@@ -164,17 +220,26 @@ def annotate_corpus(project: str | Path | Project, source: str | Path, out_dir: 
         raise CorpusError(f"{source}: no such file or directory")
     out = Path(out_dir)
     threads = threads or os.cpu_count() or 1
-    meta = {"input": str(Path(source).resolve()), "input_sha256": corpus_fingerprint(source), "profile": profile,
-            "partition_rows": partition_rows, "include_text": include_text}
+    meta = {
+        "input": str(Path(source).resolve()),
+        "input_sha256": corpus_fingerprint(source),
+        "profile": profile,
+        "partition_rows": partition_rows,
+        "include_text": include_text,
+    }
     done = sorted(out.glob("part-*.parquet")) if out.exists() else []
     if done and not resume:
-        raise ProjectError(f"{out} already holds {len(done)} part file(s): use --resume or another directory")
+        raise ProjectError(
+            f"{out} already holds {len(done)} part file(s): use --resume or another directory"
+        )
     skip_parts = 0
     if resume and done:
         meta_file = out / "_annotate.json"
         prev = json.loads(meta_file.read_text()) if meta_file.exists() else {}
         if {k: prev.get(k) for k in meta} != meta:
-            raise ProjectError(f"--resume: {out} was written with other inputs or settings (see _annotate.json)")
+            raise ProjectError(
+                f"--resume: {out} was written with other inputs or settings (see _annotate.json)"
+            )
         skip_parts = len(done)
         if [p.name for p in done] != [part_name(k) for k in range(skip_parts)]:
             raise ProjectError(f"--resume: {out} has gaps in its part files")
@@ -211,12 +276,22 @@ def annotate_corpus(project: str | Path | Project, source: str | Path, out_dir: 
             tmp.replace(out / part_name(part_k))
             part_k += 1
             parts += 1
-            log(f"annotate: {part_name(part_k - 1)} done ({n_docs} docs, "
-                f"{n_docs / max(time.perf_counter() - t0, 1e-9):.1f} docs/s)")
+            log(
+                f"annotate: {part_name(part_k - 1)} done ({n_docs} docs, "
+                f"{n_docs / max(time.perf_counter() - t0, 1e-9):.1f} docs/s)"
+            )
     finally:
         eng.close()
         kb.close()
     dt = max(time.perf_counter() - t0, 1e-9)
-    return {"output": str(out), "engine": eng.name, "docs": n_docs, "mentions": n_mentions, "parts_written": parts,
-            "parts_skipped": skip_parts, "seconds": round(dt, 3), "docs_per_s": round(n_docs / dt, 1),
-            "mentions_per_s": round(n_mentions / dt, 1)}
+    return {
+        "output": str(out),
+        "engine": eng.name,
+        "docs": n_docs,
+        "mentions": n_mentions,
+        "parts_written": parts,
+        "parts_skipped": skip_parts,
+        "seconds": round(dt, 3),
+        "docs_per_s": round(n_docs / dt, 1),
+        "mentions_per_s": round(n_mentions / dt, 1),
+    }

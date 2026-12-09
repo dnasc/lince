@@ -25,8 +25,12 @@ from lince.disambiguate import Disambiguator, Settings, model_card_path
 from lince.featcache import load_docs
 from lince.kb import KnowledgeBase
 
-CORPORA = {"testa": "aida:testa", "testb": "aida:testb", "kore50": "data/corpus/kore50.ttl",
-           "reuters128": "data/corpus/reuters128.ttl"}
+CORPORA = {
+    "testa": "aida:testa",
+    "testb": "aida:testb",
+    "kore50": "data/corpus/kore50.ttl",
+    "reuters128": "data/corpus/reuters128.ttl",
+}
 
 
 def settings_of(model: str) -> Settings:
@@ -45,6 +49,7 @@ def load(corpus: str, kb: KnowledgeBase):
 def attach(dis: Disambiguator, model: str) -> None:
     """Swap the CatBoost model of an existing Disambiguator (same features)."""
     from catboost import CatBoost
+
     card = json.loads(Path(model_card_path(model)).read_text())
     assert tuple(card["features"]) == dis.feature_names(), model
     cb = CatBoost()
@@ -88,7 +93,9 @@ def main() -> None:
                             ok += r.uri == g
                 res[key] = {"n": n, "correct": ok, "acc": round(ok / n, 4)}
             out[name] = res
-            print(name, {k: v["acc"] for k, v in res.items() if k != "testb"}, flush=True)  # testb stays in the json only
+            print(
+                name, {k: v["acc"] for k, v in res.items() if k != "testb"}, flush=True
+            )  # testb stays in the json only
         else:
             docs = corp["testb"][0]
             for d in docs[:5]:
@@ -99,8 +106,13 @@ def main() -> None:
                     t = time.perf_counter()
                     dis.run(d)
                     best[i] = min(best[i], (time.perf_counter() - t) * 1e3)
-            out[name] = {"p50_ms": round(statistics.median(best), 1), "mean_ms": round(statistics.mean(best), 1),
-                         "p90_ms": round(sorted(best)[int(0.9 * len(best))], 1), "docs": len(docs), "reps": args.reps}
+            out[name] = {
+                "p50_ms": round(statistics.median(best), 1),
+                "mean_ms": round(statistics.mean(best), 1),
+                "p90_ms": round(sorted(best)[int(0.9 * len(best))], 1),
+                "docs": len(docs),
+                "reps": args.reps,
+            }
             print(name, out[name], flush=True)
         if args.json:
             Path(args.json).parent.mkdir(parents=True, exist_ok=True)

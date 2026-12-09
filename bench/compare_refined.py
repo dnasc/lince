@@ -1,6 +1,7 @@
 """ReFinED on AIDA testb with given spans. Run with the isolated venv:
-   .tmp/bench-venvs/refined/bin/python bench/compare_refined.py --model wikipedia_model_with_numbers --device cpu
+.tmp/bench-venvs/refined/bin/python bench/compare_refined.py --model wikipedia_model_with_numbers --device cpu
 """
+
 import argparse
 import json
 import os
@@ -23,13 +24,19 @@ from refined.data_types.base_types import Span
 from refined.inference.processor import Refined
 
 t0 = time.time()
-r = Refined.from_pretrained(model_name=a.model, entity_set=a.entity_set, device=a.device,
-                            data_dir=".tmp/refined-data", use_precomputed_descriptions=True)
+r = Refined.from_pretrained(
+    model_name=a.model,
+    entity_set=a.entity_set,
+    device=a.device,
+    data_dir=".tmp/refined-data",
+    use_precomputed_descriptions=True,
+)
 load_s = time.time() - t0
 docs = load_docs()
 if a.limit:
-    docs = docs[:a.limit]
+    docs = docs[: a.limit]
 kb = in_kb_uris(docs)
+
 
 def run():
     pred, _nodoc = {}, 0
@@ -42,16 +49,30 @@ def run():
             s = by.get((m.start, m.end - m.start))
             e = s.predicted_entity if s is not None else None
             q = getattr(e, "wikidata_entity_id", None) if e is not None else None
-            pred[(d.id, m.start, m.end)] = f"http://www.wikidata.org/entity/{q}" if q and q.startswith("Q") else None
+            pred[(d.id, m.start, m.end)] = (
+                f"http://www.wikidata.org/entity/{q}" if q and q.startswith("Q") else None
+            )
     return time.perf_counter() - t, pred
+
 
 times = []
 for _ in range(a.repeats):
-    dt, pred = run(); times.append(dt); print("run", dt, load_avg(), flush=True)
-res = {"system": "ReFinED", "model": a.model, "device": a.device, "entity_set": a.entity_set, "docs": len(docs), "model_load_s": round(load_s, 1),
-       "run_s": [round(x, 1) for x in times], "docs_per_s_best": round(len(docs) / min(times), 3),
-       "loadavg_end": load_avg(), **score(docs, pred, kb),
-       "none_predictions": sum(v is None for v in pred.values())}
+    dt, pred = run()
+    times.append(dt)
+    print("run", dt, load_avg(), flush=True)
+res = {
+    "system": "ReFinED",
+    "model": a.model,
+    "device": a.device,
+    "entity_set": a.entity_set,
+    "docs": len(docs),
+    "model_load_s": round(load_s, 1),
+    "run_s": [round(x, 1) for x in times],
+    "docs_per_s_best": round(len(docs) / min(times), 3),
+    "loadavg_end": load_avg(),
+    **score(docs, pred, kb),
+    "none_predictions": sum(v is None for v in pred.values()),
+}
 print(json.dumps(res))
 if a.out:
     json.dump(res, open(a.out, "w"), indent=1)

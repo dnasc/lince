@@ -35,23 +35,32 @@ def _now() -> str:
 
 
 # ----- prior -------------------------------------------------------------------------------------
-def build_prior(project: Project, corpora: list[str | Path], alias_weight: float | None = None) -> dict:
+def build_prior(
+    project: Project, corpora: list[str | Path], alias_weight: float | None = None
+) -> dict:
     """Merge alias counts with the linked mentions of ``corpora`` into the project's ``pem`` table."""
     docs: list[Document] = []
     sources = []
     for c in corpora:
         d = read_corpus(c)
         docs += d
-        sources.append({"path": str(Path(c).resolve()), "sha256": corpus_fingerprint(c), **corpus_stats(d)})
+        sources.append(
+            {"path": str(Path(c).resolve()), "sha256": corpus_fingerprint(c), **corpus_stats(d)}
+        )
     aw = project.config["prior"]["alias_weight"] if alias_weight is None else alias_weight
     kb = project.kb(read_only=False, load_index=False)
     try:
         out = load_prior(kb, docs, project.path("prior") / "prior.parquet", aw)
         kb.load_index()  # writes the serving cache for the new fingerprint
         project.manifest["prior"] = {
-            "sources": sources, "alias_weight": aw, "stats": out, "kb": core_fingerprint(kb),
+            "sources": sources,
+            "alias_weight": aw,
+            "stats": out,
+            "kb": core_fingerprint(kb),
             "summary": f"{out['pairs']} pairs / {out['keys']} keys from {out['corpus_mentions']} linked mentions "
-                       f"+ aliases (weight {aw})", "built": _now()}
+            f"+ aliases (weight {aw})",
+            "built": _now(),
+        }
         project.save()
     finally:
         kb.close()
@@ -115,15 +124,41 @@ def mention_accuracy(model, x, y, groups) -> tuple[float, int]:
     return sum(best[g][1] for g in has_pos) / max(1, len(has_pos)), len(has_pos)
 
 
-def fit_catboost(xtr, ytr, gtr, xva, yva, gva, feats, *, iterations: int, loss: str = "YetiRank",
-                 depth: int = 6, learning_rate: float = 0.05, seed: int = 0, threads: int = 4,
-                 od_wait: int = 100, verbose: int = 0):
+def fit_catboost(
+    xtr,
+    ytr,
+    gtr,
+    xva,
+    yva,
+    gva,
+    feats,
+    *,
+    iterations: int,
+    loss: str = "YetiRank",
+    depth: int = 6,
+    learning_rate: float = 0.05,
+    seed: int = 0,
+    threads: int = 4,
+    od_wait: int = 100,
+    verbose: int = 0,
+):
     """CatBoost on (mention, candidate) rows; ranking losses group the rows by mention."""
     from catboost import CatBoost, Pool
+
     listwise = loss != "Logloss"
-    params = {"iterations": iterations, "depth": depth, "learning_rate": learning_rate, "loss_function": loss,
-              "eval_metric": "NDCG:top=1" if listwise else "AUC", "random_seed": seed, "od_type": "Iter",
-              "od_wait": od_wait, "verbose": verbose, "thread_count": threads, "allow_writing_files": False}
+    params = {
+        "iterations": iterations,
+        "depth": depth,
+        "learning_rate": learning_rate,
+        "loss_function": loss,
+        "eval_metric": "NDCG:top=1" if listwise else "AUC",
+        "random_seed": seed,
+        "od_type": "Iter",
+        "od_wait": od_wait,
+        "verbose": verbose,
+        "thread_count": threads,
+        "allow_writing_files": False,
+    }
     model = CatBoost(params)
     train = Pool(xtr, ytr, feature_names=list(feats), group_id=gtr if listwise else None)
     if len(yva) and yva.sum() > 0:
@@ -143,15 +178,22 @@ def _write_model(model, path: Path, card: dict) -> dict:
 
 
 # ----- training ----------------------------------------------------------------------------------
-def train_project(project: Project, train_path: str | Path, dev_path: str | Path | None = None,
-                  log=print, **overrides) -> dict:
+def train_project(
+    project: Project,
+    train_path: str | Path,
+    dev_path: str | Path | None = None,
+    log=print,
+    **overrides,
+) -> dict:
     """Train the stage-1 prune model (when useful) and the stage-2 ranker; update the manifest.
 
     ``overrides`` replace entries of the config's ``train`` section (iterations, loss, prior_k, ...).
     """
     cfg = {**project.config["train"], **{k: v for k, v in overrides.items() if v is not None}}
     if not project.has_prior():
-        raise ProjectError("train needs a prior: run `lince prior DIR corpus.jsonl` (or `build`) first")
+        raise ProjectError(
+            "train needs a prior: run `lince prior DIR corpus.jsonl` (or `build`) first"
+        )
     train_docs = read_corpus(train_path)
     train_sha = corpus_fingerprint(train_path)
     if dev_path:
@@ -164,13 +206,24 @@ def train_project(project: Project, train_path: str | Path, dev_path: str | Path
     use = set(cfg["use"])
     dense = str(project.path("dense")) if "dense" in use and project.has("dense") else None
     kge = str(project.path("kge")) if "kge" in use and project.has("fastrp") else None
-    base = Settings(algorithm="hits", prior_k=cfg["prior_k"], max_out_degree=cfg["max_out_degree"],
-                    dense_path=dense, dense_k=cfg["dense_k"], kge_path=kge, graph_mode="fast",
-                    prune_k=cfg["prune_k"], fuzzy_kind=ALT, common_entities=True)
+    base = Settings(
+        algorithm="hits",
+        prior_k=cfg["prior_k"],
+        max_out_degree=cfg["max_out_degree"],
+        dense_path=dense,
+        dense_k=cfg["dense_k"],
+        kge_path=kge,
+        graph_mode="fast",
+        prune_k=cfg["prune_k"],
+        fuzzy_kind=ALT,
+        common_entities=True,
+    )
     folds = int(cfg["prior_folds"])
     crossfit = folds >= 2 and any(s["sha256"] == train_sha for s in _prior_sources(project))
-    log(f"train: {len(train_docs)} docs, dev {len(dev_docs)} docs, dense={bool(dense)} kge={bool(kge)}, "
-        f"prior cross-fitting={str(folds) + ' folds' if crossfit else 'off (prior built from other data)'}")
+    log(
+        f"train: {len(train_docs)} docs, dev {len(dev_docs)} docs, dense={bool(dense)} kge={bool(kge)}, "
+        f"prior cross-fitting={str(folds) + ' folds' if crossfit else 'off (prior built from other data)'}"
+    )
 
     kb = project.kb(read_only=False, load_index=True)
     prior_file = project.path("prior") / "prior.parquet"
@@ -203,81 +256,150 @@ def train_project(project: Project, train_path: str | Path, dev_path: str | Path
         xv, yv, gv, _ = collect(make(), kb, docs_dev, stage)
         return tr, (xv, yv, gv)
 
-    fit_kw = {k: cfg[k] for k in ("iterations", "loss", "depth", "learning_rate", "seed", "threads")}
+    fit_kw = {
+        k: cfg[k] for k in ("iterations", "loss", "depth", "learning_rate", "seed", "threads")
+    }
     models_dir = project.path("models")
-    report: dict = {"train_docs": len(train_docs), "dev_docs": len(dev_docs), "prior_crossfit": crossfit}
-    stats_common = {"corpus": {"path": str(Path(train_path).resolve()), "sha256": train_sha,
-                               **corpus_stats(train_docs)},
-                    "dev": {"path": str(Path(dev_path).resolve()) if dev_path else "every 5th training document",
-                            **corpus_stats(dev_docs)},
-                    "iterations": cfg["iterations"], "tag_dropout": cfg["tag_dropout"], "seed": cfg["seed"],
-                    "prior_crossfit_folds": folds if crossfit else None,
-                    "prior_sources": [s["sha256"] for s in _prior_sources(project)]}
+    report: dict = {
+        "train_docs": len(train_docs),
+        "dev_docs": len(dev_docs),
+        "prior_crossfit": crossfit,
+    }
+    stats_common = {
+        "corpus": {
+            "path": str(Path(train_path).resolve()),
+            "sha256": train_sha,
+            **corpus_stats(train_docs),
+        },
+        "dev": {
+            "path": str(Path(dev_path).resolve()) if dev_path else "every 5th training document",
+            **corpus_stats(dev_docs),
+        },
+        "iterations": cfg["iterations"],
+        "tag_dropout": cfg["tag_dropout"],
+        "seed": cfg["seed"],
+        "prior_crossfit_folds": folds if crossfit else None,
+        "prior_sources": [s["sha256"] for s in _prior_sources(project)],
+    }
     dense_model = json.loads((Path(dense) / "card.json").read_text())["model"] if dense else None
     kge_card = json.loads((Path(kge) / "card.json").read_text()) if kge else None
-    card_common = {"kb": {"path": str(project.kb_path), "fingerprint": kb.fingerprint()},
-                   "dense_model": dense_model, "kge": kge_card, "team": None, "gnn": None, "types": None,
-                   "loss": cfg["loss"], "first_model_sha256": None, "oof_folds": None,
-                   "project": {"name": project.config["name"], "config_hash": project.manifest["config_hash"]}}
+    card_common = {
+        "kb": {"path": str(project.kb_path), "fingerprint": kb.fingerprint()},
+        "dense_model": dense_model,
+        "kge": kge_card,
+        "team": None,
+        "gnn": None,
+        "types": None,
+        "loss": cfg["loss"],
+        "first_model_sha256": None,
+        "oof_folds": None,
+        "project": {"name": project.config["name"], "config_hash": project.manifest["config_hash"]},
+    }
 
     # stage 1: prune model over the cheap features (no graph step)
     prune_path = None
     (xtr, ytr, gtr), (xva, yva, gva) = features(base, train_aug, dev_docs, "cheap")
     sizes = np.bincount(np.unique(gtr, return_inverse=True)[1]) if len(gtr) else np.zeros(1)
-    want_prune = cfg["prune"] is True or (cfg["prune"] == "auto" and int(sizes.max(initial=0)) > cfg["prune_k"])
+    want_prune = cfg["prune"] is True or (
+        cfg["prune"] == "auto" and int(sizes.max(initial=0)) > cfg["prune_k"]
+    )
     if want_prune and ytr.sum() > 0:
         feats = list(Disambiguator.CHEAP_FEATURES)
         model = fit_catboost(xtr, ytr, gtr, xva, yva, gva, feats, **fit_kw)
         acc, n_va = mention_accuracy(model, xva, yva, gva)
-        card = _write_model(model, models_dir / "prune.cbm", {
-            "features": feats, "stage": "cheap", "prune_model_sha256": None, "settings": dataclasses.asdict(base),
-            "train": {**stats_common, "pairs": len(ytr)}, "dev_accuracy_given_gold_in_candidates": round(acc, 4),
-            "dev_mentions": n_va, "best_iteration": model.get_best_iteration(), **card_common})
+        card = _write_model(
+            model,
+            models_dir / "prune.cbm",
+            {
+                "features": feats,
+                "stage": "cheap",
+                "prune_model_sha256": None,
+                "settings": dataclasses.asdict(base),
+                "train": {**stats_common, "pairs": len(ytr)},
+                "dev_accuracy_given_gold_in_candidates": round(acc, 4),
+                "dev_mentions": n_va,
+                "best_iteration": model.get_best_iteration(),
+                **card_common,
+            },
+        )
         prune_path = str(models_dir / "prune.cbm")
         project.manifest.setdefault("models", {})["prune"] = {
-            "path": "models/prune.cbm", "sha256": card["sha256"], "card": "models/prune.cbm.json",
-            "dev_accuracy": round(acc, 4)}
+            "path": "models/prune.cbm",
+            "sha256": card["sha256"],
+            "card": "models/prune.cbm.json",
+            "dev_accuracy": round(acc, 4),
+        }
         report["prune"] = {"dev_accuracy": round(acc, 4), "pairs": len(ytr)}
         log(f"prune model: dev accuracy {acc:.3f} over {n_va} mentions")
     else:
         project.manifest.get("models", {}).pop("prune", None)
-        log("prune model: skipped (no mention has more than prune_k candidates)" if cfg["prune"] == "auto"
-            else "prune model: disabled")
+        log(
+            "prune model: skipped (no mention has more than prune_k candidates)"
+            if cfg["prune"] == "auto"
+            else "prune model: disabled"
+        )
     settings = dataclasses.replace(base, prune_model_path=prune_path)
 
     # stage 2: the ranker over every feature, on the pruned candidates
     (xtr, ytr, gtr), (xva, yva, gva) = features(settings, train_aug, dev_docs, "full")
     if not len(ytr) or ytr.sum() == 0:
-        raise ProjectError("no training row has the gold entity among its candidates: check the entity "
-                           "URIs in the corpus against the KB and the prior (lince prior)")
+        raise ProjectError(
+            "no training row has the gold entity among its candidates: check the entity "
+            "URIs in the corpus against the KB and the prior (lince prior)"
+        )
     feats = list(Disambiguator(kb, settings).feature_names())
     model = fit_catboost(xtr, ytr, gtr, xva, yva, gva, feats, **fit_kw)
     acc, n_va = mention_accuracy(model, xva, yva, gva)
-    imp = sorted(zip(feats, model.get_feature_importance(type="PredictionValuesChange"), strict=True),
-                 key=lambda t: -t[1])
-    card = _write_model(model, models_dir / "ranker.cbm", {
-        "features": feats, "stage": "full",
-        "prune_model_sha256": hashlib.sha256(Path(prune_path).read_bytes()).hexdigest() if prune_path else None,
-        "settings": dataclasses.asdict(settings), "train": {**stats_common, "pairs": len(ytr)},
-        "dev_accuracy_given_gold_in_candidates": round(acc, 4), "dev_mentions": n_va,
-        "best_iteration": model.get_best_iteration(),
-        "feature_importance": [(k, round(float(v), 1)) for k, v in imp], **card_common})
+    imp = sorted(
+        zip(feats, model.get_feature_importance(type="PredictionValuesChange"), strict=True),
+        key=lambda t: -t[1],
+    )
+    card = _write_model(
+        model,
+        models_dir / "ranker.cbm",
+        {
+            "features": feats,
+            "stage": "full",
+            "prune_model_sha256": hashlib.sha256(Path(prune_path).read_bytes()).hexdigest()
+            if prune_path
+            else None,
+            "settings": dataclasses.asdict(settings),
+            "train": {**stats_common, "pairs": len(ytr)},
+            "dev_accuracy_given_gold_in_candidates": round(acc, 4),
+            "dev_mentions": n_va,
+            "best_iteration": model.get_best_iteration(),
+            "feature_importance": [(k, round(float(v), 1)) for k, v in imp],
+            **card_common,
+        },
+    )
     project.manifest.setdefault("models", {})["ranker"] = {
-        "path": "models/ranker.cbm", "sha256": card["sha256"], "card": "models/ranker.cbm.json",
-        "dev_accuracy": round(acc, 4), "features": len(feats), "trained": _now()}
+        "path": "models/ranker.cbm",
+        "sha256": card["sha256"],
+        "card": "models/ranker.cbm.json",
+        "dev_accuracy": round(acc, 4),
+        "features": len(feats),
+        "trained": _now(),
+    }
     project.save()
     kb.close()
-    report["ranker"] = {"dev_accuracy_given_gold_in_candidates": round(acc, 4), "dev_mentions": n_va,
-                        "pairs": len(ytr), "best_iteration": model.get_best_iteration(),
-                        "top_features": [(k, round(float(v), 1)) for k, v in imp[:8]]}
-    log(f"ranker: dev accuracy {acc:.3f} over {n_va} mentions; top features "
-        f"{', '.join(k for k, _ in imp[:5])}")
+    report["ranker"] = {
+        "dev_accuracy_given_gold_in_candidates": round(acc, 4),
+        "dev_mentions": n_va,
+        "pairs": len(ytr),
+        "best_iteration": model.get_best_iteration(),
+        "top_features": [(k, round(float(v), 1)) for k, v in imp[:8]],
+    }
+    log(
+        f"ranker: dev accuracy {acc:.3f} over {n_va} mentions; top features "
+        f"{', '.join(k for k, _ in imp[:5])}"
+    )
     return report
 
 
 # ----- evaluation --------------------------------------------------------------------------------
-def evaluate_project(project: Project, corpus: str | Path, profile: str = "fast", scorer=None,
-                     **settings_overrides) -> dict:
+def evaluate_project(
+    project: Project, corpus: str | Path, profile: str = "fast", scorer=None, **settings_overrides
+) -> dict:
     """In-KB accuracy of a profile on an annotated corpus (GERBIL D2KB view)."""
     docs = read_corpus(corpus)
     kb = project.kb(read_only=True)
@@ -305,17 +427,37 @@ def evaluate_project(project: Project, corpus: str | Path, profile: str = "fast"
                 correct += r.uri == g
                 recall += any(u == g for u, _ in r.candidates)
                 if r.uri != g and len(errors) < 10:
-                    errors.append({"doc": d.id, "surface": r.mention.surface, "gold": g.rsplit("/", 1)[-1],
-                                   "predicted": (r.uri or "-").rsplit("/", 1)[-1], "candidates": len(r.candidates)})
+                    errors.append(
+                        {
+                            "doc": d.id,
+                            "surface": r.mention.surface,
+                            "gold": g.rsplit("/", 1)[-1],
+                            "predicted": (r.uri or "-").rsplit("/", 1)[-1],
+                            "candidates": len(r.candidates),
+                        }
+                    )
     finally:
         kb.close()
     pct = lambda q: float(np.percentile(lat, q)) if lat else float("nan")
-    return {"corpus": str(corpus), "profile": profile, **corpus_stats(docs), "mentions_in_kb": n,
-            "accuracy": round(correct / n, 4) if n else None,
-            "accuracy_all_mentions": round(correct / n_all, 4) if n_all else None,
-            "candidate_recall": round(recall / n, 4) if n else None,
-            "nil_mentions": nil, "nil_linked_anyway": nil_linked,
-            "latency_ms": {"p50": round(pct(50), 2), "p90": round(pct(90), 2),
-                           "mean": round(statistics.mean(lat), 2) if lat else None},
-            "sample_errors": errors, "settings": {k: v for k, v in dataclasses.asdict(dis.s).items()
-                                                  if k in ("algorithm", "prior_k", "max_out_degree", "graph_mode")}}
+    return {
+        "corpus": str(corpus),
+        "profile": profile,
+        **corpus_stats(docs),
+        "mentions_in_kb": n,
+        "accuracy": round(correct / n, 4) if n else None,
+        "accuracy_all_mentions": round(correct / n_all, 4) if n_all else None,
+        "candidate_recall": round(recall / n, 4) if n else None,
+        "nil_mentions": nil,
+        "nil_linked_anyway": nil_linked,
+        "latency_ms": {
+            "p50": round(pct(50), 2),
+            "p90": round(pct(90), 2),
+            "mean": round(statistics.mean(lat), 2) if lat else None,
+        },
+        "sample_errors": errors,
+        "settings": {
+            k: v
+            for k, v in dataclasses.asdict(dis.s).items()
+            if k in ("algorithm", "prior_k", "max_out_degree", "graph_mode")
+        },
+    }

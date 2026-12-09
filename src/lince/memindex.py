@@ -47,7 +47,9 @@ try:
 except ImportError:
     _RUST = None
 
-_hash_cache: dict[str, int] = {}  # tokens/keys repeat a lot across requests; one query per miss batch
+_hash_cache: dict[
+    str, int
+] = {}  # tokens/keys repeat a lot across requests; one query per miss batch
 _HASH_CACHE_MAX = 1_000_000
 
 
@@ -56,23 +58,35 @@ def duck_hash(strings: Sequence[str]) -> np.ndarray:
         return np.empty(0, dtype=np.uint64)
     miss = [x for x in dict.fromkeys(strings) if x not in _hash_cache]
     if miss:
-        res = _hasher().execute("SELECT hash(x) FROM unnest(?::VARCHAR[]) t(x)", [miss]).fetchnumpy()
+        res = (
+            _hasher().execute("SELECT hash(x) FROM unnest(?::VARCHAR[]) t(x)", [miss]).fetchnumpy()
+        )
         if len(_hash_cache) + len(miss) > _HASH_CACHE_MAX:
             _hash_cache.clear()
         _hash_cache.update(zip(miss, next(iter(res.values())).tolist()))
         if any(x not in _hash_cache for x in strings):  # cache was cleared by a huge batch
-            res = _hasher().execute("SELECT hash(x) FROM unnest(?::VARCHAR[]) t(x)", [list(strings)]).fetchnumpy()
+            res = (
+                _hasher()
+                .execute("SELECT hash(x) FROM unnest(?::VARCHAR[]) t(x)", [list(strings)])
+                .fetchnumpy()
+            )
             return next(iter(res.values())).astype(np.uint64)
     try:
         return np.fromiter((_hash_cache[x] for x in strings), dtype=np.uint64, count=len(strings))
     except KeyError:  # another thread cleared the cache in between
-        res = _hasher().execute("SELECT hash(x) FROM unnest(?::VARCHAR[]) t(x)", [list(strings)]).fetchnumpy()
+        res = (
+            _hasher()
+            .execute("SELECT hash(x) FROM unnest(?::VARCHAR[]) t(x)", [list(strings)])
+            .fetchnumpy()
+        )
         return next(iter(res.values())).astype(np.uint64)
 
 
 @dataclass(frozen=True)
 class Overlay:
-    labels: tuple[tuple[int, int, str, str], ...] = ()  # (entity, kind, label, key) added since snapshot
+    labels: tuple[
+        tuple[int, int, str, str], ...
+    ] = ()  # (entity, kind, label, key) added since snapshot
     removed: frozenset[tuple[int, int, str]] = frozenset()
     facts: Mapping[int, tuple[int, bool, int]] = field(default_factory=lambda: MappingProxyType({}))
     uris: Mapping[int, str] = field(default_factory=lambda: MappingProxyType({}))
@@ -104,7 +118,8 @@ class MemIndex:
         con = con.cursor()  # own cursor: the caller may hold a partially fetched result
         lab = con.sql(
             "SELECT rowid AS rid, hash(key) AS kh, entity, kind, length(label) AS len, label "
-            "FROM labels ORDER BY rowid").to_arrow_table()
+            "FROM labels ORDER BY rowid"
+        ).to_arrow_table()
         rid = lab["rid"].to_numpy()
         kh = lab["kh"].to_numpy().astype(np.uint64)
         order = np.argsort(kh, kind="stable")
@@ -128,51 +143,72 @@ class MemIndex:
 
         facts = cls._facts_arrays(con, n_entities)
         pem = {}
-        has_pem = con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'pem'").fetchall()[0][0]
+        has_pem = con.execute(
+            "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'pem'"
+        ).fetchall()[0][0]
         if has_pem:
             pm = con.execute("SELECT hash(key) AS h, entity, p FROM pem").fetchnumpy()
             ph = pm["h"].astype(np.uint64)
             # sort by key hash, then p descending, then entity (same order as the SQL path)
             o = np.lexsort((pm["entity"], -pm["p"], ph))
-            pem = {"pem_hash": ph[o], "pem_entity": pm["entity"][o].astype(np.int32),
-                   "pem_p": pm["p"][o].astype(np.float64)}
+            pem = {
+                "pem_hash": ph[o],
+                "pem_entity": pm["entity"][o].astype(np.int32),
+                "pem_p": pm["p"][o].astype(np.float64),
+            }
         uris = con.sql("SELECT id, uri FROM entities ORDER BY id").to_arrow_table()
         ids = uris["id"].to_numpy()
         if len(ids) and (ids[0] != 0 or ids[-1] != len(ids) - 1):
             raise ValueError("entity ids must be contiguous")
         return cls(
-            key_hash=kh[order], key_lid=order.astype(np.int32),
+            key_hash=kh[order],
+            key_lid=order.astype(np.int32),
             l_entity=lab["entity"].to_numpy().astype(np.int32),
             l_kind=lab["kind"].to_numpy().astype(np.int8),
             l_len=lab["len"].to_numpy().astype(np.int32),
             l_text=lab["label"].combine_chunks(),
-            tok_hash=uniq, tok_ptr=ptr, tok_lid=plid,
-            uri=uris["uri"].combine_chunks(), **facts, **pem,
+            tok_hash=uniq,
+            tok_ptr=ptr,
+            tok_lid=plid,
+            uri=uris["uri"].combine_chunks(),
+            **facts,
+            **pem,
         )
 
     @staticmethod
     def _facts_arrays(con, n: int) -> dict:
         redirect_to = np.full(n, -1, dtype=np.int32)
-        r = con.execute("SELECT src, min(dst) FROM redirects GROUP BY src HAVING count(*) = 1").fetchnumpy()
+        r = con.execute(
+            "SELECT src, min(dst) FROM redirects GROUP BY src HAVING count(*) = 1"
+        ).fetchnumpy()
         redirect_to[r["src"]] = next(iter(list(r.values())[1:]))
         is_disamb = np.zeros(n, dtype=bool)
         d = con.execute("SELECT DISTINCT entity FROM disamb").fetchnumpy()["entity"]
         is_disamb[d] = True
         type_flag = np.zeros(n, dtype=np.int8)
         white = sorted(domain_whitelist())
-        t = con.execute("""SELECT entity, max(CASE WHEN type IN (SELECT unnest(?::VARCHAR[])) THEN 1 ELSE 2 END)
-                           FROM types GROUP BY entity""", [white]).fetchnumpy()
+        t = con.execute(
+            """SELECT entity, max(CASE WHEN type IN (SELECT unnest(?::VARCHAR[])) THEN 1 ELSE 2 END)
+                           FROM types GROUP BY entity""",
+            [white],
+        ).fetchnumpy()
         vals = list(t.values())
         type_flag[vals[0]] = vals[1]
         # max() picks 2 when any non-white type exists; Java says "white wins", so fix those up
-        w = con.execute("SELECT DISTINCT entity FROM types WHERE type IN (SELECT unnest(?::VARCHAR[]))",
-                        [white]).fetchnumpy()["entity"]
+        w = con.execute(
+            "SELECT DISTINCT entity FROM types WHERE type IN (SELECT unnest(?::VARCHAR[]))", [white]
+        ).fetchnumpy()["entity"]
         type_flag[w] = TYPE_WHITE
         return {"redirect_to": redirect_to, "is_disamb": is_disamb, "type_flag": type_flag}
 
     # ----- deltas -------------------------------------------------------------------------------
-    def with_delta(self, added: Iterable[tuple[int, int, str, str]], removed: Iterable[tuple[int, int, str]],
-                   facts: Mapping[int, tuple[int, bool, int]], uris: Mapping[int, str]) -> MemIndex:
+    def with_delta(
+        self,
+        added: Iterable[tuple[int, int, str, str]],
+        removed: Iterable[tuple[int, int, str]],
+        facts: Mapping[int, tuple[int, bool, int]],
+        uris: Mapping[int, str],
+    ) -> MemIndex:
         """``removed`` applies before ``added`` (the order ``KnowledgeBase.apply_delta`` uses)."""
         ov = self.overlay
         removed = set(removed)
@@ -180,9 +216,15 @@ class MemIndex:
         added_keys = {x[:3] for x in added}
         labels = [x for x in ov.labels if x[:3] not in removed] + added
         rem = (set(ov.removed) | removed) - added_keys
-        return replace(self, overlay=Overlay(
-            labels=tuple(dict.fromkeys(labels)), removed=frozenset(rem),
-            facts=MappingProxyType({**ov.facts, **facts}), uris=MappingProxyType({**ov.uris, **uris})))
+        return replace(
+            self,
+            overlay=Overlay(
+                labels=tuple(dict.fromkeys(labels)),
+                removed=frozenset(rem),
+                facts=MappingProxyType({**ov.facts, **facts}),
+                uris=MappingProxyType({**ov.uris, **uris}),
+            ),
+        )
 
     # ----- lookups ------------------------------------------------------------------------------
     def _alive(self, lids: np.ndarray) -> list[tuple[int, str, int]]:
@@ -216,10 +258,15 @@ class MemIndex:
         i = np.searchsorted(self.tok_hash, np.uint64(h))
         if i == len(self.tok_hash) or self.tok_hash[i] != h:
             return np.empty(0, dtype=np.int32)
-        return self.tok_lid[self.tok_ptr[i]:self.tok_ptr[i + 1]]
+        return self.tok_lid[self.tok_ptr[i] : self.tok_ptr[i + 1]]
 
-    def search_tokens(self, queries: Sequence[str], kind: int, limit: int = 2000,
-                      length_window: float | None = None) -> list[list[tuple[int, str]]]:
+    def search_tokens(
+        self,
+        queries: Sequence[str],
+        kind: int,
+        limit: int = 2000,
+        length_window: float | None = None,
+    ) -> list[list[tuple[int, str]]]:
         qtoks = [sorted(set(sql_tokens(q))) for q in queries]
         all_toks = sorted({t for ts in qtoks for t in ts})
         hmap = dict(zip(all_toks, duck_hash(all_toks).tolist()))
@@ -261,8 +308,14 @@ class MemIndex:
             for h in duck_hash(ts).tolist():
                 i = int(np.searchsorted(self.tok_hash, np.uint64(h)))
                 slots.append(i if i < len(self.tok_hash) and self.tok_hash[i] == h else -1)
-            return _RUST.postings_and(self.tok_ptr, self.tok_lid, slots, self.l_kind,
-                                      -1 if kind is None else kind, self.l_entity)
+            return _RUST.postings_and(
+                self.tok_ptr,
+                self.tok_lid,
+                slots,
+                self.l_kind,
+                -1 if kind is None else kind,
+                self.l_entity,
+            )
         lists = sorted((self._postings(h) for h in duck_hash(ts).tolist()), key=len)
         lids = lists[0]
         for other in lists[1:]:
@@ -275,8 +328,11 @@ class MemIndex:
             ents = np.fromiter((e for e, _, _ in self._alive(lids)), dtype=np.int64)
         else:
             ents = self.l_entity[lids].astype(np.int64)
-        extra = [e for e, kk, t, _ in self.overlay.labels
-                 if (kind is None or kk == kind) and set(ts) <= set(sql_tokens(t))]
+        extra = [
+            e
+            for e, kk, t, _ in self.overlay.labels
+            if (kind is None or kk == kind) and set(ts) <= set(sql_tokens(t))
+        ]
         return np.unique(np.concatenate([ents, np.asarray(extra, dtype=np.int64)]))
 
     def prior(self, queries: Sequence[str], k: int = 100) -> list[list[tuple[int, float]]]:
@@ -310,13 +366,31 @@ class MemIndex:
         ids = sorted({int(i) for i in ids})
         n = len(self.uri)
         base = [i for i in ids if i < n]
-        out = dict(zip(base, self.uri.take(pa.array(base, type=pa.int64())).to_pylist())) if base else {}
+        out = (
+            dict(zip(base, self.uri.take(pa.array(base, type=pa.int64())).to_pylist()))
+            if base
+            else {}
+        )
         out.update({i: self.overlay.uris[i] for i in ids if i in self.overlay.uris})
         return out
 
     # ----- persistence (snapshot only; the overlay is rebuilt from deltas) ----------------------
-    _NP = ("key_hash", "key_lid", "l_entity", "l_kind", "l_len", "tok_hash", "tok_ptr", "tok_lid",
-           "redirect_to", "is_disamb", "type_flag", "pem_hash", "pem_entity", "pem_p")
+    _NP = (
+        "key_hash",
+        "key_lid",
+        "l_entity",
+        "l_kind",
+        "l_len",
+        "tok_hash",
+        "tok_ptr",
+        "tok_lid",
+        "redirect_to",
+        "is_disamb",
+        "type_flag",
+        "pem_hash",
+        "pem_entity",
+        "pem_p",
+    )
     _PA = ("l_text", "uri")
 
     def save(self, path: str | Path, fingerprint: dict) -> None:
@@ -326,8 +400,10 @@ class MemIndex:
             np.save(path / f"{name}.npy", getattr(self, name))
         for name in self._PA:
             arr = getattr(self, name)
-            with pa.OSFile(str(path / f"{name}.arrow"), "wb") as f, \
-                    pa.ipc.new_file(f, pa.schema([("v", arr.type)])) as w:
+            with (
+                pa.OSFile(str(path / f"{name}.arrow"), "wb") as f,
+                pa.ipc.new_file(f, pa.schema([("v", arr.type)])) as w,
+            ):
                 w.write_batch(pa.record_batch([arr], names=["v"]))
         (path / "fingerprint.json").write_text(json.dumps(fingerprint))
 
@@ -343,9 +419,15 @@ class MemIndex:
         fp = path / "fingerprint.json"
         if not fp.exists() or json.loads(fp.read_text()) != fingerprint:
             return None
-        kw = {name: np.load(path / f"{name}.npy", mmap_mode="r" if mmap else None) for name in cls._NP}
+        kw = {
+            name: np.load(path / f"{name}.npy", mmap_mode="r" if mmap else None) for name in cls._NP
+        }
         for name in cls._PA:
-            src = pa.memory_map(str(path / f"{name}.arrow")) if mmap else pa.OSFile(str(path / f"{name}.arrow"))
+            src = (
+                pa.memory_map(str(path / f"{name}.arrow"))
+                if mmap
+                else pa.OSFile(str(path / f"{name}.arrow"))
+            )
             table = pa.ipc.open_file(src).read_all()
             col = table.column("v")
             # combine_chunks() copies even a single chunk; chunk(0) stays zero-copy on the map
@@ -357,8 +439,19 @@ class MemIndex:
         return prewarm([getattr(self, n) for n in self._NP] + [self.l_text, self.uri])
 
     def nbytes(self) -> int:
-        arrays = [self.key_hash, self.key_lid, self.l_entity, self.l_kind, self.l_len, self.tok_hash,
-                  self.tok_ptr, self.tok_lid, self.redirect_to, self.is_disamb, self.type_flag]
+        arrays = [
+            self.key_hash,
+            self.key_lid,
+            self.l_entity,
+            self.l_kind,
+            self.l_len,
+            self.tok_hash,
+            self.tok_ptr,
+            self.tok_lid,
+            self.redirect_to,
+            self.is_disamb,
+            self.type_flag,
+        ]
         return sum(a.nbytes for a in arrays) + self.l_text.nbytes + self.uri.nbytes
 
 
@@ -381,6 +474,7 @@ def prewarm(arrays, chunk: int = 64 << 20) -> float:
     """
     import ctypes
     import time
+
     t0 = time.perf_counter()
     page = 16384 if sys.platform == "darwin" else 4096
     libc = None
@@ -399,5 +493,5 @@ def prewarm(arrays, chunk: int = 64 << 20) -> float:
             buf = (ctypes.c_ubyte * (end - start)).from_address(start)
             view = np.frombuffer(buf, dtype=np.uint8)
             for off in range(0, len(view), chunk):
-                int(view[off:off + chunk:page].sum(dtype=np.uint64))
+                int(view[off : off + chunk : page].sum(dtype=np.uint64))
     return time.perf_counter() - t0

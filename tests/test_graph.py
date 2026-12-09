@@ -12,6 +12,7 @@ def random_edges(rng, n, m):
 
 # ----- reference implementations that follow the Java code line by line -----------------------
 
+
 def java_bfs(adj_lists, seeds, max_depth):
     """BreadthFirstSearch.run on a JUNG DirectedSparseGraph (no parallel edges, re-queues)."""
     vertices = list(dict.fromkeys(seeds))
@@ -48,6 +49,7 @@ def java_hits(vertices, edges, k=20):
 
 
 # ----- tests -----------------------------------------------------------------------------------
+
 
 @pytest.mark.parametrize("seed", range(5))
 def test_bfs_matches_java_semantics(seed):
@@ -108,7 +110,9 @@ def test_delta_equals_rebuild(seed):
         n_now += int(rng.integers(0, 5))  # new entities appear (append-only ids)
         existing = list(truth)
         rem = [existing[i] for i in rng.choice(len(existing), 40, replace=False)]
-        rem += [(int(a), int(b)) for a, b in zip(*random_edges(rng, n_now, 5))]  # absent edges: no-op
+        rem += [
+            (int(a), int(b)) for a, b in zip(*random_edges(rng, n_now, 5))
+        ]  # absent edges: no-op
         add = [(int(a), int(b)) for a, b in zip(*random_edges(rng, n_now, 40))]
         add += rem[:5]  # resurrect a few removed in the same step (removal applies first)
         g = g.apply(add=add, remove=rem, n=n_now)

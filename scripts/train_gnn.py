@@ -11,6 +11,7 @@ Evaluation on 2% held-out anchor rows and 1% held-out entities (their descriptio
 Peak RSS is kept below ~3.5 GB: entity features of the training table live in RAM (float16), mention
 features are read from disk in contiguous chunks.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -29,7 +30,11 @@ from lince.etypes import TypeIndex
 from lince.gnn import GROUPS, HOP_DIM, export_context_tower, make_model
 
 G = len(GROUPS)
-ATTRS = {"country": ("P17", 200, 1), "sport": ("P641", 60, 3), "league": ("P118", 100, 2)}  # rel, top-K, group
+ATTRS = {
+    "country": ("P17", 200, 1),
+    "sport": ("P641", 60, 3),
+    "league": ("P118", 100, 2),
+}  # rel, top-K, group
 
 
 class Store:
@@ -61,8 +66,10 @@ class Store:
         if drop_d is not None and drop_d.any():
             d = drop_d
             xs[torch.from_numpy(d), :256] = 0
-            for g in range(G):  # remove the entity's own description from its 2-hop vector (return paths)
-                hx[d, g * 2 + 1, :64] -= self.ret[idx[d], g:g + 1] * self.desc[idx[d]]
+            for g in range(
+                G
+            ):  # remove the entity's own description from its 2-hop vector (return paths)
+                hx[d, g * 2 + 1, :64] -= self.ret[idx[d], g : g + 1] * self.desc[idx[d]]
         t = lambda a: torch.from_numpy(a).to(self.dev)
         return xs.to(self.dev), t(hx), t(gm)
 
@@ -72,8 +79,10 @@ def attr_targets(ids: np.ndarray, kb: str, triples: str, cache: Path) -> tuple[n
         z = np.load(cache, allow_pickle=True)
         return z["y"], z["sizes"].item()
     kbc = duckdb.connect(kb, read_only=True)
-    q = kbc.execute("select id, cast(substr(uri, length('http://www.wikidata.org/entity/') + 2) as bigint) q "
-                    "from entities where uri like 'http://www.wikidata.org/entity/Q%' order by q").fetchnumpy()
+    q = kbc.execute(
+        "select id, cast(substr(uri, length('http://www.wikidata.org/entity/') + 2) as bigint) q "
+        "from entities where uri like 'http://www.wikidata.org/entity/Q%' order by q"
+    ).fetchnumpy()
     kbc.close()
     qs, qi = q["q"], q["id"].astype(np.int64)
     pos_of = {int(e): i for i, e in enumerate(ids)}
@@ -81,9 +90,11 @@ def attr_targets(ids: np.ndarray, kb: str, triples: str, cache: Path) -> tuple[n
     sizes = {}
     con = duckdb.connect(config={"memory_limit": "2GB"})
     for j, (name, (rel, k, _)) in enumerate(ATTRS.items()):
-        r = con.execute(f"select cast(substr(h, 2) as bigint) h, cast(substr(t, 2) as bigint) t from read_csv('{triples}', "
-                        f"delim='\t', header=false, columns={{'h':'VARCHAR','r':'VARCHAR','t':'VARCHAR'}}) "
-                        f"where r = '{rel}' and h like 'Q%' and t like 'Q%'").fetchnumpy()
+        r = con.execute(
+            f"select cast(substr(h, 2) as bigint) h, cast(substr(t, 2) as bigint) t from read_csv('{triples}', "
+            f"delim='\t', header=false, columns={{'h':'VARCHAR','r':'VARCHAR','t':'VARCHAR'}}) "
+            f"where r = '{rel}' and h like 'Q%' and t like 'Q%'"
+        ).fetchnumpy()
         vals, cnt = np.unique(r["t"], return_counts=True)
         top = vals[np.argsort(-cnt)[:k]]
         cls = {int(v): i for i, v in enumerate(top)}
@@ -94,7 +105,9 @@ def attr_targets(ids: np.ndarray, kb: str, triples: str, cache: Path) -> tuple[n
             if p is not None and y[p, j] < 0 and t in cls:
                 y[p, j] = cls[t]
         sizes[name] = len(top)
-        print(f"attr {name}: {int((y[:, j] >= 0).sum()):,} labelled, {len(top)} classes", flush=True)
+        print(
+            f"attr {name}: {int((y[:, j] >= 0).sum()):,} labelled, {len(top)} classes", flush=True
+        )
     np.savez(cache, y=y, sizes=np.array(sizes, dtype=object))
     return y, sizes
 
@@ -157,19 +170,25 @@ def main() -> None:
     model = make_model(ti.k, sizes).to(dev)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     n_steps = int(args.epochs * chunks.n / args.batch)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=n_steps, pct_start=0.05)
-    print(f"entities {len(ids):,} train rows {chunks.n:,} steps {n_steps} device {dev} setup {time.time() - t0:.0f}s",
-          flush=True)
+    sched = torch.optim.lr_scheduler.OneCycleLR(
+        opt, max_lr=args.lr, total_steps=n_steps, pct_start=0.05
+    )
+    print(
+        f"entities {len(ids):,} train rows {chunks.n:,} steps {n_steps} device {dev} setup {time.time() - t0:.0f}s",
+        flush=True,
+    )
     cand_train = tr["cand"]
     attr_names = list(ATTRS)
     per_batch = args.batch // chunks.chunk
     n_chunks = (chunks.n + chunks.chunk - 1) // chunks.chunk
-    order = np.concatenate([rng.permutation(n_chunks) for _ in range(int(np.ceil(args.epochs)) + 1)])
+    order = np.concatenate(
+        [rng.permutation(n_chunks) for _ in range(int(np.ceil(args.epochs)) + 1)]
+    )
     model.train()
     log = {}
     for step in range(n_steps):
         xb, rows = [], []
-        for c in order[step * per_batch:(step + 1) * per_batch]:
+        for c in order[step * per_batch : (step + 1) * per_batch]:
             x, lo = chunks.read(int(c))
             xb.append(x)
             rows.append(np.arange(lo, lo + len(x)))
@@ -179,9 +198,9 @@ def main() -> None:
         negs = cand_train[rows]
         negs = np.where(negs == pos[:, None], -1, negs)
         negs = np.stack([np.where(negs[:, :], negs, -1)[:, i] for i in range(negs.shape[1])], 1)
-        neg_flat = np.concatenate([n[n >= 0][:args.negs] for n in negs])
+        neg_flat = np.concatenate([n[n >= 0][: args.negs] for n in negs])
         u, inv = np.unique(np.concatenate([pos, neg_flat]), return_inverse=True)
-        label = inv[:len(pos)]
+        label = inv[: len(pos)]
         nu = len(u)
         dg = rng.random((nu, G)) < args.p_drop
         dg[:, G - 1] = False
@@ -198,13 +217,21 @@ def main() -> None:
         sel = np.flatnonzero(dg[:, 0] & df)
         if len(sel):
             tgt = torch.from_numpy(multihot(ti, ids[u[sel]])).to(dev)
-            l = F.binary_cross_entropy_with_logits(model.type_head(uu[sel]), tgt, reduction="none").sum(1).mean() / 10
+            l = (
+                F.binary_cross_entropy_with_logits(model.type_head(uu[sel]), tgt, reduction="none")
+                .sum(1)
+                .mean()
+                / 10
+            )
             loss = loss + args.w_type * l
             parts["type"] = l.item()
         for j, name in enumerate(attr_names):
             sel = np.flatnonzero(dg[:, ATTRS[name][2]] & df & (y_attr[u, j] >= 0))
             if len(sel):
-                l = F.cross_entropy(model.heads[name](uu[sel]), torch.from_numpy(y_attr[u[sel], j].astype(np.int64)).to(dev))
+                l = F.cross_entropy(
+                    model.heads[name](uu[sel]),
+                    torch.from_numpy(y_attr[u[sel], j].astype(np.int64)).to(dev),
+                )
                 loss = loss + args.w_attr * l
                 parts[name] = l.item()
         opt.zero_grad()
@@ -216,19 +243,40 @@ def main() -> None:
             log[k] = 0.98 * log.get(k, v) + 0.02 * v
         if step % 100 == 0 or step == n_steps - 1:
             import resource
+
             rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**30
-            print(f"step {step}/{n_steps} " + " ".join(f"{k} {v:.3f}" for k, v in log.items()) +
-                  f" tau {model.log_tau.exp().item():.1f} rss {rss:.2f}GB {time.time() - t0:.0f}s", flush=True)
-    metrics = evaluate(model, store, ti, ids, held, y_attr, attr_names, (tr, va, en), (xv, xe), dev, rng)
+            print(
+                f"step {step}/{n_steps} "
+                + " ".join(f"{k} {v:.3f}" for k, v in log.items())
+                + f" tau {model.log_tau.exp().item():.1f} rss {rss:.2f}GB {time.time() - t0:.0f}s",
+                flush=True,
+            )
+    metrics = evaluate(
+        model, store, ti, ids, held, y_attr, attr_names, (tr, va, en), (xv, xe), dev, rng
+    )
     print(json.dumps(metrics, indent=1), flush=True)
     out = Path(args.out or f"data/kb/gnn/{args.name}")
     out.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), out / "model.pt")
     export_context_tower(model, out / "tower.npz")
-    (out / "metrics.json").write_text(json.dumps({"args": vars(args), "metrics": metrics,
-                                                  "train_seconds": round(time.time() - t0, 1)}, indent=1))
+    (out / "metrics.json").write_text(
+        json.dumps(
+            {"args": vars(args), "metrics": metrics, "train_seconds": round(time.time() - t0, 1)},
+            indent=1,
+        )
+    )
     if not args.no_export:
-        export_all(model, inp, Path(args.dense), Path(args.fastrp), out, args, metrics, time.time() - t0, dev)
+        export_all(
+            model,
+            inp,
+            Path(args.dense),
+            Path(args.fastrp),
+            out,
+            args,
+            metrics,
+            time.time() - t0,
+            dev,
+        )
 
 
 @torch.no_grad()
@@ -236,7 +284,7 @@ def embed_table(model, store: Store, idx: np.ndarray, **mode) -> tuple[np.ndarra
     model.eval()
     zs, us = [], []
     for lo in range(0, len(idx), 4096):
-        sl = idx[lo:lo + 4096]
+        sl = idx[lo : lo + 4096]
         kw = {k: (v(len(sl)) if callable(v) else v) for k, v in mode.items()}
         u, z = model.embed(*store.get(sl, **kw))
         zs.append(z.cpu().numpy())
@@ -268,7 +316,11 @@ def evaluate(model, store, ti, ids, held, y_attr, attr_names, splits, xs, dev, r
         acc = float((c[np.arange(ok.sum()), sc.argmax(1)] == gold[ok]).mean())
         pri = np.where(cand[ok] >= 0, prior[ok], -1)
         acc_p = float((c[np.arange(ok.sum()), pri.argmax(1)] == gold[ok]).mean())
-        out[f"retrieval_{tag}"] = {"acc": round(acc, 4), "prior_acc": round(acc_p, 4), "rows": int(ok.sum())}
+        out[f"retrieval_{tag}"] = {
+            "acc": round(acc, 4),
+            "prior_acc": round(acc_p, 4),
+            "rows": int(ok.sum()),
+        }
 
     retrieval(va, xv, z_full, "val_rows")
     retrieval(en, xe, z_full, "heldout_entities_with_desc")
@@ -283,8 +335,13 @@ def evaluate(model, store, ti, ids, held, y_attr, attr_names, splits, xs, dev, r
         return lt, la
 
     idx_h = hidx
-    modes = {"masked": {"drop_f": lambda m: np.ones(m, bool)},
-             "masked_nodesc": {"drop_f": lambda m: np.ones(m, bool), "drop_d": lambda m: np.ones(m, bool)}}
+    modes = {
+        "masked": {"drop_f": lambda m: np.ones(m, bool)},
+        "masked_nodesc": {
+            "drop_f": lambda m: np.ones(m, bool),
+            "drop_d": lambda m: np.ones(m, bool),
+        },
+    }
     for mname, base in modes.items():
         # type: drop the type group; P@1 / R@5 against the closure types
         mode = dict(base, drop_g=lambda m: np.eye(G, dtype=bool)[np.zeros(m, int)])
@@ -298,7 +355,11 @@ def evaluate(model, store, ti, ids, held, y_attr, attr_names, splits, xs, dev, r
             hit1 += int(top[0] in t)
             hit5 += int(len(set(top.tolist()) & set(t.tolist())) > 0)
             cnt += 1
-        out[f"type_{mname}"] = {"P@1": round(hit1 / cnt, 4), "hit@5": round(hit5 / cnt, 4), "entities": cnt}
+        out[f"type_{mname}"] = {
+            "P@1": round(hit1 / cnt, 4),
+            "hit@5": round(hit5 / cnt, 4),
+            "entities": cnt,
+        }
         for j, name in enumerate(attr_names):
             g = ATTRS[name][2]
             lab = y_attr[idx_h, j] >= 0
@@ -309,15 +370,19 @@ def evaluate(model, store, ti, ids, held, y_attr, attr_names, splits, xs, dev, r
             _, la = heads(sel, **mode)
             pred = la[name].argmax(1)
             maj = np.bincount(y_attr[y_attr[:, j] >= 0, j]).argmax()
-            out[f"attr_{name}_{mname}"] = {"acc": round(float((pred == y_attr[sel, j]).mean()), 4),
-                                           "majority": round(float((y_attr[sel, j] == maj).mean()), 4),
-                                           "entities": int(lab.sum())}
+            out[f"attr_{name}_{mname}"] = {
+                "acc": round(float((pred == y_attr[sel, j]).mean()), 4),
+                "majority": round(float((y_attr[sel, j] == maj).mean()), 4),
+                "entities": int(lab.sum()),
+            }
     # type baseline: most frequent types
     return out
 
 
 @torch.no_grad()
-def export_all(model, inp: Path, dense: Path, fastrp: Path, out: Path, args, metrics, secs, dev) -> None:
+def export_all(
+    model, inp: Path, dense: Path, fastrp: Path, out: Path, args, metrics, secs, dev
+) -> None:
     model.eval()
     pv = np.load(dense / "vectors.npy", mmap_mode="r")
     has_d = np.load(dense / "has.npy")
@@ -332,8 +397,10 @@ def export_all(model, inp: Path, dense: Path, fastrp: Path, out: Path, args, met
         hi = min(n, lo + 50_000)
         f = np.zeros((hi - lo, fr.shape[1]), dtype=np.float16)
         fc = fr[lo:hi]
-        f[:len(fc)] = fc
-        xs = torch.from_numpy(np.concatenate([pv[lo:hi], f, ld[lo:hi]], 1).astype(np.float32)).to(dev)
+        f[: len(fc)] = fc
+        xs = torch.from_numpy(np.concatenate([pv[lo:hi], f, ld[lo:hi]], 1).astype(np.float32)).to(
+            dev
+        )
         hx = np.stack([hops[g][h][lo:hi] for g in range(G) for h in (0, 1)], 1).astype(np.float32)
         _, v = model.embed(xs, torch.from_numpy(hx).to(dev), gm.expand(hi - lo, G))
         has[lo:hi] = has_d[lo:hi] | (np.asarray(ld[lo:hi]).sum(1) > 0)
@@ -341,11 +408,23 @@ def export_all(model, inp: Path, dense: Path, fastrp: Path, out: Path, args, met
     z.flush()
     np.save(out / "has.npy", has)
     kb_card = json.loads(Path(fastrp / "card.json").read_text()).get("kb")
-    card = {"method": "relational SIGN, multitask (context InfoNCE + types + attributes)", "dim": model.dim,
-            "rows": n, "encoder": "minishlab/potion-base-8M", "window": 150, "groups": GROUPS, "hops": 2, "x0": "PCA64(potion-base-8M) | FastRP64[:32]",
-            "inputs": str(inp), "kb": kb_card, "metrics": metrics, "train_args": vars(args),
-            "tower_sha256": hashlib.sha256((out / "tower.npz").read_bytes()).hexdigest(),
-            "seconds_total": round(secs, 1), "created": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    card = {
+        "method": "relational SIGN, multitask (context InfoNCE + types + attributes)",
+        "dim": model.dim,
+        "rows": n,
+        "encoder": "minishlab/potion-base-8M",
+        "window": 150,
+        "groups": GROUPS,
+        "hops": 2,
+        "x0": "PCA64(potion-base-8M) | FastRP64[:32]",
+        "inputs": str(inp),
+        "kb": kb_card,
+        "metrics": metrics,
+        "train_args": vars(args),
+        "tower_sha256": hashlib.sha256((out / "tower.npz").read_bytes()).hexdigest(),
+        "seconds_total": round(secs, 1),
+        "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
     (out / "card.json").write_text(json.dumps(card, indent=1))
     print("exported", out, flush=True)
 
