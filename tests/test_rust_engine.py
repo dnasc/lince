@@ -272,8 +272,8 @@ def test_fast_paths_identical(real_kb):
                       prune_model_path=PRUNE, prior_k=30, dense_k=10, dense_pool=5000, dense_pop=0.05,
                       dense_gate=0.9, context_chars=150, prune_k=10, max_out_degree=200)
     work = [annotate_args(d) for d in docs]
-    plain = dict(prefix_encode=False, block_gbdt=False, prune_skip=False, prune_early_exit=False, cache=False)
-    fast = dict(prefix_encode=True, block_gbdt=True, prune_skip=True, prune_early_exit=True, cache=True)
+    plain = {"prefix_encode": False, "block_gbdt": False, "prune_skip": False, "prune_early_exit": False, "cache": False}
+    fast = {"prefix_encode": True, "block_gbdt": True, "prune_skip": True, "prune_early_exit": True, "cache": True}
     try:
         rc.set_opts(**plain)
         ref = [eng.annotate(*w) for w in work]

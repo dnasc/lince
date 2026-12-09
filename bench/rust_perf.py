@@ -51,7 +51,7 @@ def compare(a, b):
                 same &= [e for e, _ in da[k]] == [e for e, _ in db[k]]
             else:
                 same &= da[k] == db[k]
-        for k in mx:
+        for k in list(mx):
             if da[k].shape == db[k].shape and da[k].size:
                 mx[k] = max(mx[k], float(np.abs(da[k] - db[k]).max()))
             elif da[k].shape != db[k].shape:
@@ -117,12 +117,12 @@ def batch_check(core, eng, work, args, res):
 
 
 STEPS = [  # name, switches (cumulative)
-    ("legacy", dict(prefix_encode=False, block_gbdt=False, prune_skip=False, prune_early_exit=False, cache=False)),
-    ("+block_gbdt", dict(block_gbdt=True)),
-    ("+prune_skip", dict(prune_skip=True)),
-    ("+prune_early_exit", dict(prune_early_exit=True)),
-    ("+prefix_encode", dict(prefix_encode=True)),
-    ("+cache", dict(cache=True)),
+    ("legacy", {"prefix_encode": False, "block_gbdt": False, "prune_skip": False, "prune_early_exit": False, "cache": False}),
+    ("+block_gbdt", {"block_gbdt": True}),
+    ("+prune_skip", {"prune_skip": True}),
+    ("+prune_early_exit", {"prune_early_exit": True}),
+    ("+prefix_encode", {"prefix_encode": True}),
+    ("+cache", {"cache": True}),
 ]
 
 
