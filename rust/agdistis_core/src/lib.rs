@@ -1,3 +1,4 @@
+mod digits;
 mod engine;
 mod gbdt;
 mod text;

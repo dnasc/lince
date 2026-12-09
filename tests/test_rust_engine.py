@@ -1,4 +1,5 @@
 """Parity of agdistis_core.Engine.candidates with Disambiguator._candidates (ranker settings)."""
+import json
 from pathlib import Path
 
 import numpy as np
@@ -146,32 +147,45 @@ def test_aida_testb_dense_parity(real_kb):
 RANKER = "data/kb/ranker_p10_fast.cbm"
 PRUNE = "data/kb/prune_potion.cbm"
 KGE = "data/kb/kge/fastrp64"
-FLOAT_TOL = {"dense_sim": 1e-6, "dense_gap": 1e-6, "dense_rank": 1.0, "kge_coh": 1e-6, "kge_coh_w": 1e-6, "kge_gap": 1e-6}
+FLOAT_TOL = {"dense_sim": 1e-6, "dense_gap": 1e-6, "doc_sim": 1e-6, "doc_sim_gap": 1e-6, "dense_rank": 1.0, "kge_coh": 1e-6, "kge_coh_w": 1e-6, "kge_gap": 1e-6}
 
 
-def test_aida_testb_annotate_parity(real_kb):
+TEAM = "data/kb/team"
+CONFIGS = {  # name -> (ranker, team_path, doc_context)
+    "base": (RANKER, None, False),
+    "team_yeti": ("data/kb/ranker_team_yeti.cbm", TEAM, False),
+    "teamdoc_yeti": ("data/kb/ranker_teamdoc_yeti.cbm", TEAM, True),
+}
+
+
+@pytest.mark.parametrize("name", list(CONFIGS))
+def test_aida_testb_annotate_parity(real_kb, name):
     import dataclasses
 
     from agdistis_ng.aida import read_aida
     from agdistis_ng.rust_engine import annotate_args
 
-    needed = [MODEL_DIR / "model.safetensors", Path(DENSE.dense_path), Path(RANKER), Path(RANKER + ".json"),
-              Path(PRUNE), Path(PRUNE + ".json"), Path(KGE)]
+    ranker, team, doc_ctx = CONFIGS[name]
+    needed = [MODEL_DIR / "model.safetensors", Path(DENSE.dense_path), Path(ranker), Path(ranker + ".json"),
+              Path(PRUNE), Path(PRUNE + ".json"), Path(KGE)] + ([Path(TEAM) / "flags.npy"] if team else [])
     if not all(p.exists() for p in needed):
-        pytest.skip("ranker, prune model, KGE, dense index or model2vec model missing")
+        pytest.skip("ranker, prune model, KGE, team flags, dense index or model2vec model missing")
     try:
         docs = read_aida("testb")
     except (OSError, ValueError) as e:
         pytest.skip(f"AIDA testb unavailable: {e}")
-    s = dataclasses.replace(DENSE, model_path=RANKER, prune_model_path=PRUNE, prune_k=10, kge_path=KGE,
-                            graph_mode="fast")
+    s = dataclasses.replace(DENSE, model_path=ranker, prune_model_path=PRUNE, prune_k=10, kge_path=KGE,
+                            graph_mode="fast", team_path=team, doc_context=doc_ctx)
     d = Disambiguator(real_kb, s)
-    eng = make_engine(real_kb, dense_path=s.dense_path, model_dir=str(MODEL_DIR), kge_path=KGE, model_path=RANKER,
+    # team_path / doc_context come from the ranker card
+    eng = make_engine(real_kb, dense_path=s.dense_path, model_dir=str(MODEL_DIR), kge_path=KGE, model_path=ranker,
                       prune_model_path=PRUNE, prior_k=30, dense_k=10, dense_pool=5000, dense_pop=0.05,
                       dense_gate=0.9, context_chars=150, prune_k=10, max_out_degree=200)
     g = real_kb.graph
+    feats = d.feature_names()
+    assert tuple(json.loads(Path(ranker + ".json").read_text())["features"]) == feats
     mx1 = np.zeros(len(d.CHEAP_FEATURES))
-    mx2 = np.zeros(len(d.FEATURES))
+    mx2 = np.zeros(len(feats))
     n = 0
     for doc in docs:
         text, ments = annotate_args(doc)
@@ -197,6 +211,27 @@ def test_aida_testb_annotate_parity(real_kb):
         n += len(res)
     for f, v in zip(d.CHEAP_FEATURES, mx1):
         assert v <= FLOAT_TOL.get(f, 1e-9), (f, v)
-    for f, v in zip(d.FEATURES, mx2):
+    for f, v in zip(feats, mx2):
         assert v <= FLOAT_TOL.get(f, 1e-9), (f, v)
     assert n > 5000
+
+
+def test_engine_refuses_unknown_features(real_kb, tmp_path):
+    if not all(Path(p).exists() for p in (RANKER, PRUNE, KGE, MODEL_DIR / "model.safetensors")):
+        pytest.skip("model files missing")
+    card = json.loads(Path(RANKER + ".json").read_text())
+    card["features"][0] = "no_such_feature"
+    model = tmp_path / "m.cbm"
+    model.write_bytes(Path(RANKER).read_bytes())
+    Path(str(model) + ".json").write_text(json.dumps(card))
+    with pytest.raises(ValueError, match="no_such_feature"):
+        make_engine(real_kb, dense_path=DENSE.dense_path, model_dir=str(MODEL_DIR), kge_path=KGE,
+                    model_path=str(model), prune_model_path=PRUNE, prune_k=10, max_out_degree=200)
+    # team features without team flags are refused too
+    card = json.loads(Path("data/kb/ranker_team_yeti.cbm.json").read_text())
+    card["settings"]["team_path"] = None
+    model.write_bytes(Path("data/kb/ranker_team_yeti.cbm").read_bytes())
+    Path(str(model) + ".json").write_text(json.dumps(card))
+    with pytest.raises(ValueError, match="cand_is_team"):
+        make_engine(real_kb, dense_path=DENSE.dense_path, model_dir=str(MODEL_DIR), kge_path=KGE,
+                    model_path=str(model), prune_model_path=PRUNE, prune_k=10, max_out_degree=200)

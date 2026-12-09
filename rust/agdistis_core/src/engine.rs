@@ -4,6 +4,7 @@
 //! The arrays are owned by Python (numpy arrays / Arrow buffers viewed as numpy arrays); the engine
 //! keeps strong references to them and reads them through `&'static` slices. They must not be
 //! mutated or resized while the engine lives (the MemIndex arrays are immutable snapshots).
+use crate::digits::py_isdigit;
 use crate::gbdt::Gbdt;
 use crate::text::{clean_affix_impl, duck_hash_bytes, duck_key_impl, duck_tokens_impl, ngram_impl, preprocess_impl};
 use half::f16;
@@ -102,6 +103,13 @@ struct Pipe {
     kge: Option<(&'static [f16], usize, usize)>,
     prune: Option<Gbdt>,
     ranker: Gbdt,
+    /// feature order of each model (from its card), all resolved against the columns the engine computes
+    prune_names: Vec<&'static str>,
+    ranker_names: Vec<&'static str>,
+    /// sports-team flag per entity (uint8), TEAM columns
+    team: Option<&'static [u8]>,
+    /// DOC columns: similarity of the whole document to the entity descriptions
+    doc_context: bool,
     prune_k: usize,
     max_out_degree: Option<usize>,
 }
@@ -460,6 +468,26 @@ impl Engine {
         out
     }
 
+    /// `DenseIndex.encode_text`: whitespace runs collapsed (not stripped), one L2-normalised vector.
+    fn encode_doc(&self, dn: &Dense, text: &str) -> Vec<f32> {
+        let mut w = String::with_capacity(text.len());
+        let mut ws = false;
+        for c in text.chars() {
+            if py_isspace(c) {
+                if !ws {
+                    w.push(' ');
+                }
+                ws = true;
+            } else {
+                ws = false;
+                w.push(c);
+            }
+        }
+        let v = if w.is_empty() { vec![0f32; dn.d] } else { dn.model.encode_single(&w) };
+        let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-12);
+        v.iter().map(|x| x / norm).collect()
+    }
+
     fn run(&self, text: &str, spans: &[(usize, usize)], qv: Option<&[f32]>) -> Out {
         let (a, cfg) = (&self.a, &self.cfg);
         let n = spans.len();
@@ -590,7 +618,8 @@ impl Engine {
     #[pyo3(signature = (arrays, prior_k=30, common_entities=true, heuristic_expansion=true,
                         threshold_trigram=0.87, search_limit=100, fuzzy_kind=0, model_dir=None, dense_k=0,
                         dense_pool=50_000, dense_pop=0.05, dense_gate=0.9, context_chars=150, ranker_json=None,
-                        prune_json=None, prune_k=10, max_out_degree=None))]
+                        prune_json=None, prune_k=10, max_out_degree=None, ranker_features=None,
+                        prune_features=None, doc_context=false))]
     fn new(
         arrays: &Bound<'_, PyDict>,
         prior_k: usize,
@@ -609,6 +638,9 @@ impl Engine {
         prune_json: Option<String>,
         prune_k: usize,
         max_out_degree: Option<usize>,
+        ranker_features: Option<Vec<String>>,
+        prune_features: Option<Vec<String>>,
+        doc_context: bool,
     ) -> PyResult<Self> {
         let mut k: Vec<PyObject> = Vec::new();
         let a = Arrays {
@@ -664,8 +696,21 @@ impl Engine {
                 };
                 let pr = match &prune_json { Some(p) => Some(load(p)?), None => None };
                 let ranker = load(&rj)?;
-                if ranker.n_features() > FULL.len() || pr.as_ref().is_some_and(|g| g.n_features() > CHEAP.len()) {
-                    return Err(PyValueError::new_err("model uses more features than the pipeline computes"));
+                let team = if arrays.contains("team_flags")? { Some(view::<u8>(arrays, "team_flags", &mut k)?) } else { None };
+                if doc_context && dense.is_none() {
+                    return Err(PyValueError::new_err("doc_context needs the dense stage (dense_path/model_dir)"));
+                }
+                let mut avail: Vec<&'static str> = FULL.to_vec();
+                if team.is_some() {
+                    avail.extend(TEAM);
+                }
+                if doc_context {
+                    avail.extend(DOC);
+                }
+                let ranker_names = resolve(ranker_features, &FULL, &avail, "ranker")?;
+                let prune_names = resolve(prune_features, &CHEAP, &CHEAP, "prune")?;
+                if ranker.n_features() > ranker_names.len() || pr.as_ref().is_some_and(|g| g.n_features() > prune_names.len()) {
+                    return Err(PyValueError::new_err("model uses more features than its card lists"));
                 }
                 Some(Pipe {
                     indptr: view(arrays, "indptr", &mut k)?,
@@ -674,6 +719,10 @@ impl Engine {
                     kge,
                     prune: pr,
                     ranker,
+                    prune_names,
+                    ranker_names,
+                    team,
+                    doc_context,
                     prune_k,
                     max_out_degree,
                 })
@@ -726,10 +775,11 @@ impl Engine {
             PyArray1::from_vec(py, v).reshape([r, c])
         };
         d.set_item("pairs1", tr.pairs1)?;
-        d.set_item("x1", mat(tr.x1, CHEAP.len())?)?;
+        let pipe = self.pipe.as_ref().unwrap();
+        d.set_item("x1", mat(tr.x1, pipe.prune_names.len())?)?;
         d.set_item("kept", tr.kept)?;
         d.set_item("pairs2", tr.pairs2)?;
-        d.set_item("x2", mat(tr.x2, FULL.len())?)?;
+        d.set_item("x2", mat(tr.x2, pipe.ranker_names.len())?)?;
         d.set_item("scores", PyArray1::from_vec(py, tr.scores))?;
         d.set_item("best", tr.best)?;
         Ok(d)
@@ -818,6 +868,24 @@ const FULL: [&str; 30] = [
     "type_match", "dense_sim", "dense_rank", "dense_gap", "has_description", "src_dense", "kge_coh",
     "kge_coh_w", "kge_gap",
 ];
+
+const TEAM: [&str; 4] = ["cand_is_team", "mention_team_share", "doc_sportiness", "doc_digits"];
+const DOC: [&str; 2] = ["doc_sim", "doc_sim_gap"];
+
+/// Feature list of a model card (default `dflt`), each name must be one of `avail`; unknown names are refused.
+fn resolve(given: Option<Vec<String>>, dflt: &[&'static str], avail: &[&'static str], what: &str) -> PyResult<Vec<&'static str>> {
+    match given {
+        None => Ok(dflt.to_vec()),
+        Some(v) => v
+            .iter()
+            .map(|n| {
+                avail.iter().find(|a| **a == n.as_str()).copied().ok_or_else(|| {
+                    PyValueError::new_err(format!("{what} model feature '{n}' is not computed by the engine (unknown, or its data is not loaded)"))
+                })
+            })
+            .collect(),
+    }
+}
 
 /// Named f64 columns, one value per (mention, candidate) pair.
 struct Cols {
@@ -1129,6 +1197,7 @@ impl Engine {
         let spans = char_spans(text, mentions);
         let n = spans.len();
         let qv = self.dense.as_ref().map(|dn| self.encode(dn, text, mentions));
+        let dvec = if pipe.doc_context { self.dense.as_ref().map(|dn| self.encode_doc(dn, text)) } else { None };
         let (mut per, mut seeds, priors, meta_v) = self.run(text, &spans, qv.as_deref());
         let pr: HashMap<(usize, i32), f64> = priors.iter().map(|&(i, e, p)| ((i, e), p)).collect();
         let meta: HashMap<(usize, i32), (u8, f64)> = meta_v.iter().map(|&(i, e, f, s)| ((i, e), (f, s))).collect();
@@ -1143,8 +1212,9 @@ impl Engine {
             if per.iter().any(|c| c.len() > pipe.prune_k) {
                 let (ps, cols) = self.cheap_cols(pipe, &per, &pr, &meta, &surf, tags, qv.as_deref());
                 let m = ps.pairs.len();
-                let x = cols.matrix(&CHEAP, m);
-                let sc: Vec<f64> = (0..m).map(|r| pm.predict_row(&x[r * CHEAP.len()..(r + 1) * CHEAP.len()])).collect();
+                let nf1 = pipe.prune_names.len();
+                let x = cols.matrix(&pipe.prune_names, m);
+                let sc: Vec<f64> = (0..m).map(|r| pm.predict_row(&x[r * nf1..(r + 1) * nf1])).collect();
                 let mut keep_set: HashSet<i32> = HashSet::new();
                 for &(lo, hi) in &ps.groups {
                     let mut o: Vec<usize> = (lo..hi).collect();
@@ -1185,8 +1255,45 @@ impl Engine {
             cols.put("kge_coh", kc);
             cols.put("kge_coh_w", kw);
             cols.put("kge_gap", kg);
-            let x = cols.matrix(&FULL, m);
-            let nf = FULL.len();
+            if let Some(flags) = pipe.team {
+                let ent: Vec<i32> = ps.pairs.iter().map(|p| p.1).collect();
+                let team: Vec<f64> = ent.iter().map(|&e| flags.get(e as usize).copied().unwrap_or(0) as f64).collect();
+                let (mut share, mut top_team) = (vec![0.0; m], Vec::with_capacity(ps.groups.len()));
+                for &(lo, hi) in &ps.groups {
+                    let mean = team[lo..hi].iter().sum::<f64>() / (hi - lo) as f64;
+                    share[lo..hi].fill(mean);
+                    let mut b = lo; // first maximum, as np.argmax
+                    for k in lo + 1..hi {
+                        if pv[k] > pv[b] {
+                            b = k;
+                        }
+                    }
+                    top_team.push(team[b]);
+                }
+                let digits = text.chars().filter(|&c| py_isdigit(c)).count() as f64 / text.chars().count().max(1) as f64;
+                cols.put("cand_is_team", team);
+                cols.put("mention_team_share", share);
+                cols.put("doc_sportiness", vec![top_team.iter().sum::<f64>() / top_team.len() as f64; m]);
+                cols.put("doc_digits", vec![digits; m]);
+            }
+            if pipe.doc_context {
+                let (mut ds, mut dg) = (vec![0.0; m], vec![0.0; m]);
+                if let (Some(dn), Some(dv)) = (&self.dense, &dvec) {
+                    for (i, &(_, e)) in ps.pairs.iter().enumerate() {
+                        ds[i] = self.dot(dn, e, dv) as f64;
+                    }
+                    for &(lo, hi) in &ps.groups {
+                        let mx = ds[lo..hi].iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                        for i in lo..hi {
+                            dg[i] = mx - ds[i];
+                        }
+                    }
+                }
+                cols.put("doc_sim", ds);
+                cols.put("doc_sim_gap", dg);
+            }
+            let x = cols.matrix(&pipe.ranker_names, m);
+            let nf = pipe.ranker_names.len();
             let sc: Vec<f64> = (0..m).map(|r| pipe.ranker.predict_row(&x[r * nf..(r + 1) * nf])).collect();
             let pos: HashMap<i32, usize> = seeds.iter().enumerate().map(|(k, &e)| (e, k)).collect();
             for &(lo, hi) in &ps.groups {

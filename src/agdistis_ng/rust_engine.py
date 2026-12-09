@@ -45,7 +45,8 @@ def model_json(model_path: str) -> str:
 
 def make_engine(kb: KnowledgeBase, dense_path: str | None = None, model_dir: str | None = None,
                 kge_path: str | None = None, model_path: str | None = None,
-                prune_model_path: str | None = None, **settings):
+                prune_model_path: str | None = None, team_path: str | None = None,
+                doc_context: bool | None = None, **settings):
     """Build an ``agdistis_core.Engine`` over the base snapshot of ``kb.index``.
 
     Keyword settings go to the engine (prior_k, common_entities, heuristic_expansion,
@@ -58,6 +59,8 @@ def make_engine(kb: KnowledgeBase, dense_path: str | None = None, model_dir: str
     With ``model_path`` (the stage-2 ranker .cbm; JSON export made on demand) the engine also runs
     ``annotate`` (ranker, graph_mode="fast"): it then needs ``prune_k`` / ``max_out_degree`` settings,
     optionally ``prune_model_path`` (stage 1) and ``kge_path`` (FastRP directory), and a graph without deltas.
+    ``team_path`` (directory with ``flags.npy``) and ``doc_context`` default to the ranker card's settings; the
+    feature order of both models is the card's ``features`` list.
     """
     import agdistis_core
 
@@ -87,13 +90,24 @@ def make_engine(kb: KnowledgeBase, dense_path: str | None = None, model_dir: str
         arrays["dense_has"] = np.ascontiguousarray(dense.has, dtype=np.bool_)
         settings["model_dir"] = str(model_dir)
     if model_path is not None:
-        from .disambiguate import Disambiguator
-
-        for path, feats in ((model_path, Disambiguator.FEATURES), (prune_model_path, Disambiguator.CHEAP_FEATURES)):
+        cards = {}
+        for key, path in (("ranker", model_path), ("prune", prune_model_path)):
             if path is not None:
-                card = json.loads(Path(path + ".json").read_text())
-                if tuple(card["features"]) != tuple(feats):
-                    raise ValueError(f"model {path} was trained on other features than the Rust pipeline computes")
+                cards[key] = json.loads(Path(path + ".json").read_text())
+        # the card's feature list fixes the column order; the engine refuses names it cannot compute
+        settings["ranker_features"] = list(cards["ranker"]["features"])
+        if "prune" in cards:
+            settings["prune_features"] = list(cards["prune"]["features"])
+        card_set = cards["ranker"].get("settings", {})
+        if team_path is None:
+            team_path = card_set.get("team_path")
+        if doc_context is None:
+            doc_context = bool(card_set.get("doc_context", False))
+        if team_path is not None:
+            arrays["team_flags"] = np.load(Path(team_path) / "flags.npy", mmap_mode="r")
+            if arrays["team_flags"].dtype != np.uint8 or arrays["team_flags"].ndim != 1:
+                raise ValueError("team flags must be a 1-d uint8 array")
+        settings["doc_context"] = bool(doc_context)
         g = kb.graph
         if g.add or g.deleted or g.base.shape[0] < g.n:
             raise ValueError("the graph has deltas: the Rust engine handles the base CSR only")

@@ -1,0 +1,53 @@
+{
+ "model": "data/kb/ranker_team_yeti.cbm",
+ "mentions_in_kb": 4420,
+ "accuracy": 0.8821,
+ "levels": [
+  {
+   "threads": 1,
+   "docs_per_s": 106.1,
+   "ms_per_doc": 9.43,
+   "load_before": [
+    9.97,
+    9.18,
+    8.25
+   ]
+  },
+  {
+   "threads": 2,
+   "docs_per_s": 180.2,
+   "ms_per_doc": 5.55,
+   "load_before": [
+    9.81,
+    9.16,
+    8.25
+   ]
+  },
+  {
+   "threads": 4,
+   "docs_per_s": 315.3,
+   "ms_per_doc": 3.17,
+   "load_before": [
+    9.75,
+    9.16,
+    8.25
+   ]
+  },
+  {
+   "threads": 8,
+   "docs_per_s": 487.6,
+   "ms_per_doc": 2.05,
+   "load_before": [
+    9.75,
+    9.16,
+    8.25
+   ]
+  }
+ ],
+ "cpus": 10,
+ "load_after": [
+  9.85,
+  9.19,
+  8.27
+ ]
+}
