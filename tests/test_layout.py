@@ -13,7 +13,7 @@ FUNCTION_LIMIT = 60
 RS_FILE_LIMIT = 800
 
 PY_FILE_EXCEPTIONS = {
-    "src/lince/experiments/runner.py": 724,
+    "src/lince/experiments/runner.py": 720,
     "src/lince/project/project.py": 970,
 }
 
@@ -28,7 +28,7 @@ FUNCTION_EXCEPTIONS = {
     "src/lince/features/columns.py:Columns.cheap_columns": 105,
     "src/lince/ranking/disambiguate.py:Disambiguator.run": 107,
     "src/lince/experiments/runner.py:render_markdown": 86,
-    "src/lince/experiments/runner.py:run_experiment": 123,
+    "src/lince/experiments/runner.py:run_experiment": 107,
     "src/lince/experiments/runner.py:summarise": 69,
     "src/lince/features/registry.py:_leaf": 88,
     "src/lince/index/memindex.py:MemIndex.merged": 82,
