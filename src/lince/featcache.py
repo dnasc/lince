@@ -54,6 +54,10 @@ def source_hash() -> str:
 
 
 def file_hash(path: str | Path) -> str:
+    """Content hash of a file, or of a directory (relative names + contents of every file in it)."""
+    if Path(path).is_dir():
+        from .corpus import corpus_fingerprint
+        return corpus_fingerprint(path)[:16]
     return hashlib.sha1(Path(path).read_bytes()).hexdigest()[:16]
 
 
@@ -79,14 +83,14 @@ def corpus_path(spec: str, root: str = "data/corpus") -> Path:
 
 def load_docs(spec: str, root: str = "data/corpus"):
     """Documents of a split: an AIDA split name, a NIF corpus name (``kore50``, ``reuters128``; golds are
-    mapped to Wikidata through ``gold_wikidata.tsv``), or a path to a ``.ttl`` / ``.jsonl`` file."""
+    mapped to Wikidata through ``gold_wikidata.tsv``), or a path to a ``.ttl`` file or an annotated corpus (``.jsonl``, ``.jsonl.gz``, ``.parquet``, directory)."""
     if spec in AIDA_SPLITS:
         from .aida import read_aida
         return read_aida(spec, str(Path(root) / "aida"))
     path = corpus_path(spec, root)
-    if path.suffix == ".jsonl":
-        from .corpus import read_jsonl
-        return read_jsonl(path)
+    if path.is_dir() or path.suffix in (".jsonl", ".parquet") or path.name.endswith(".jsonl.gz"):
+        from .corpus import read_corpus
+        return read_corpus(path)
     from .nif import read_nif
     docs = read_nif(path)
     gm = Path(root) / "gold_wikidata.tsv"

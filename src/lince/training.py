@@ -21,8 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .build import sha256_file
-from .corpus import read_jsonl
+from .corpus import corpus_fingerprint, read_corpus
 from .corpus import stats as corpus_stats
 from .disambiguate import Disambiguator, Settings, model_card_path
 from .kb import ALT, KnowledgeBase
@@ -41,9 +40,9 @@ def build_prior(project: Project, corpora: list[str | Path], alias_weight: float
     docs: list[Document] = []
     sources = []
     for c in corpora:
-        d = read_jsonl(c)
+        d = read_corpus(c)
         docs += d
-        sources.append({"path": str(Path(c).resolve()), "sha256": sha256_file(c), **corpus_stats(d)})
+        sources.append({"path": str(Path(c).resolve()), "sha256": corpus_fingerprint(c), **corpus_stats(d)})
     aw = project.config["prior"]["alias_weight"] if alias_weight is None else alias_weight
     kb = project.kb(read_only=False, load_index=False)
     try:
@@ -153,10 +152,10 @@ def train_project(project: Project, train_path: str | Path, dev_path: str | Path
     cfg = {**project.config["train"], **{k: v for k, v in overrides.items() if v is not None}}
     if not project.has_prior():
         raise ProjectError("train needs a prior: run `lince prior DIR corpus.jsonl` (or `build`) first")
-    train_docs = read_jsonl(train_path)
-    train_sha = sha256_file(train_path)
+    train_docs = read_corpus(train_path)
+    train_sha = corpus_fingerprint(train_path)
     if dev_path:
-        dev_docs = read_jsonl(dev_path)
+        dev_docs = read_corpus(dev_path)
     else:  # no dev corpus: hold out every 5th training document for early stopping
         dev_docs = train_docs[::5]
         train_docs = [d for i, d in enumerate(train_docs) if i % 5]
@@ -184,7 +183,7 @@ def train_project(project: Project, train_path: str | Path, dev_path: str | Path
             others: list[Document] = []
             for s in _prior_sources(project):
                 if s["sha256"] != train_sha:
-                    others += read_jsonl(s["path"])
+                    others += read_corpus(s["path"])
             parts = []
             for f in range(folds):
                 held = {d.id for d in train_docs[f::folds]}
@@ -280,7 +279,7 @@ def train_project(project: Project, train_path: str | Path, dev_path: str | Path
 def evaluate_project(project: Project, corpus: str | Path, profile: str = "fast", scorer=None,
                      **settings_overrides) -> dict:
     """In-KB accuracy of a profile on an annotated corpus (GERBIL D2KB view)."""
-    docs = read_jsonl(corpus)
+    docs = read_corpus(corpus)
     kb = project.kb(read_only=True)
     try:
         dis = project.disambiguator(kb, profile, scorer=scorer, **settings_overrides)
