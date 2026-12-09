@@ -51,6 +51,7 @@ def main() -> None:
     ap.add_argument("--coref", action="store_true", help="in-document coreference candidates + features")
     ap.add_argument("--coref-k", type=int, default=5)
     ap.add_argument("--team", default=None, help="team flags dir (scripts/build_team_flags.py)")
+    ap.add_argument("--types", default=None, help="entity type dir (scripts/build_types.py + train_typer.py)")
     ap.add_argument("--doc-context", action="store_true", help="whole-document description similarity")
     ap.add_argument("--model2", default=None, help="second-pass model (enables the second pass)")
     ap.add_argument("--memindex", action="store_true", help="in-memory lookup index")
@@ -73,7 +74,7 @@ def main() -> None:
         partial_names_k=args.partial_names_k, prior_k=args.prior_k, beta=args.beta,
         model_path=args.model, dense_path=args.dense, dense_k=args.dense_k, dense_pool=args.dense_pool, kge_path=args.kge,
         prune_model_path=args.prune_model, prune_k=args.prune_k, graph_mode=args.graph_mode,
-        coref=args.coref, coref_k=args.coref_k, team_path=args.team, doc_context=args.doc_context, second_pass=bool(args.model2), model2_path=args.model2,
+        coref=args.coref, coref_k=args.coref_k, team_path=args.team, type_path=args.types, doc_context=args.doc_context, second_pass=bool(args.model2), model2_path=args.model2,
     )
     dis = Disambiguator(kb, settings)
 

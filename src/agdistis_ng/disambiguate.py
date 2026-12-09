@@ -19,7 +19,8 @@ from pathlib import Path
 import numpy as np
 import scipy.sparse as sp
 
-from .dense import DenseIndex
+from .dense import DenseIndex, encoder
+from .etypes import TYPE_FEATURES, MentionTyper, TypeIndex, encode_mentions, type_columns
 from .fastcoh import candidate_coherence, candidate_relation
 from .graph import GraphVersion, Subgraph, bfs_subgraph, coherence, hits, pagerank
 from .kb import ALT, LABEL, TYPE_OTHER, KnowledgeBase
@@ -77,6 +78,11 @@ class Settings:
     # IMPROVEMENT: sports-team flag per entity (scripts/build_team_flags.py): TEAM_FEATURES tell
     # "Boston" the NHL club from Boston the city, using the doc's share of team-like mentions.
     team_path: str | None = None
+    # IMPROVEMENT: general fine-grained entity typing (scripts/build_types.py, scripts/train_typer.py):
+    # a mention typer trained on Wikipedia links predicts p(type | context) over ~1.5k Wikidata classes
+    # and TYPE_FEATURES score each candidate's class set against it. Directory with the type index
+    # (vocab.json, indptr.npy, indices.npy) and ``typer/`` (weights.npz, card.json).
+    type_path: str | None = None
     # IMPROVEMENT: similarity of the candidate description to the WHOLE document (needs dense_path)
     doc_context: bool = False
 
@@ -106,7 +112,7 @@ _PREDICT_THREADS = int(os.environ.get("AGDISTIS_PREDICT_THREADS", "-1"))  # -1 =
 MODEL_BOUND_SETTINGS = ("max_depth", "max_out_degree", "prior_k", "partial_names_k", "search_limit",
                         "threshold_trigram", "heuristic_expansion", "fuzzy_kind", "common_entities",
                         "dense_k", "context_chars", "dense_pool", "dense_pop", "dense_gate", "prune_k", "graph_mode",
-                        "coref", "coref_k", "team_path", "doc_context")
+                        "coref", "coref_k", "team_path", "type_path", "doc_context")
 
 
 def model_card_path(model_path: str) -> str:
@@ -475,6 +481,7 @@ class Disambiguator:
     COREF_FEATURES = ("coref_has", "coref_cand", "coref_prior", "coref_rank", "coref_added", "coref_tokens")
     TEAM_FEATURES = ("cand_is_team", "mention_team_share", "doc_sportiness", "doc_digits")
     DOC_FEATURES = ("doc_sim", "doc_sim_gap")
+    TYPE_FEATURES = TYPE_FEATURES
     SECOND_FEATURES = ("s1", "s1_gap", "p1", "coh2", "coh2_gap", "kge2", "kge2_gap", "type_agree", "team_agree")
     TAGS = ("NONE", "PER", "LOC", "ORG", "MISC")  # same codes as KnowledgeBase.COARSE
 
@@ -482,6 +489,7 @@ class Disambiguator:
         """Columns of the first-pass ranker ("full") or of the second-pass ranker ("second")."""
         names = (self.FEATURES + (self.COREF_FEATURES if self.s.coref else ())
                  + (self.TEAM_FEATURES if self.s.team_path else ())
+                 + (self.TYPE_FEATURES if self.s.type_path else ())
                  + (self.DOC_FEATURES if self.s.doc_context else ()))
         return names + (self.SECOND_FEATURES if stage == "second" else ())
 
@@ -607,6 +615,21 @@ class Disambiguator:
             cols.update({"doc_sim": dsim_doc, "doc_sim_gap": dgap_doc})
         return pairs, cols
 
+    def _types(self) -> tuple[TypeIndex, MentionTyper]:
+        cache = self.__dict__.setdefault("_type_cache", {})
+        if self.s.type_path not in cache:
+            with self._load_lock:
+                if self.s.type_path not in cache:
+                    cache[self.s.type_path] = (TypeIndex.load(self.s.type_path),
+                                               MentionTyper.load(Path(self.s.type_path) / "typer"))
+        return cache[self.s.type_path]
+
+    def _type_columns(self, doc: Document, cm: np.ndarray, ent: np.ndarray, groups) -> dict[str, np.ndarray]:
+        index, typer = self._types()
+        enc = encoder(typer.card["encoder"])
+        x = encode_mentions(enc, [(doc.text, m.start, m.end) for m in doc.mentions], typer.card.get("window", 150))
+        return type_columns(typer.predict(x), cm, ent, index, groups)
+
     def _team_flags(self) -> np.ndarray:
         cache = self.__dict__.setdefault("_team_cache", {})
         if self.s.team_path not in cache:
@@ -661,7 +684,7 @@ class Disambiguator:
                 check_model_card(self.s.prune_model_path, self.CHEAP_FEATURES,
                                  dataclasses.replace(self.s, prune_model_path=None),
                                  ignore=("graph_mode", "prune_k", "max_depth", "max_out_degree", "coref", "coref_k",
-                                         "team_path", "doc_context"))
+                                         "team_path", "type_path", "doc_context"))
                 cb = CatBoost()
                 cb.load_model(self.s.prune_model_path)
                 self._cb1 = cb
@@ -733,6 +756,8 @@ class Disambiguator:
             kge_w = np.where(mask, best_w, 0).sum(1) / cnt
             for lo, hi in groups:
                 kge_gap[lo:hi] = kge_coh[lo:hi].max() - kge_coh[lo:hi]
+        if self.s.type_path:
+            cols.update(self._type_columns(doc, cm, ent, groups))
         cols.update({"coherence": coh, "hits_auth": hits_col, "local_pagerank": pr_col,
                      "coherence_gap": coh_gap, "kge_coh": kge_coh, "kge_coh_w": kge_w, "kge_gap": kge_gap})
         return pairs, np.column_stack([cols[f] for f in self.feature_names()]).astype(np.float64)
