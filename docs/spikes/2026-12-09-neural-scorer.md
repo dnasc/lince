@@ -1,7 +1,11 @@
-# Spike: neural scorer and collective attention vs the GBDT (2026-12-09)
+# Spike: neural scorer and collective attention vs the GBDT
+
+Question: can a learned scorer (MLP, or attention over all candidates of a document) replace the
+GBDT and its graph features? Answer: no. Status: done, no-go. Date 2026-12-09 (commits `438a9e1`,
+`8391941`; moved here from `bench/results/neural/summary.md`).
 
 Verdict: **no-go** for replacing the GBDT + graph features with a learned collective architecture trained on AIDA alone.
-Raw runs: `runs.jsonl`. Code: `spike/neural/`, `bench/neural_extract.py`.
+Raw runs: `bench/results/neural/runs.jsonl`. Code: `spike/neural/`, `bench/neural_extract.py`.
 
 Setup: same candidates and stage-2 feature tables as config D (testa rebuilt bit-identical to the cache). Gold-in-candidates ceiling 98.9 testa / 97.9 testb. Selection on testa only; testb printed per run but not used for choices. 2–3 seeds.
 
@@ -27,6 +31,7 @@ Findings:
 2. Attention over (mention, candidate) tokens does not replace the graph features: without them the GBDT loses 4.7 pt testb, and attention recovers none of it on testb. On top of D it adds nothing.
 3. Joint entity encoder not attempted; it needs anchor-scale pretraining first. Neural collective EL in the literature (Ganea & Hofmann 2017, Le & Titov 2018, ReFinED 2022) trains on millions of Wikipedia anchors.
 
-Next steps worth trying: (1) Wikipedia/Wikidata anchor mentions as extra training data, then re-test GBDT/MLP/attention; (2) second pass with first-pass decisions as features (cf. Rücker & Akbik, ACL 2025); (3) gated LLM / cross-encoder slow path for ambiguous mentions.
+Follow-up: the second pass with first-pass decisions as features was run and not adopted
+(`docs/decisions.md`, 2026-12-09, second pass). Other follow-ups are GitHub issues, not listed here.
 
 Caveat: the spike scripts read caches from the main checkout by absolute path; they are a record, not a reusable tool.

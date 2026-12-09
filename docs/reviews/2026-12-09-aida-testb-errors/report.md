@@ -1,5 +1,14 @@
 # Error analysis: AIDA-CoNLL testb (ranker_p10_fast, Rust engine)
 
+Question: which errors does the two-stage ranker make on AIDA testb, and how many points would
+fixing each kind buy? Answer: place-vs-team metonymy (43.5% of errors, up to +5.7 pt) and popular
+wrong readings (19%) dominate; missing or pruned candidates are 16%. Status: done; the model it
+analyses (0.869) is superseded by config D (`experiments/ablation_d/results.md`, 90.11 testb).
+Date 2026-12-08 (commit `5984679`; moved here from `bench/results/error_analysis_testb.md`).
+
+Not reproducible: the scripts and the sample named below lived in the ignored `.tmp/` directory
+and were never committed. The numbers are a record, not something a reader can rerun.
+
 In-KB mentions 4420, errors 579, accuracy 0.8690 (matches bench/results/aida_testb_wd5m_ranker_p10_fast.json). Scripts: .tmp/erroranalysis/{collect,analyze}.py. Candidates = the post-prune list (<=10/mention) the ranker scored; "pruned" = gold was in the stage-1 pool but cut by prune_k=10.
 
 ## 1. Error categories (heuristic, first match wins in the order shown)
