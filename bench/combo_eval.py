@@ -3,6 +3,9 @@
     uv run --no-sync python bench/combo_eval.py acc --models A:data/kb/ranker_combo_A_s0.cbm,... --json out.json
     uv run --no-sync python bench/combo_eval.py lat --models team_yeti:data/kb/ranker_team_yeti.cbm,...
 
+Full-pipeline evaluation of models already trained. To train and compare variants (ablations, seeds) use
+``agdistis-ng experiment experiments/<name>.yaml`` (docs/experiments.md); corpus loading is shared with it.
+
 ``acc``: in-KB accuracy per corpus (as bench/evaluate.py); several models sharing one name prefix before
 ``@`` (``A@0``, ``A@1``) share the Disambiguator of the first. ``lat``: per-document p50 of
 ``Disambiguator.run`` on AIDA testb, warm, min over repeats.
@@ -18,10 +21,9 @@ import time
 from pathlib import Path
 
 from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.aida import read_aida
 from agdistis_ng.disambiguate import Disambiguator, Settings, model_card_path
+from agdistis_ng.featcache import load_docs
 from agdistis_ng.kb import KnowledgeBase
-from agdistis_ng.nif import read_nif
 
 CORPORA = {"testa": "aida:testa", "testb": "aida:testb", "kore50": "data/corpus/kore50.ttl",
            "reuters128": "data/corpus/reuters128.ttl"}
@@ -34,17 +36,10 @@ def settings_of(model: str) -> Settings:
 
 
 def load(corpus: str, kb: KnowledgeBase):
-    gold_map = {}
-    if corpus.startswith("aida:"):
-        docs = read_aida(corpus.split(":", 1)[1])
-    else:
-        docs = read_nif(corpus)
-        for line in Path("data/corpus/gold_wikidata.tsv").read_text(encoding="utf-8").splitlines():
-            g, q = line.split("\t")
-            if q:
-                gold_map[g] = "http://www.wikidata.org/entity/" + q
-    in_kb = set(kb.ids({gold_map.get(m.gold, m.gold) for d in docs for m in d.mentions if m.gold}))
-    return docs, gold_map, in_kb
+    """(docs, gold_map, in-KB golds); golds are already mapped to Wikidata by ``featcache.load_docs``."""
+    docs = load_docs(corpus.split(":", 1)[1] if corpus.startswith("aida:") else corpus)
+    in_kb = set(kb.ids({m.gold for d in docs for m in d.mentions if m.gold}))
+    return docs, {}, in_kb
 
 
 def attach(dis: Disambiguator, model: str) -> None:

@@ -28,6 +28,18 @@ Hashing/normalisation must match what built the index: DuckDB `hash()` over
 `lower(strip_accents(...))` keys/tokens (see `text.rs`). If exact parity is impossible, the
 index build switches to the Rust functions (one rebuild) and DuckDB is no longer in that loop.
 
+## Feature groups (future plug-in point)
+
+The engine takes the ranker's column list from the model card (`ranker_features`, `rust_engine.py`) and
+resolves each name against hard-coded lists in `engine.rs` (`CHEAP`, `FULL`, `TEAM`, `DOC`, ... next to
+`resolve`). The Python side now has a registry (`src/agdistis_ng/features.py`, exported with
+`agdistis-ng features --out features.json`) that names every column's group (`prior`, `csr_coherence`, `hits`,
+`kge`, `gnn_sim`, `mw`, ...), the `Settings` field that switches it on, its stage (`cheap`/`full`/`second`)
+and the canonical column order. It would plug in at `resolve`: build `avail` and the defaults from
+`features.json` instead of the const arrays, and group the columns so the engine can skip whole groups the card
+does not list (an ablated `-graph` model then also skips the BFS / coherence work). No Rust change is made yet;
+parity is unaffected because the column order of every existing card is unchanged.
+
 ## Request flow (mirrors `Disambiguator` with the best settings)
 
 `algorithm=ranker, prior_k=30, dense_k=10, dense_pool=5000, dense_gate=0.9, prune_k=10,

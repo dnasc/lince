@@ -1,0 +1,208 @@
+"""Content-hash feature cache, experiment YAML parsing, and an end-to-end run on the toy KG."""
+
+import dataclasses
+import json
+import shutil
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from agdistis_ng import featcache
+from agdistis_ng.disambiguate import Settings
+from agdistis_ng.experiment import (
+    ExperimentError,
+    load_experiment,
+    parse_experiment,
+    render_markdown,
+    run_experiment,
+)
+from agdistis_ng.featcache import FeatureStore, Table
+from agdistis_ng.features import feature_columns, switch_off, switch_on
+from agdistis_ng.project import Project, build_project
+from agdistis_ng.training import build_prior, train_project
+
+TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
+
+
+class FakeKB:
+    def fingerprint(self):
+        return {"version": 0, "entities": 10}
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    corpus = tmp_path / "c.jsonl"
+    corpus.write_text('{"id": "d", "text": "x", "mentions": []}\n')
+    calls = []
+
+    def fake_extract(self, s, spec, tag_dropout, stage, parts):
+        calls.append(s)
+        cols = feature_columns(dataclasses.replace(s, drop_features=()))
+        x = np.arange(4 * len(cols), dtype=float).reshape(4, len(cols))
+        return Table(x, np.array([1, 0, 1, 0]), ["a:0", "a:0", "a:1", "a:1"], [], [], cols, 2, 2,
+                     {"key": parts, "slice": featcache.slice_settings(
+                         dataclasses.replace(s, drop_features=())), "group_fps": featcache.group_fps(s)})
+
+    monkeypatch.setattr(FeatureStore, "_extract", fake_extract)
+    st = FeatureStore(FakeKB(), root=tmp_path / "cache", log=lambda *_: None)
+    st.calls, st.corpus = calls, str(corpus)
+    return st
+
+
+def test_key_changes_with_contents_not_mtime(store, tmp_path, monkeypatch):
+    s = Settings()
+    k0 = store.key(s, store.corpus)[0]
+    assert store.key(s, store.corpus)[0] == k0
+    Path(store.corpus).touch()                                    # mtime only
+    assert store.key(s, store.corpus)[0] == k0
+    # source content
+    src = tmp_path / "src"
+    src.mkdir()
+    for f in featcache.SOURCE_FILES:
+        (src / f).write_text("a")
+    monkeypatch.setattr(featcache, "SOURCE_ROOT", src)
+    k_src = store.key(s, store.corpus)[0]
+    (src / "disambiguate.py").write_text("changed")
+    assert store.key(s, store.corpus)[0] != k_src
+    monkeypatch.undo()
+    # corpus content, KB, candidate-shaping settings, dropout, stage
+    Path(store.corpus).write_text('{"id": "e", "text": "y", "mentions": []}\n')
+    assert store.key(s, store.corpus)[0] != k0
+    k1 = store.key(s, store.corpus)[0]
+    assert store.key(dataclasses.replace(s, prior_k=7), store.corpus)[0] != k1
+    assert store.key(s, store.corpus, tag_dropout=0.3)[0] != k1
+    assert store.key(s, store.corpus, stage="cheap")[0] != k1
+    store._fp = {"version": 1, "entities": 10}
+    assert store.key(s, store.corpus)[0] != k1
+    store._fp = None
+    # sliceable groups, drops and the model do NOT change the key
+    same = dataclasses.replace(s, team_path="t", type_path="y", gnn_path="g", doc_context=True,
+                               graph_extra=("pr",), drop_features=("-graph",), model_path="m.cbm")
+    assert store.key(same, store.corpus)[0] == k1
+
+
+def test_ablation_variants_reuse_the_superset_table(store, tmp_path):
+    full = Settings(team_path="t", type_path="y", graph_extra=("pr", "ppr"))
+    t1 = store.table(full, store.corpus)
+    assert len(store.calls) == 1
+    for variant in (switch_off(full, "graph"), switch_off(full, "types"), dataclasses.replace(full, graph_extra=("pr",)),
+                    Settings(), full):
+        t = store.table(variant, store.corpus)
+        assert t.columns == t1.columns                           # same entry, sliced by the caller
+        sub = feature_columns(variant)
+        assert t.select(sub).shape == (4, len(sub))
+    assert len(store.calls) == 1 and store.stats["extract"] == 1
+    # a group the entry lacks forces ONE extraction of the union, which then serves both
+    wider = dataclasses.replace(full, gnn_path="g")
+    t2 = store.table(wider, store.corpus)
+    assert len(store.calls) == 2 and set(t1.columns) < set(t2.columns)
+    assert store.calls[1].team_path == "t" and store.calls[1].gnn_path == "g"      # union, not just the new group
+    store.table(full, store.corpus)
+    store.table(wider, store.corpus)
+    assert len(store.calls) == 2
+    # a changed artefact (new card) is a miss for its group
+    art = tmp_path / "gnn"
+    art.mkdir()
+    (art / "card.json").write_text('{"v": 1}')
+    g1 = dataclasses.replace(full, gnn_path=str(art))
+    store.table(g1, store.corpus)
+    n = len(store.calls)
+    store.table(g1, store.corpus)
+    assert len(store.calls) == n
+    (art / "card.json").write_text('{"v": 2}')
+    store.table(g1, store.corpus)
+    assert len(store.calls) == n + 1
+
+
+def test_parse_variants_and_noops():
+    raw = {"name": "t", "base": {"settings": {"team_path": "t", "gnn_path": "g", "graph_extra": ["pr", "ppr"]}},
+           "variants": ["-graph", "-gnn -team", "-coref", "+mw", {"name": "ll", "change": "-team", "loss": "Logloss"},
+                        {"name": "k", "settings": {"prior_k": 5}}],
+           "seeds": [0, 1, 2]}
+    exp = parse_experiment(raw)
+    by = {v.name: v for v in exp.variants}
+    assert next(v.name for v in exp.variants) == "base" and exp.seeds == [0, 1, 2]
+    assert exp.base.graph_extra == ("pr", "ppr") and exp.splits["select"] == "testa"
+    assert len(by["-graph"].columns) < len(by["base"].columns)
+    assert not set(by["-gnn -team"].columns) & set(feature_columns(Settings(team_path="t", gnn_path="g")))\
+        - set(feature_columns(Settings()))
+    assert by["-coref"].noop_of == "base"                          # coref is off in the base
+    assert by["+mw"].settings.graph_extra == ("pr", "mw", "ppr") and by["+mw"].extraction == by["base"].extraction
+    assert by["ll"].noop_of is None and by["ll"].loss == "Logloss"
+    assert by["k"].extraction != by["base"].extraction             # other candidates: its own extraction
+    assert exp.config_hash == parse_experiment(json.loads(json.dumps(raw))).config_hash
+
+
+def test_parse_errors():
+    with pytest.raises(ExperimentError, match="unknown Settings"):
+        parse_experiment({"name": "x", "base": {"settings": {"nope": 1}}})
+    with pytest.raises(ExperimentError, match="unknown keys"):
+        parse_experiment({"name": "x", "bogus": 1})
+    with pytest.raises(ExperimentError, match="must start with"):
+        parse_experiment({"name": "x", "variants": [{"name": "a", "change": "graph"}]})
+    with pytest.raises(ValueError, match="unknown feature group"):
+        parse_experiment({"name": "x", "variants": ["-nonsense"]})
+    with pytest.raises(ExperimentError, match="duplicate"):
+        parse_experiment({"name": "x", "variants": ["-graph", "-graph"]})
+
+
+def test_ablation_d_yaml_resolves_without_artefacts():
+    """The committed experiment parses; with a card present the base is config D (52 features)."""
+    exp_file = Path(__file__).parent.parent / "experiments" / "ablation_d.yaml"
+    raw = __import__("yaml").safe_load(exp_file.read_text())
+    assert raw["name"] == "ablation_d" and raw["base"]["card"].endswith("ranker_combo_D_s0.cbm")
+    assert [v for v in raw["variants"] if v.startswith("-")] == ["-graph", "-gnn", "-types", "-team", "-coref",
+                                                                  "-doc_context"]
+    card = Path(raw["base"]["card"])
+    if card.with_name(card.name + ".json").exists():
+        exp = load_experiment(exp_file)
+        assert len(exp.variants[0].columns) == 52
+        assert {v.name for v in exp.variants if v.noop_of} == {"-coref", "-doc_context"}
+
+
+# ----- end to end on the toy KG ----------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def trained_toy(tmp_path_factory) -> Project:
+    root = tmp_path_factory.mktemp("toy_exp") / "project"
+    proj, _ = build_project(TOY / "config.yaml", root, log=lambda _m: None)
+    train, dev = TOY / "corpus" / "train.jsonl", TOY / "corpus" / "dev.jsonl"
+    build_prior(proj, [train])
+    train_project(proj, train, dev, log=lambda _m: None, iterations=60, prior_folds=2, threads=2)
+    return Project.open(proj.root)
+
+
+def test_toy_experiment_end_to_end(trained_toy, tmp_path):
+    c = TOY / "corpus"
+    raw = {"name": "toy_ablation", "project": str(trained_toy.root), "base": {},
+           "variants": ["-kge", "-graph", "-coref"], "seeds": [0, 1],
+           "splits": {"train": str(c / "train.jsonl"), "select": str(c / "dev.jsonl"),
+                      "report": [str(c / "test.jsonl")]},
+           "catboost": {"iterations": 40, "threads": 2}, "tag_dropout": 0.0}
+    yml = tmp_path / "toy.yaml"
+    import yaml
+    yml.write_text(yaml.safe_dump(raw))
+    exp = load_experiment(yml)
+    assert [v.name for v in exp.variants] == ["base", "-kge", "-graph", "-coref"]
+    assert exp.variants[3].noop_of == "base" and len(exp.variants[2].columns) < len(exp.variants[0].columns)
+    res = run_experiment(exp, out_dir=tmp_path / "out", work_dir=tmp_path / "work", cache_root=tmp_path / "fc", log=lambda *_: None)
+    assert (tmp_path / "out" / "results.md").exists() and (tmp_path / "out" / "results.json").exists()
+    names = [v["name"] for v in res["variants"]]
+    assert names == ["base", "-kge", "-graph", "-coref"]
+    corpora = res["corpora"]
+    assert corpora == [str(c / "dev.jsonl"), str(c / "test.jsonl")]
+    base = res["variants"][0]
+    assert len(base["runs"]) == 2 and 0.0 < base["acc"][corpora[1]]["mean"] <= 100.0
+    assert res["variants"][1]["acc"][corpora[1]]["delta"] == pytest.approx(
+        res["variants"][1]["acc"][corpora[1]]["mean"] - base["acc"][corpora[1]]["mean"])
+    assert res["variants"][3]["noop"] == "base" and not res["variants"][3]["runs"]
+    md = (tmp_path / "out" / "results.md").read_text()
+    assert "(select)" in md and "(report)" in md and "= base (no-op)" in md
+    # features were extracted once per split for the three candidate-equivalent variants
+    assert res["meta"]["cache"]["extract"] == 3          # train, dev (early stopping = eval at dropout 0), test
+    # second run: finished runs and tables are cached
+    res2 = run_experiment(exp, out_dir=tmp_path / "out", work_dir=tmp_path / "work", cache_root=tmp_path / "fc", log=lambda *_: None)
+    assert res2["variants"][0]["acc"] == base["acc"]
+    shutil.rmtree(tmp_path / "work")
+    assert render_markdown(exp, res2).startswith("# Experiment toy_ablation")
+    assert switch_on(Settings(), "coref").coref and "coref_has" not in feature_columns(Settings())

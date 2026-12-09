@@ -103,6 +103,10 @@ Profiles replace the flag soup: `classic` is AGDISTIS (no training), `fast` the 
 `quality` adds an optional cross-encoder; explicit flags still override them. Step-by-step guide, config
 reference, artefacts, deltas and what changes without Wikipedia anchors: [docs/own-kg.md](docs/own-kg.md).
 
+Ablations: `agdistis-ng experiment experiments/ablation_d.yaml` switches feature groups on or off
+(`-graph`, `+gnn`, ...), retrains from one cached feature table and writes one table with mean ± sd over
+seeds and Δ vs base: [docs/experiments.md](docs/experiments.md).
+
 Data helpers: `scripts/fetch_dbpedia_subset.py` (every triple AGDISTIS can touch for a corpus,
 from the DBpedia SPARQL endpoint), `scripts/ingest_wd5m.py`, `scripts/map_gold_wikidata.py`.
 

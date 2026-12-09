@@ -8,6 +8,11 @@ serving time; label = candidate is the gold entity. Mentions whose gold is not
 among the candidates still contribute negatives. Report testb with
 ``bench/evaluate.py ... --algorithm ranker --prior-k 30 --max-out-degree 200 --model data/kb/ranker.cbm``
 (serve with the same candidate and BFS settings the model was trained with).
+
+Feature extraction and the cache live in ``agdistis_ng.featcache`` (content-hash key, one superset table per
+split sliced by column, ``.tmp/featcache/``). To compare variants of one configuration (``-graph``, ``+gnn``,
+seeds) with a single table, use ``agdistis-ng experiment experiments/<name>.yaml`` (docs/experiments.md);
+``--drop-features`` here accepts feature group names (``-graph``) as well as columns.
 """
 
 from __future__ import annotations
@@ -16,82 +21,38 @@ import argparse
 import dataclasses
 import hashlib
 import json
-import pickle
-import random
 import subprocess
 import time
 from pathlib import Path
 
 import numpy as np
-from catboost import CatBoost, Pool
 
 from agdistis_ng.adapters import WIKIDATA
-from agdistis_ng.aida import read_aida
 from agdistis_ng.disambiguate import Disambiguator, Settings, model_card_path
+from agdistis_ng.featcache import FeatureStore, drop_tags  # noqa: F401  (drop_tags kept for old importers)
 from agdistis_ng.graphfeat import GROUPS
 from agdistis_ng.kb import ALT, LABEL, Config, KnowledgeBase
-
-
-def drop_tags(docs, rate: float, seed: int = 0):
-    """Hide NER tags on a fraction of documents so the model also works without a tagger."""
-    rng = random.Random(seed)
-    for d in docs:
-        if rng.random() < rate:
-            d.mentions = [dataclasses.replace(m, tag=None) for m in d.mentions]
-    return docs
+from agdistis_ng.training import fit_catboost, mention_accuracy
 
 
 def build(dis: Disambiguator, kb: KnowledgeBase, split: str, tag_dropout: float = 0.0, stage: str = "full",
           cache: bool = True):
-    """(X, y, groups, keys, segs): segs lists (first row, last row, pairs) per document with candidates."""
-    key = hashlib.sha1(json.dumps([dataclasses.asdict(dis.s), split, tag_dropout, stage,
-                                   Path(__file__).parent.parent.joinpath("src/agdistis_ng/disambiguate.py")
-                                   .stat().st_mtime], sort_keys=True, default=str).encode()).hexdigest()[:16]
-    cache_file = Path(".tmp/featcache") / f"{split}_{key}.pkl"
-    if cache and cache_file.exists():
-        print(f"{split}: features from {cache_file}", flush=True)
-        return pickle.loads(cache_file.read_bytes())
-    xs, ys, groups, keys, segs = [], [], [], [], []
-    t = time.time()
-    docs = drop_tags(read_aida(split), tag_dropout)
-    for di, d in enumerate(docs):
-        if stage == "cheap":
-            per_mention, _, priors = dis.candidates_only(d)
-            pairs, x = dis.cheap_features(d, per_mention, priors)
-        else:
-            pairs, x = dis.features(d)
-        if not pairs:
-            continue
-        uris = kb.uris(e for _, e in pairs)
-        segs.append((len(xs), len(xs) + len(pairs), pairs))
-        for (mi, e), row in zip(pairs, x):
-            gold = d.mentions[mi].gold
-            xs.append(row)
-            ys.append(int(gold is not None and uris[e] == gold))
-            groups.append(f"{d.id}:{mi}")
-            keys.append((d.id, mi, gold))
-    print(f"{split}: {len(docs)} docs, {len(xs):,} pairs, {sum(ys):,} positives, {time.time() - t:.0f}s",
-          flush=True)
-    out = (np.asarray(xs), np.asarray(ys), groups, keys, segs)
-    if cache:
-        cache_file.parent.mkdir(parents=True, exist_ok=True)
-        cache_file.write_bytes(pickle.dumps(out))
-    return out
+    """(X, y, groups, keys, segs): segs lists (first row, last row, pairs) per document with candidates.
+
+    Thin wrapper over ``agdistis_ng.featcache.FeatureStore`` (content-hash cache in .tmp/featcache,
+    one superset table per split sliced by column); kept for ``bench/neural_extract.py``."""
+    store = getattr(kb, "_featstore", None)
+    if store is None:
+        store = kb._featstore = FeatureStore(kb)
+    t = store.table(dis.s, split, tag_dropout, stage, cache)
+    cols = Disambiguator.CHEAP_FEATURES if stage == "cheap" else dis.feature_names()
+    return t.select(cols), t.y, t.groups, t.keys, t.segs
 
 
 def fit(args, xtr, ytr, gtr, xva, yva, gva, feats):
     """CatBoost on pairs; ranking losses get group ids (rows are contiguous per mention)."""
-    params = {"iterations": args.iterations, "depth": 6, "learning_rate": 0.05, "loss_function": args.loss,
-              "eval_metric": "AUC", "random_seed": args.seed, "od_type": "Iter", "od_wait": 100, "verbose": 200,
-              "thread_count": 8}
-    if args.loss != "Logloss":
-        params["eval_metric"] = "NDCG:top=1"
-    listwise = args.loss != "Logloss"
-    model = CatBoost(params)
-    model.fit(Pool(xtr, ytr, feature_names=feats, group_id=gtr if listwise else None),
-              eval_set=Pool(xva, yva, feature_names=feats, group_id=gva if listwise else None),
-              use_best_model=True)
-    return model
+    return fit_catboost(xtr, ytr, gtr, xva, yva, gva, list(feats), iterations=args.iterations, loss=args.loss,
+                        seed=args.seed, threads=8, verbose=200)
 
 
 def oof_scores(args, xtr, ytr, gtr, xva, yva, gva, feats, segs, folds: int) -> np.ndarray:
@@ -107,20 +68,6 @@ def oof_scores(args, xtr, ytr, gtr, xva, yva, gva, feats, segs, folds: int) -> n
         a = fit(args, xtr[tr], ytr[tr], [g for g, t in zip(gtr, tr) if t], xva, yva, gva, feats)
         out[~tr] = a.predict(xtr[~tr], prediction_type="RawFormulaVal")
     return out
-
-
-def mention_accuracy(model, x, y, groups) -> tuple[float, int]:
-    """Argmax per mention, over mentions that have the gold among their candidates."""
-    score = model.predict(x, prediction_type="RawFormulaVal")
-    best: dict[str, tuple[float, int]] = {}
-    has_pos: set[str] = set()
-    for g, s_, y_ in zip(groups, score, y):
-        if y_:
-            has_pos.add(g)
-        if g not in best or s_ > best[g][0]:
-            best[g] = (s_, y_)
-    ok = sum(best[g][1] for g in has_pos)
-    return ok / max(1, len(has_pos)), len(has_pos)
 
 
 def main() -> None:

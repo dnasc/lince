@@ -1,0 +1,114 @@
+# Experiments and ablations
+
+Any ranker component can be switched off (or on) and compared with **one declarative command and one results
+table**:
+
+```
+agdistis-ng experiment experiments/ablation_d.yaml            # train, early-stop, score, write the table
+agdistis-ng experiment experiments/ablation_d.yaml --dry-run  # resolve variants and columns (no KB, no training)
+agdistis-ng experiment experiments/ablation_d.yaml --select-only   # iterate without touching the report splits
+```
+
+Results land in `experiments/<name>/results.md` and `results.json` (versioned together with the YAML);
+finished runs and feature tables are cached under `.tmp/`, so re-running is cheap and a crashed run resumes.
+
+## Feature groups (`src/agdistis_ng/features.py`)
+
+Every ranker column belongs to exactly one **leaf group**; composites name unions. `Settings.drop_features`,
+the YAML variants and `bench/train_ranker.py --drop-features` all accept group names.
+
+| group | columns | switched on by |
+|---|---|---|
+| `prior` | prior, log_prior, prior_rank, prior_rel, src_prior | always |
+| `string` | src_exact, src_fuzzy, src_partial, string_sim | always |
+| `popularity` | log_indegree, indegree_rank | always |
+| `mention` | n_candidates, mention_chars/tokens, n_mentions, mention_tag, entity_coarse, type_match | always |
+| `dense` | dense_sim/rank/gap, has_description, src_dense | `dense_path` (zeros without) |
+| `csr_coherence` | coherence, coherence_gap | always (stage `full`) |
+| `hits` | hits_auth, local_pagerank | always (stage `full`) |
+| `kge` | kge_coh, kge_coh_w, kge_gap | `kge_path` |
+| `coref` | coref_* | `coref` |
+| `team` | cand_is_team, mention_team_share, doc_sportiness, doc_digits | `team_path` |
+| `types` | type_* | `type_path` |
+| `doc_context` | doc_sim, doc_sim_gap | `doc_context` (needs `dense`) |
+| `gnn_sim`, `gnn_coh` | gnn_sim/rank/gap; gnn_coh/coh_w/coh_gap | `gnn_path` |
+| `pagerank`, `mw`, `ppr`, `tc` | the `graphfeat.GROUPS` of the same name | `graph_extra` |
+| `second_pass` | s1, s1_gap, p1, coh2, ... | stage `second` |
+
+Composites: `base` (prior, string, popularity, mention), `gnn` (gnn_sim, gnn_coh), `graph` (csr_coherence, hits,
+kge, gnn_coh, pagerank, mw, ppr, tc: every signal computed from the link graph or from embeddings of it),
+`local` (the complement of `graph` among the first-pass groups).
+
+`drop_features` items: a column name, a group name, or `-group`. A bare name that is both a column and a group
+(`ppr`) means the column (the old behaviour); the `-` prefix always selects the group. Column order is part of
+the contract with model cards and the Rust engine and does not depend on how the columns are grouped.
+
+`agdistis-ng features --out features.json [--card MODEL.cbm]` writes the registry (groups, stages, settings,
+artefacts, composites, canonical order, and with `--card` the active groups of that model) for other engines.
+
+## Feature cache (`src/agdistis_ng/featcache.py`)
+
+Extraction (candidate generation, BFS, graph features) is the expensive part of an ablation; fitting is not.
+So the cache holds, per split, **one superset table** and every variant selects its columns:
+
+* key = hash of the *contents* of the source files that compute features, the split's corpus file (and the
+  gold map), the Settings that shape the candidates or existing columns (`prior_k`, `max_out_degree`, dense/kge
+  encoder cards, the pruning model's sha, ...), tag dropout, stage and the KB fingerprint (`kb.fingerprint()`).
+  Touching a file or renaming a model does not invalidate it; editing `disambiguate.py` does.
+* optional groups (`team_path`, `type_path`, `gnn_path`, `doc_context`, `graph_extra`) are **not** in the key:
+  the entry records which groups it holds and the fingerprint (card hash) of each group's artefact. Asking for
+  a group the entry lacks (or whose artefact changed) re-extracts the *union* once; everything else is a slice.
+* settings that change the rows themselves (e.g. `coref`, which adds candidates) get their own entry.
+* location: `.tmp/featcache/<split>_<key>.pkl` (gitignored).
+
+## Experiment YAML
+
+```yaml
+name: ablation_d                       # results: experiments/ablation_d/
+kb: data/kb/wd5m.duckdb                # or project: build/kg (a project made by `agdistis-ng build`)
+wikidata: true
+base:
+  card: data/kb/ranker_combo_D_s0.cbm  # inherit Settings from a model card; or settings: {...}, or a project profile
+  settings: {}                         # field overrides
+  artefacts: {gnn_path: data/kb/gnn/sign1}   # where "+gnn" finds its artefact (default locations in features.py)
+variants:
+  - -graph                             # drop a group (retrain on the remaining columns)
+  - +gnn                               # switch a group on (sets gnn_path; extracts it once if not cached)
+  - name: yeti_vs_logloss
+    change: -team -types               # several ops, space separated
+    settings: {prior_k: 50}            # changes candidates: gets its own extraction
+    loss: Logloss
+    catboost: {depth: 8}
+seeds: [0, 1]
+splits: {train: train, select: testa, report: [testb, kore50, reuters128]}   # also paths to .jsonl / .ttl
+catboost: {iterations: 1500, depth: 6, learning_rate: 0.05, loss: YetiRank, od_wait: 100, threads: 8}
+tag_dropout: 0.3                       # train and early-stopping tables; scoring uses the tags as given
+```
+
+`base` is always the first row. A variant that resolves to the same columns and candidates as the base
+(for example `-coref` when coref is off) is listed as `= base (no-op)` and not trained.
+
+## Reading the table
+
+* **select** split (default AIDA testa): early stopping and the place to choose. **report** splits (testb,
+  KORE50, Reuters128): scored once after the configuration is fixed and never used to choose; use
+  `--select-only` while iterating. The table header says which is which.
+* Cells are in-KB accuracy in points (GERBIL D2KB view, as `bench/evaluate.py`), mean ± sample sd over seeds,
+  with Δ against the base mean. `OOD pooled` pools KORE50 and Reuters128 by mentions. Seed noise is 0.1-0.3
+  points on testb and 1-2 points on KORE50 (141 mentions): do not read differences below that.
+* Metadata: git commit and dirty flag (src, bench, experiments), config hash, timestamp, KB fingerprint, cache
+  statistics (`extract` > 0 means a feature extraction happened).
+* Accuracy is computed from the cached feature tables (argmax of the model score per mention among the
+  candidates, mentions without candidates count as wrong); it reproduces `bench/combo_eval.py` on the same model.
+  Models are not written to disk by the experiment runner; to keep one, use `bench/train_ranker.py`.
+
+## Limits
+
+* Second-pass models are not trained by the runner (`second_pass` columns exist in the registry).
+* With `project:` the prior is whatever the project's KB holds; for a prior built from the training corpus use
+  `agdistis-ng train` (which cross-fits it), not an experiment, or give the experiment a held-out prior.
+* The older entry points keep working: `bench/train_ranker.py` and `bench/combo_eval.py` now call the same
+  feature store, loaders and CatBoost code; `bench/results/*` notes still apply as written.
+
+Rust: the engine reads column order from the model card today. When it grows its own feature assembly, it
+should read `features.json` (see `rust/DESIGN.md`, "Feature groups").

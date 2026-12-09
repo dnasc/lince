@@ -1,0 +1,22 @@
+name: ablation_d
+description: >
+  Group ablation of config D (team + gnn + pr + ppr + types; bench/results/combo/summary.md): each variant
+  removes one feature group from D's ranker input and retrains. Same candidates, features cached once.
+kb: data/kb/wd5m.duckdb
+wikidata: true
+base:
+  card: data/kb/ranker_combo_D_s0.cbm   # Settings of config D (prune model, dense, kge, gnn, team, types, pr+ppr)
+variants:
+  - -graph        # coherence, HITS, kge, gnn_coh, pagerank, mw, ppr, tc: every collective / graph signal
+  - -gnn          # gnn_sim + gnn_coh
+  - -types
+  - -team
+  - -coref        # coref is off in D: reported as a no-op
+  - -doc_context  # doc_context is off in D: reported as a no-op
+seeds: [0, 1]
+splits:
+  train: train
+  select: testa
+  report: [testb, kore50, reuters128]
+catboost: {iterations: 1500, depth: 6, learning_rate: 0.05, loss: YetiRank, od_wait: 100, threads: 8}
+tag_dropout: 0.3

@@ -141,6 +141,18 @@ def _main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("pem", help="load a mention prior p(e|m) from parquet (mention, qid, count|p)")
     p.add_argument("parquet")
 
+    p = sub.add_parser("experiment", help="run a declarative ablation (experiments/<name>.yaml) -> one results table")
+    p.add_argument("file")
+    p.add_argument("--select-only", action="store_true", help="skip the report splits while iterating")
+    p.add_argument("--no-cache", action="store_true", help="ignore the feature cache and finished runs")
+    p.add_argument("--seeds", default=None, help="comma-separated, overrides the YAML")
+    p.add_argument("--out", default=None, help="results directory (default experiments/<name>/)")
+    p.add_argument("--dry-run", action="store_true", help="print the resolved variants and columns; no KB, no training")
+
+    p = sub.add_parser("features", help="write the feature-group registry as JSON (for other engines)")
+    p.add_argument("--out", default="features.json")
+    p.add_argument("--card", default=None, help="model path: also list that model's active groups and columns")
+
     sub.add_parser("compact", help="rebuild the CSR from the edges table")
     sub.add_parser("stats")
 
@@ -166,6 +178,9 @@ def _main(argv: list[str] | None = None) -> None:
                         "(locks the DuckDB file for other processes)")
 
     args = ap.parse_args(argv)
+    if args.cmd in ("experiment", "features"):
+        _experiment_command(args)
+        return
     if args.cmd in ("build", "prior", "train", "evaluate", "refresh", "info", "convert"):
         _project_command(args)
         return
@@ -242,6 +257,26 @@ def _main(argv: list[str] | None = None) -> None:
             prewarm_mapped(kb, settings)
         uvicorn.run(create_app(kb, settings, writable=args.writable, serialize=args.serialize),
                     host=args.host, port=args.port)
+
+
+def _experiment_command(args) -> None:
+    from . import features
+    if args.cmd == "features":
+        s = None
+        if args.card:
+            from .experiment import base_settings
+            s = base_settings({"card": args.card})
+        print(features.write_json(args.out, s))
+        return
+    from .experiment import load_experiment, run_experiment
+    exp = load_experiment(args.file)
+    if args.dry_run:
+        for v in exp.variants:
+            note = f" (no-op: same as {v.noop_of})" if v.noop_of else ""
+            print(f"{v.name}: {len(v.columns)} features, extraction group {v.extraction}{note}")
+        return
+    seeds = [int(x) for x in args.seeds.split(",") if x] if args.seeds else None
+    run_experiment(exp, select_only=args.select_only, use_cache=not args.no_cache, seeds=seeds, out_dir=args.out)
 
 
 def _serve_project(args, mmap: bool) -> None:
