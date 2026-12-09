@@ -1,0 +1,250 @@
+"""Each `lince` subcommand through `main`, on the synthetic KB and the toy project (no data/kb)."""
+
+import io
+import json
+import os
+import shutil
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+from lince.cli import main
+from tests.test_kb import BASE, R, nt
+
+TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
+NEW_NT = f'<{R}Hamburg> <http://www.w3.org/2000/01/rdf-schema#label> "Hamburg" .\n'
+
+
+def run(argv: list[str], capsys) -> dict:
+    main(argv)
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.fixture
+def kb_file(tmp_path, capsys) -> str:
+    f = tmp_path / "base.nt"
+    f.write_text(nt(BASE), encoding="utf-8")
+    kb = str(tmp_path / "kb.duckdb")
+    out = run(["--kb", kb, "ingest", str(f)], capsys)
+    assert out["version"] == 0
+    return kb
+
+
+@pytest.fixture
+def served(monkeypatch) -> list:
+    """Stand-in for `uvicorn.run`; records each call. `os.environ` and the mmap switch are
+    restored after the test."""
+    calls: list = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: calls.append((app, kw)))
+    monkeypatch.setattr(os, "environ", dict(os.environ))
+    monkeypatch.setattr("lince.dense.set_mmap", lambda on: calls.append(("set_mmap", on)))
+    return calls
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory) -> Path:
+    root = tmp_path_factory.mktemp("cli") / "project"
+    main(["build", str(TOY / "config.yaml"), "--out", str(root)])
+    return root
+
+
+@pytest.fixture(scope="module")
+def trained(built, tmp_path_factory) -> Path:
+    root = tmp_path_factory.mktemp("cli_trained") / "project"
+    shutil.copytree(built, root)
+    corpus = TOY / "corpus"
+    main(["prior", str(root), str(corpus / "train.jsonl")])
+    main(
+        [
+            "train",
+            str(root),
+            str(corpus / "train.jsonl"),
+            "--dev",
+            str(corpus / "dev.jsonl"),
+            "--iterations",
+            "30",
+            "--threads",
+            "2",
+        ]
+    )
+    return root
+
+
+def test_kb_commands(kb_file, tmp_path, capsys, monkeypatch):
+    assert run(["--kb", kb_file, "stats"], capsys)["version"] == 0
+    out = run(["--kb", kb_file, "disambiguate", "<entity>Berlin</entity> is big."], capsys)
+    assert [e["uri"] for e in out["entities"]] == [R + "Berlin"]
+    assert out["entities"][0]["surface"] == "Berlin" and out["kb_version"] == 0
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("<entity>Angela Merkel</entity> spoke."))
+    out = run(["--kb", kb_file, "disambiguate", "-", "--algorithm", "prior"], capsys)
+    assert [e["uri"] for e in out["entities"]] == [R + "Angela_Merkel"]
+
+    add = tmp_path / "add.nt"
+    add.write_text(NEW_NT, encoding="utf-8")
+    out = run(["--kb", kb_file, "delta", "--add", str(add), "--note", "hh"], capsys)
+    assert out["version"] == 1
+    assert "version" in run(["--kb", kb_file, "compact"], capsys)
+    assert run(["--kb", kb_file, "stats"], capsys)["version"] == 1
+
+    pem = tmp_path / "pem.parquet"
+    pq.write_table(
+        pa.table({"mention": ["Berlin", "Berlin"], "qid": ["Berlin", "Nowhere"], "count": [3, 1]}),
+        pem,
+    )
+    out = run(["--kb", kb_file, "pem", str(pem)], capsys)
+    assert out["pairs"] == 1 and out["keys"] == 1
+
+
+def test_ingest_wikidata5m(tmp_path, capsys):
+    root = tmp_path / "wd5m"
+    (root / "alias").mkdir(parents=True)
+    (root / "triples").mkdir()
+    (root / "alias" / "wikidata5m_entity.txt").write_text("Q1\tAlpha\tA\nQ2\tBeta\n")
+    (root / "triples" / "t.txt").write_text("Q1\tP17\tQ2\n")
+    kb = str(tmp_path / "wd.duckdb")
+    out = run(["--kb", kb, "--wikidata", "ingest", "--wd5m", str(root)], capsys)
+    assert out["version"] == 0
+    stats = run(["--kb", kb, "--wikidata", "stats"], capsys)
+    assert stats["entities"] == 2
+
+
+def test_kb_command_errors(kb_file, tmp_path):
+    with pytest.raises(SystemExit, match="--wikidata applies to --kb files"):
+        main(["--project", str(tmp_path), "--wikidata", "stats"])
+    with pytest.raises(SystemExit, match="give --kb FILE or --project DIR"):
+        main(["stats"])
+    with pytest.raises(SystemExit, match="--refresh needs --project DIR"):
+        main(["--kb", kb_file, "delta", "--refresh"])
+    with pytest.raises(SystemExit, match="annotate needs --project DIR"):
+        main(["annotate", "in.jsonl", str(tmp_path / "out")])
+
+
+def test_serve_kb_single_worker(kb_file, served):
+    main(["--kb", kb_file, "serve", "--port", "9", "--serialize", "--writable"])
+    [(app, kw)] = served
+    assert kw == {"host": "127.0.0.1", "port": 9}
+    client = TestClient(app)
+    r = client.post("/disambiguate", json={"text": "<entity>Berlin</entity>"})
+    assert r.json()["entities"][0]["disambiguatedURL"] == R + "Berlin"
+    assert client.post("/kb/compact").status_code == 200
+
+
+def test_serve_kb_mmap_prewarms(kb_file, served, monkeypatch):
+    warmed = []
+    monkeypatch.setattr("lince.api.prewarm_mapped", lambda kb, s: warmed.append(s.algorithm))
+    main(["--kb", kb_file, "serve", "--mmap", "--algorithm", "prior"])
+    assert served[0] == ("set_mmap", True) and warmed == ["prior"]
+    assert TestClient(served[1][0]).get("/kb/stats").json()["version"] == 0
+
+
+def test_serve_kb_workers_hand_over_through_the_environment(kb_file, served):
+    argv = ["--kb", kb_file, "serve", "--workers", "3", "--dense", "d", "--dense-k", "4"]
+    main([*argv, "--kge", "g", "--writable", "--threads-per-worker", "2"])
+    assert served[0] == ("set_mmap", True)
+    app, kw = served[1]
+    assert app == "lince.api:app_from_env"
+    assert kw == {"factory": True, "workers": 3, "host": "127.0.0.1", "port": 8080}
+    env = os.environ
+    assert env["LINCE_KB"] == kb_file and env["LINCE_WIKIDATA"] == "0"
+    assert (env["LINCE_MMAP"], env["LINCE_WRITABLE"]) == ("1", "1")
+    assert env["OMP_NUM_THREADS"] == env["RAYON_NUM_THREADS"] == "2"
+    s = json.loads(env["LINCE_SETTINGS"])
+    assert (s["dense_path"], s["dense_k"], s["dense_pool"], s["kge_path"]) == ("d", 4, 5000, "g")
+    with pytest.raises(SystemExit, match="needs the in-memory index"):
+        main(["--kb", kb_file, "serve", "--workers", "2", "--no-mmap", "--no-index"])
+
+
+def test_project_build_refuses_unknown_artefacts_and_bad_config(tmp_path):
+    with pytest.raises(SystemExit, match=r"unknown artefact \['nope'\]"):
+        main(["build", str(TOY / "config.yaml"), "--only", "dense,nope"])
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("bogus_key: 1\n")
+    with pytest.raises(SystemExit, match="^error: "):
+        main(["build", str(bad), "--out", str(tmp_path / "p")])
+
+
+def test_project_build_info_and_rebuild(built, capsys):
+    assert run(["info", str(built)], capsys)["profiles"]["classic"] == "ready"
+    out = run(["build", str(TOY / "config.yaml"), "--out", str(built)], capsys)
+    assert out["project"] == str(built)
+    assert {s["status"] for s in out["steps"]} == {"skipped"}
+
+
+def test_project_train_evaluate_and_features_card(trained, tmp_path, capsys):
+    out = run(["evaluate", str(trained), str(TOY / "corpus" / "test.jsonl")], capsys)
+    assert set(out) == {"classic", "fast"}
+    assert out["fast"]["accuracy"] > out["classic"]["accuracy"]
+    card = json.loads((trained / "manifest.json").read_text())["models"]["ranker"]["path"]
+    dest = tmp_path / "f.json"
+    main(["features", "--out", str(dest), "--card", str(trained / card)])
+    assert capsys.readouterr().out.strip() == str(dest)
+    assert json.loads(dest.read_text())["columns"]
+
+
+def test_project_delta_refresh_and_serve(built, tmp_path, capsys, served):
+    root = tmp_path / "p"
+    shutil.copytree(built, root)
+    delta = str(TOY / "kg" / "delta.nt")
+    out = run(["--project", str(root), "delta", "--add", delta, "--refresh"], capsys)
+    assert out["version"] == 1
+    # the delta refreshed the artefacts in the same version, so nothing is left to refresh
+    assert run(["refresh", str(root)], capsys) == {"mode": "current"}
+
+    main(["--project", str(root), "--profile", "classic", "serve"])
+    [(app, _kw)] = served
+    r = TestClient(app).post("/disambiguate", json={"text": "<entity>Santos</entity> venceu."})
+    assert r.status_code == 200 and r.json()["kb_version"] == 1
+
+
+def test_project_serve_workers(built, served):
+    argv = ["--project", str(built), "--profile", "classic", "serve", "--workers", "2"]
+    main([*argv, "--dense", "d", "--dense-k", "4", "--kge", "g", "--max-depth", "1"])
+    app, kw = served[-1]
+    assert app == "lince.api:app_from_env" and kw["workers"] == 2
+    assert os.environ["LINCE_PROJECT"] == str(built) and os.environ["LINCE_PROFILE"] == "classic"
+    assert json.loads(os.environ["LINCE_SETTINGS"]) == {
+        "max_depth": 1,
+        "dense_path": "d",
+        "dense_k": 4,
+        "dense_pool": 5000,
+        "kge_path": "g",
+    }
+    with pytest.raises(SystemExit, match="needs the in-memory index"):
+        main(["--project", str(built), "serve", "--workers", "2", "--serialize"])
+    with pytest.raises(SystemExit, match="ranker"):
+        main(["--project", str(built), "--profile", "fast", "serve", "--workers", "2"])
+
+
+def test_project_serve_mmap_prewarms(built, tmp_path, served, monkeypatch):
+    root = tmp_path / "p"  # a copy: the served KB stays open
+    shutil.copytree(built, root)
+    warmed = []
+    monkeypatch.setattr("lince.api.prewarm_mapped", lambda kb, s: warmed.append(s.algorithm))
+    main(["--project", str(root), "--profile", "classic", "serve", "--mmap"])
+    assert served[0] == ("set_mmap", True) and len(warmed) == 1
+    assert TestClient(served[1][0]).get("/kb/stats").status_code == 200
+
+
+def test_experiment_dry_run_and_run(tmp_path, capsys, monkeypatch):
+    exp = tmp_path / "t.yaml"
+    exp.write_text(
+        yaml.safe_dump(
+            {"name": "t", "base": {"settings": {}}, "variants": ["-graph", "-graph -coref"]}
+        )
+    )
+    main(["experiment", str(exp), "--dry-run"])
+    lines = capsys.readouterr().out.splitlines()
+    assert [x.split(":")[0] for x in lines] == ["base", "-graph", "-graph -coref"]
+    assert all("features, extraction group" in x for x in lines)
+
+    calls = []
+    monkeypatch.setattr("lince.experiment.run_experiment", lambda e, **kw: calls.append((e, kw)))
+    main(["experiment", str(exp), "--seeds", "3,4", "--no-cache", "--select-only", "--out", "o"])
+    [(e, kw)] = calls
+    assert e.name == "t"
+    assert kw == {"select_only": True, "use_cache": False, "seeds": [3, 4], "out_dir": "o"}
