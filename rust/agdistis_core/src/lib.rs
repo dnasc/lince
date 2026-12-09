@@ -1,3 +1,4 @@
+mod engine;
 mod gbdt;
 mod text;
 use half::f16;
@@ -188,6 +189,7 @@ fn agdistis_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(bfs_subgraph, m)?)?;
     m.add_function(wrap_pyfunction!(postings_and, m)?)?;
     m.add_function(wrap_pyfunction!(dense_topk, m)?)?;
+    engine::register(m)?;
     text::register(m)?;
     gbdt::register(m)?;
     Ok(())
