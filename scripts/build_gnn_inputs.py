@@ -1,6 +1,6 @@
 """SIGN inputs: relation-group adjacency, X0 and precomputed hops A_g X0, A_g^2 X0 (float16 memmaps).
 
-    uv run --no-sync python scripts/build_gnn_inputs.py data/kb/wd5m.duckdb --out data/kb/gnn/sign1
+    uv run python scripts/build_gnn_inputs.py data/kb/wd5m.duckdb --out data/kb/gnn/sign1
 
 X0 (hop width 96) = [PCA64(potion description, unit norm) | FastRP64[:32] (unit norm)], zero rows without the
 source. Edges come from the raw Wikidata5M triples (the KB CSR has no relation ids and no P31), mapped to KB

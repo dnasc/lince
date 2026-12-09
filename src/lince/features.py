@@ -297,7 +297,7 @@ def feature_columns_all() -> tuple[str, ...]:
 
 
 def _columns(on, stage: str) -> tuple[str, ...]:
-    out = [c for c in BASE_COLUMNS]
+    out: list[str] = list(BASE_COLUMNS)
     for name in _OPTIONAL_ORDER:
         if on(LEAVES[name]):
             out += LEAVES[name].columns

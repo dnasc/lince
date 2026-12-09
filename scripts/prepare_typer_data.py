@@ -1,6 +1,6 @@
 """Turn Wikipedia hyperlink examples (BLINK pretraining parquet) into typer training arrays.
 
-    uv run --no-sync python scripts/prepare_typer_data.py data/raw/blink_wiki/*.parquet \
+    uv run python scripts/prepare_typer_data.py data/raw/blink_wiki/*.parquet \
         --kb data/kb/wd5m.duckdb --wiki-lmdb .tmp/refined-data/wikipedia_data/qcode_to_wiki.lmdb \
         --types data/kb/types --out .tmp/typer
 

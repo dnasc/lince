@@ -1,6 +1,6 @@
 """Evaluate the cross-encoder reranker on cached ranker candidates (bench/train_cross_encoder.py dump).
 
-    uv run --no-sync python bench/eval_rerank.py --name minilm6 --json bench/results/rerank_minilm6.json
+    uv run python bench/eval_rerank.py --name minilm6 --json bench/results/rerank_minilm6.json
 
 (w, t) are tuned on AIDA testa ONLY; AIDA testb, KORE50 and Reuters128 are reported with the
 chosen pair. Accuracy is in-KB accuracy (gold in the KB), as in bench/evaluate.py.

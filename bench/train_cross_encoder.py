@@ -1,8 +1,8 @@
 """Dump ranker candidates for the cross-encoder reranker, and fine-tune the cross-encoder.
 
-    uv run --no-sync python bench/train_cross_encoder.py dump --splits aida:train aida:testa aida:testb \
+    uv run python bench/train_cross_encoder.py dump --splits aida:train aida:testa aida:testb \
         data/corpus/kore50.ttl data/corpus/reuters128.ttl
-    uv run --no-sync python bench/train_cross_encoder.py train --name minilm6 \
+    uv run python bench/train_cross_encoder.py train --name minilm6 \
         --base cross-encoder/ms-marco-MiniLM-L-6-v2
 
 The dump uses the recommended first-pass config (data/kb/ranker_team_yeti.cbm, see

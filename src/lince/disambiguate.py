@@ -871,7 +871,7 @@ class Disambiguator:
             for mi in range(len(per_mention))
         ]
         if self.s.coref:  # stage 1 knows nothing about coreference: borrowed candidates survive it
-            for mi, (j, _, info) in self._tl.coref.items():
+            for mi, (_j, _, info) in self._tl.coref.items():
                 kept[mi] += [
                     e
                     for e in per_mention[mi]

@@ -1,7 +1,7 @@
 """Evaluate trained rankers (settings read from each model card) with ONE KB load.
 
-    uv run --no-sync python bench/combo_eval.py acc --models A:data/kb/ranker_combo_A_s0.cbm,... --json out.json
-    uv run --no-sync python bench/combo_eval.py lat --models team_yeti:data/kb/ranker_team_yeti.cbm,...
+    uv run python bench/combo_eval.py acc --models A:data/kb/ranker_combo_A_s0.cbm,... --json out.json
+    uv run python bench/combo_eval.py lat --models team_yeti:data/kb/ranker_team_yeti.cbm,...
 
 Full-pipeline evaluation of models already trained. To train and compare variants (ablations, seeds) use
 ``lince experiment experiments/<name>.yaml`` (docs/experiments.md); corpus loading is shared with it.

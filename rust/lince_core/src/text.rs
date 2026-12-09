@@ -19,7 +19,14 @@ fn py_strip(s: &str) -> &str {
     s.trim_matches(is_py_space)
 }
 fn is_letter(c: char) -> bool {
-    matches!(gc(c), G::UppercaseLetter | G::LowercaseLetter | G::TitlecaseLetter | G::ModifierLetter | G::OtherLetter)
+    matches!(
+        gc(c),
+        G::UppercaseLetter
+            | G::LowercaseLetter
+            | G::TitlecaseLetter
+            | G::ModifierLetter
+            | G::OtherLetter
+    )
 }
 fn is_number(c: char) -> bool {
     matches!(gc(c), G::DecimalNumber | G::LetterNumber | G::OtherNumber)
@@ -35,7 +42,10 @@ pub fn py_tokens(text: &str) -> Vec<String> {
     let flush = |cur: &mut String, out: &mut Vec<String>| {
         if !cur.is_empty() {
             let lower = cur.to_lowercase();
-            let folded: String = lower.nfkd().filter(|&c| canonical_combining_class(c) == 0).collect();
+            let folded: String = lower
+                .nfkd()
+                .filter(|&c| canonical_combining_class(c) == 0)
+                .collect();
             if !folded.is_empty() {
                 out.push(folded);
             }
@@ -54,12 +64,22 @@ pub fn py_tokens(text: &str) -> Vec<String> {
 }
 
 pub fn py_label_key(text: &str) -> String {
-    let folded: String = text.nfkd().filter(|&c| canonical_combining_class(c) == 0).collect();
-    folded.to_lowercase().chars().filter(|&c| is_letter(c) || is_number(c)).collect()
+    let folded: String = text
+        .nfkd()
+        .filter(|&c| canonical_combining_class(c) == 0)
+        .collect();
+    folded
+        .to_lowercase()
+        .chars()
+        .filter(|&c| is_letter(c) || is_number(c))
+        .collect()
 }
 
 pub fn preprocess_impl(label: &str) -> String {
-    let mut l: String = py_strip(label).chars().filter(|c| !matches!(c, '#' | ',' | '.')).collect();
+    let mut l: String = py_strip(label)
+        .chars()
+        .filter(|c| !matches!(c, '#' | ',' | '.'))
+        .collect();
     l = l.replace(['_', '-'], " ");
     let n = l.chars().count();
     if n > 4 && l == l.to_uppercase() {
@@ -158,7 +178,9 @@ pub fn clean_affix_impl(label: &str) -> String {
 
 /// utf8proc simple lower-casing, as DuckDB `lower()` does per code point.
 fn duck_lower(s: &str) -> String {
-    s.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect()
+    s.chars()
+        .map(|c| c.to_lowercase().next().unwrap_or(c))
+        .collect()
 }
 
 /// utf8proc_remove_accents: decompose (canonical), drop Mn/Mc/Me, recompose. ASCII is returned as is.
@@ -174,13 +196,19 @@ fn duck_strip_accents(s: &str) -> String {
 
 /// `regexp_replace(lower(strip_accents(s)), '[^\p{L}\p{N}]+', '', 'g')`
 pub fn duck_key_impl(s: &str) -> String {
-    duck_lower(&duck_strip_accents(s)).chars().filter(|&c| is_letter(c) || is_number(c)).collect()
+    duck_lower(&duck_strip_accents(s))
+        .chars()
+        .filter(|&c| is_letter(c) || is_number(c))
+        .collect()
 }
 
 /// `regexp_split_to_array(strip_accents(lower(s)), '[^\p{L}]+')` without the empty strings.
 pub fn duck_tokens_impl(s: &str) -> Vec<String> {
     let t = duck_strip_accents(&duck_lower(s));
-    t.split(|c: char| !is_letter(c)).filter(|x| !x.is_empty()).map(str::to_string).collect()
+    t.split(|c: char| !is_letter(c))
+        .filter(|x| !x.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 #[inline]
@@ -240,7 +268,10 @@ fn heuristic_expansion(seen: &Bound<'_, PyList>, label: &str) -> PyResult<String
     let seen_v: Vec<String> = seen.extract()?;
     let mut best: Option<&String> = None;
     for k in &seen_v {
-        if k.contains(label) && k != label && best.is_none_or(|b| k.chars().count() < b.chars().count()) {
+        if k.contains(label)
+            && k != label
+            && best.is_none_or(|b| k.chars().count() < b.chars().count())
+        {
             best = Some(k);
         }
     }
@@ -269,7 +300,10 @@ fn duck_hash(s: &str) -> u64 {
 /// Batch: uint64 array of DuckDB hashes.
 #[pyfunction]
 fn duck_hash_many<'py>(py: Python<'py>, xs: Vec<String>) -> Bound<'py, PyArray1<u64>> {
-    xs.iter().map(|s| duck_hash_bytes(s.as_bytes())).collect::<Vec<_>>().into_pyarray(py)
+    xs.iter()
+        .map(|s| duck_hash_bytes(s.as_bytes()))
+        .collect::<Vec<_>>()
+        .into_pyarray(py)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

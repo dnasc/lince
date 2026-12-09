@@ -1,6 +1,6 @@
 """Flag entities whose description says they are a sports team/club (aligned with KB entity ids).
 
-    uv run --no-sync python scripts/build_team_flags.py data/kb/wd5m.duckdb data/kb/descriptions.parquet \
+    uv run python scripts/build_team_flags.py data/kb/wd5m.duckdb data/kb/descriptions.parquet \
         --out data/kb/team
 
 Writes flags.npy (uint8, row = entity id, 1 = team) and card.json. The rule is a regex over the

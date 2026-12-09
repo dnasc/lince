@@ -1,6 +1,6 @@
 """Rust Engine.annotate on AIDA testb: accuracy and docs/s per thread count.
 
-uv run --no-sync python bench/rust_annotate.py --model data/kb/ranker_team_yeti.cbm --threads 1,2,4,8
+uv run python bench/rust_annotate.py --model data/kb/ranker_team_yeti.cbm --threads 1,2,4,8
 """
 
 from __future__ import annotations

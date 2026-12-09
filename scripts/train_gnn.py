@@ -1,6 +1,6 @@
 """Train the multitask relational-SIGN entity embedding (see src/lince/gnn.py) and export z.
 
-    uv run --no-sync python scripts/train_gnn.py --inputs data/kb/gnn/sign1 --data .tmp/gnn/data --name sign1 --epochs 4
+    uv run python scripts/train_gnn.py --inputs data/kb/gnn/sign1 --data .tmp/gnn/data --name sign1 --epochs 4
 
 Tasks (one shared entity tower, per-sample random group dropout so every head is trained for entities whose
 own evidence was removed): (a) mention-context -> entity InfoNCE with alias-sharing + in-batch negatives,

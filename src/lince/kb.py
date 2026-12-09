@@ -10,6 +10,7 @@ and type check was a separate index query.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
 import time
@@ -103,10 +104,8 @@ class KnowledgeBase:
         if idx is None:
             idx = MemIndex.build(self.con, self.n_entities())
             if path is not None:
-                try:
+                with contextlib.suppress(OSError):  # read-only location: serve without a cache
                     idx.save(path, fp)
-                except OSError:
-                    pass  # read-only location: serve without a cache
         self._index = idx
         return idx
 
