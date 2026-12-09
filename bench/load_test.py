@@ -17,7 +17,7 @@ import time
 import httpx
 import numpy as np
 
-from lince.aida import read_aida
+from lince.corpus.aida import read_aida
 
 
 def annotate(doc) -> str:

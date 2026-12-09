@@ -29,9 +29,9 @@ def t(fn, *a, n=1):
 def toy(tmp: Path):
     from tests.test_annotate import TEST, TOY, quiet, toy_project
 
-    from lince.annotate import make_rust_engine
-    from lince.corpus import read_corpus
-    from lince.rust_engine import VersionedEngine, annotate_args
+    from lince.corpus.format import read_corpus
+    from lince.engines.annotate import make_rust_engine
+    from lince.engines.rust import VersionedEngine, annotate_args
 
     proj = toy_project(tmp / "toy", no_dense=True)
     kb = proj.kb(read_only=False)
@@ -69,7 +69,7 @@ def refreshed_rows(n: int, dim: int, sizes=(1000, 20000)):
 
     import numpy as np
 
-    from lince.artefacts import PatchedRows
+    from lince.artefacts.patches import PatchedRows
 
     base = np.ones((n, dim), dtype=np.float16)
     print(f"refreshed rows over {n} x {dim} float16 ({base.nbytes / 2**20:.0f} MiB):")
@@ -91,8 +91,8 @@ def synthetic(tmp: Path, n: int):
     from tests.test_kb import LABEL as LABEL_P
     from tests.test_kb import O, R, nt
 
-    from lince.kb import KnowledgeBase
-    from lince.rust_engine import make_engine
+    from lince.engines.rust import make_engine
+    from lince.kb.store import KnowledgeBase
 
     rng = random.Random(0)
     words = [f"w{i}" for i in range(5000)]

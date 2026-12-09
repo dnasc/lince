@@ -17,11 +17,11 @@ from pathlib import Path
 
 import numpy as np
 
-from lince.adapters import WIKIDATA
-from lince.aida import read_aida
-from lince.disambiguate import Disambiguator, Settings
-from lince.kb import LABEL, Config, KnowledgeBase
-from lince.nif import read_nif
+from lince.corpus.aida import read_aida
+from lince.corpus.nif import read_nif
+from lince.kb.adapters import WIKIDATA
+from lince.kb.store import LABEL, Config, KnowledgeBase
+from lince.ranking.disambiguate import Disambiguator, Settings
 
 
 def pct(xs, q):

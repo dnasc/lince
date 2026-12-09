@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from lince.fastcoh import candidate_coherence
-from lince.graph import GraphVersion, bfs_subgraph, coherence
+from lince.graph.csr import GraphVersion, bfs_subgraph, coherence
+from lince.graph.fastcoh import candidate_coherence
 
 
 @pytest.mark.parametrize("seed", range(40))

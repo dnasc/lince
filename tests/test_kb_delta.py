@@ -10,9 +10,9 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
-from lince.api import create_app
-from lince.deltas import spec_from_ops
-from lince.kb import KnowledgeBase
+from lince.kb.store import KnowledgeBase
+from lince.serving.api import create_app
+from lince.serving.deltas import spec_from_ops
 from tests.test_kb import ALT, BASE, LABEL, O, R, nt
 
 
@@ -265,7 +265,7 @@ def test_artefact_hooks_are_injected(tmp_path):
 
 
 def test_truncate_description_prefers_a_word_boundary():
-    from lince.text import truncate_description
+    from lince.core.text import truncate_description
 
     assert truncate_description("short") == "short"
     assert truncate_description("alpha beta gamma", max_chars=12) == "alpha beta"
@@ -282,9 +282,9 @@ def _nt_file(tmp_path, text):
 FOLLOWER = textwrap.dedent(
     """
     import sys
-    from lince.disambiguate import Disambiguator, Settings
-    from lince.kb import KnowledgeBase
-    from lince.nif import Document
+    from lince.ranking.disambiguate import Disambiguator, Settings
+    from lince.kb.store import KnowledgeBase
+    from lince.corpus.nif import Document
 
     kb = KnowledgeBase(sys.argv[1], read_only=True)
     kb.load_index()
@@ -341,7 +341,7 @@ def test_multi_worker_server_serves_new_version_from_every_worker(tmp_path):
         [
             sys.executable,
             "-m",
-            "lince.cli",
+            "lince.cli.main",
             "--kb",
             str(tmp_path / "kb.duckdb"),
             "serve",

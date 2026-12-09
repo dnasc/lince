@@ -42,9 +42,9 @@ def cache_path(corpus: str) -> Path:
 
 
 def build_disambiguator(kb_path: str, ranker: str | None = None):
-    from lince.adapters import WIKIDATA
-    from lince.disambiguate import Disambiguator, Settings
-    from lince.kb import LABEL, KnowledgeBase
+    from lince.kb.adapters import WIKIDATA
+    from lince.kb.store import LABEL, KnowledgeBase
+    from lince.ranking.disambiguate import Disambiguator, Settings
 
     kb = KnowledgeBase(kb_path, WIKIDATA, read_only=True)
     _ = kb.graph
@@ -75,8 +75,8 @@ def build_disambiguator(kb_path: str, ranker: str | None = None):
 
 
 def load_docs(corpus: str):
-    from lince.aida import read_aida
-    from lince.nif import read_nif
+    from lince.corpus.aida import read_aida
+    from lince.corpus.nif import read_nif
 
     if corpus.startswith("aida:"):
         return read_aida(corpus.split(":", 1)[1]), {}
@@ -94,7 +94,7 @@ def entity_texts(kb, uris: set[str]) -> dict[str, tuple[str, str]]:
     import pyarrow.compute as pc
     import pyarrow.parquet as pq
 
-    from lince.rerank import pick_label
+    from lince.ranking.rerank import pick_label
 
     qids = {u.rsplit("/", 1)[-1] for u in uris}
     t = pq.read_table("data/kb/descriptions.parquet")
@@ -179,7 +179,7 @@ def load_cache(corpus: str) -> dict:
 def make_groups(data: dict, k: int, train: bool, window: int = 300, cand_chars: int = 300):
     """Per mention: (mention text, [candidate texts], label index or -1). For training the gold
     is kept only when it is inside the top-k (listwise loss needs a positive)."""
-    from lince.rerank import candidate_text, mention_text
+    from lince.ranking.rerank import candidate_text, mention_text
 
     out = []
     for m in data["mentions"]:

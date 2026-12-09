@@ -12,11 +12,11 @@ import pytest
 from fastapi.testclient import TestClient
 from inline_snapshot import snapshot
 
-from lince import features
-from lince.api import create_app
-from lince.cli import main
-from lince.disambiguate import Settings, check_model_card
-from lince.kb import KnowledgeBase
+from lince.cli.main import main
+from lince.features import registry
+from lince.kb.store import KnowledgeBase
+from lince.ranking.disambiguate import Settings, check_model_card
+from lince.serving.api import create_app
 from tests.test_kb import BASE, nt
 
 TEXT = (
@@ -455,7 +455,7 @@ def test_features_export(tmp_path, capsys):
     main(["features", "--out", str(out)])
     assert capsys.readouterr().out.strip() == str(out)
     exported = json.loads(out.read_text())
-    assert exported == features.export()
+    assert exported == registry.export()
     assert exported["columns"] == snapshot(
         [
             "prior",
@@ -809,7 +809,7 @@ def test_features_export(tmp_path, capsys):
 
 
 def test_features_for_default_settings():
-    s = features.export(Settings())
+    s = registry.export(Settings())
     assert s["active"] == snapshot(
         ["prior", "string", "popularity", "mention", "dense", "csr_coherence", "hits", "kge"]
     )

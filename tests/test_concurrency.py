@@ -3,8 +3,8 @@
 import random
 from concurrent.futures import ThreadPoolExecutor
 
-from lince.disambiguate import Disambiguator, Settings
-from lince.nif import Document
+from lince.corpus.nif import Document
+from lince.ranking.disambiguate import Disambiguator, Settings
 from tests.test_kb import LABEL as LABEL_P
 from tests.test_kb import R, nt
 from tests.test_memindex import WORDS, make_kb

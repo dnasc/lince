@@ -7,7 +7,7 @@ uniformly), rev_indptr.npy / rev_indices.npy (CSR of the transpose: row v = sour
 sorted, int32) and card.json (parameters, KB fingerprint, timings, sizes). Reads the cached
 ``<db>.csr`` directory directly, so it needs no DuckDB connection and little RAM.
 Used by Settings.graph_extra (pr / mw / ppr features); static: not updated by KB deltas.
-Thin wrapper around ``lince.build.build_graph_aux``.
+Thin wrapper around ``lince.artefacts.build.build_graph_aux``.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 
-from lince.build import build_graph_aux
+from lince.artefacts.build import build_graph_aux
 
 
 def main() -> None:

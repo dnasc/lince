@@ -24,7 +24,7 @@ dense = [
 ]
 
 [project.scripts]
-lince = "lince.cli:main"
+lince = "lince.cli.main:main"
 
 [dependency-groups]
 dev = [
@@ -66,7 +66,7 @@ line-length = 100
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "N", "UP", "B", "C4", "SIM", "C90", "PLR0915", "S"]
+select = ["E", "W", "F", "I", "N", "UP", "B", "C4", "SIM", "C90", "PLR0915", "S", "TID"]
 ignore = [
     "E501",  # line length is the formatter's job
 ]
@@ -83,7 +83,12 @@ max-statements = 50
 
 [tool.ruff.lint.flake8-bugbear]
 # frozen dataclass: a safe default argument (B008 only sees that when it is defined in the same file)
-extend-immutable-calls = ["lince.settings.Settings", "lince.kbschema.Config"]
+extend-immutable-calls = ["lince.core.settings.Settings", "lince.kb.schema.Config"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+# Absolute imports only (docs/decisions.md, 2026-12-09, domain packages): a module's imports say
+# which package they come from, and moving a module cannot silently re-point a relative import.
+ban-relative-imports = "all"
 
 [tool.ruff.lint.isort]
 known-first-party = ["lince"]

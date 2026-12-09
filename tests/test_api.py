@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
-from lince.api import create_app
-from lince.kb import KnowledgeBase
+from lince.kb.store import KnowledgeBase
+from lince.serving.api import create_app
 from tests.test_kb import BASE, R, nt
 
 

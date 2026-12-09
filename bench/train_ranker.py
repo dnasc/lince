@@ -9,7 +9,7 @@ among the candidates still contribute negatives. Report testb with
 ``bench/evaluate.py ... --algorithm ranker --prior-k 30 --max-out-degree 200 --model data/kb/ranker.cbm``
 (serve with the same candidate and BFS settings the model was trained with).
 
-Feature extraction and the cache live in ``lince.featcache`` (content-hash key, one superset table per
+Feature extraction and the cache live in ``lince.features.cache`` (content-hash key, one superset table per
 split sliced by column, ``.tmp/featcache/``). To compare variants of one configuration (``-graph``, ``+gnn``,
 seeds) with a single table, use ``lince experiment experiments/<name>.yaml`` (docs/experiments.md);
 ``--drop-features`` here accepts feature group names (``-graph``) as well as columns.
@@ -27,12 +27,12 @@ from pathlib import Path
 
 import numpy as np
 
-from lince.adapters import WIKIDATA
-from lince.disambiguate import Disambiguator, Settings, model_card_path
-from lince.featcache import FeatureStore, drop_tags  # noqa: F401  (drop_tags kept for old importers)
-from lince.graphfeat import GROUPS
-from lince.kb import ALT, LABEL, Config, KnowledgeBase
-from lince.training import fit_catboost, mention_accuracy
+from lince.features.cache import FeatureStore, drop_tags  # noqa: F401  (drop_tags kept for old importers)
+from lince.graph.signals import GROUPS
+from lince.kb.adapters import WIKIDATA
+from lince.kb.store import ALT, LABEL, Config, KnowledgeBase
+from lince.project.training import fit_catboost, mention_accuracy
+from lince.ranking.disambiguate import Disambiguator, Settings, model_card_path
 
 
 def build(
@@ -45,7 +45,7 @@ def build(
 ):
     """(X, y, groups, keys, segs): segs lists (first row, last row, pairs) per document with candidates.
 
-    Thin wrapper over ``lince.featcache.FeatureStore`` (content-hash cache in .tmp/featcache,
+    Thin wrapper over ``lince.features.cache.FeatureStore`` (content-hash cache in .tmp/featcache,
     one superset table per split sliced by column)."""
     store = getattr(kb, "_featstore", None)
     if store is None:
@@ -140,7 +140,7 @@ def main() -> None:
         "--folds", type=int, default=5, help="out-of-fold first-pass predictions for --second-from"
     )
     ap.add_argument(
-        "--graph-extra", default="", help="extra graph feature groups: pr,mw,ppr (graphfeat.py)"
+        "--graph-extra", default="", help="extra graph feature groups: pr,mw,ppr (graph/signals.py)"
     )
     ap.add_argument(
         "--all-groups",

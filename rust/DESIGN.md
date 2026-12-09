@@ -50,7 +50,7 @@ Deltas: the engine reads flat arrays only. For a KB with a delta, Python folds t
 (`MemIndex.merged`: removed rows leave the key/posting arrays, new rows take the next label ids and are
 inserted into the sorted key and posting arrays, fact/URI arrays grow to the new entity count;
 `GraphVersion.csr_arrays`: base CSR with only the touched rows replaced) and builds a new `Engine` from them.
-`rust_engine.VersionedEngine` keeps one engine per `(kb.graph, kb.index)` pair and swaps it by reference after
+`engines.rust.VersionedEngine` keeps one engine per `(kb.graph, kb.index)` pair and swaps it by reference after
 `kb.refresh()` publishes a new version; with nothing changed `get()` is an identity comparison. Static
 per-entity arrays (dense, KGE, coarse types, team flags) are not extended by a delta: the engine reads missing
 rows as zero (no description, no vector, unknown type) and `lince refresh` pads them. Rebuild beat a Rust-side

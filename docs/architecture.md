@@ -177,7 +177,7 @@ context, learned ranker); they are not ports.
 
 - The Python `Disambiguator` and the Rust `Engine` produce identical predictions (parity tests on
   AIDA testb). For a KB with a delta, Python folds the overlay into flat arrays and the Rust engine
-  is rebuilt per KB version (`rust_engine.VersionedEngine`; `docs/decisions.md`, 2026-12-09, "The
+  is rebuilt per KB version (`engines.rust.VersionedEngine`; `docs/decisions.md`, 2026-12-09, "The
   Rust engine serves a delta by rebuilding its snapshot"), and again when a `refresh` delta's rows
   land; the rebuild folds the dense and FastRP row overlays into the arrays Python then reads too
   (2026-12-09, "The Rust engine reads refreshed rows from the folded overlay").

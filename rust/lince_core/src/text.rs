@@ -7,7 +7,7 @@ use unicode_general_category::{get_general_category as gc, GeneralCategory as G}
 use unicode_normalization::char::canonical_combining_class;
 use unicode_normalization::UnicodeNormalization;
 
-const AFFIXES_RAW: &str = include_str!("../../../src/lince/corporationAffixes.txt");
+const AFFIXES_RAW: &str = include_str!("../../../src/lince/core/corporationAffixes.txt");
 
 // ---- Python str semantics -------------------------------------------------------------
 

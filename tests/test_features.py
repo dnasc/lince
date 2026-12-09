@@ -7,9 +7,9 @@ import json
 import numpy as np
 import pytest
 
-from lince import features as F
-from lince.disambiguate import Disambiguator, Settings
-from lince.graphfeat import GROUPS
+from lince.features import registry as F
+from lince.graph.signals import GROUPS
+from lince.ranking.disambiguate import Disambiguator, Settings
 
 # The former Disambiguator.feature_names / CHEAP_FEATURES, verbatim, as the reference for "order preserved".
 OLD_FEATURES = (
@@ -204,7 +204,7 @@ def test_export_json_roundtrip(tmp_path):
 
 
 def test_select_columns_slices_in_order():
-    from lince.featcache import Table
+    from lince.features.cache import Table
 
     cols = F.feature_columns(Settings(team_path="t"))
     x = np.arange(len(cols) * 3, dtype=float).reshape(3, len(cols))

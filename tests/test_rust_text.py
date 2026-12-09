@@ -6,7 +6,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from lince import text as T
+from lince.core import text as T
 
 core = pytest.importorskip("lince_core")
 if not hasattr(core, "duck_hash"):

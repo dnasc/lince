@@ -8,9 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from lince import featcache
-from lince.disambiguate import Settings
-from lince.experiment import (
+from lince.experiments.runner import (
     ExperimentError,
     doc_folds,
     load_experiment,
@@ -19,10 +17,12 @@ from lince.experiment import (
     render_markdown,
     run_experiment,
 )
-from lince.featcache import FeatureStore, Table
-from lince.features import SECOND_COLUMNS, feature_columns, switch_off, switch_on
-from lince.project import Project, build_project
-from lince.training import build_prior, train_project
+from lince.features import cache
+from lince.features.cache import FeatureStore, Table
+from lince.features.registry import SECOND_COLUMNS, feature_columns, switch_off, switch_on
+from lince.project.project import Project, build_project
+from lince.project.training import build_prior, train_project
+from lince.ranking.disambiguate import Settings
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
 
@@ -53,8 +53,8 @@ def store(tmp_path, monkeypatch):
             2,
             {
                 "key": parts,
-                "slice": featcache.slice_settings(dataclasses.replace(s, drop_features=())),
-                "group_fps": featcache.group_fps(s),
+                "slice": cache.slice_settings(dataclasses.replace(s, drop_features=())),
+                "group_fps": cache.group_fps(s),
             },
         )
 
@@ -73,11 +73,12 @@ def test_key_changes_with_contents_not_mtime(store, tmp_path, monkeypatch):
     # source content
     src = tmp_path / "src"
     src.mkdir()
-    for f in featcache.SOURCE_FILES:
+    for f in cache.SOURCE_FILES:
+        (src / f).parent.mkdir(exist_ok=True)
         (src / f).write_text("a")
-    monkeypatch.setattr(featcache, "SOURCE_ROOT", src)
+    monkeypatch.setattr(cache, "SOURCE_ROOT", src)
     k_src = store.key(s, store.corpus)[0]
-    (src / "disambiguate.py").write_text("changed")
+    (src / "ranking/disambiguate.py").write_text("changed")
     assert store.key(s, store.corpus)[0] != k_src
     monkeypatch.undo()
     # corpus content, KB, candidate-shaping settings, dropout, stage

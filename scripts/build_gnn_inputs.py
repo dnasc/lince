@@ -18,7 +18,7 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
-from lince.gnn import (
+from lince.artefacts.gnn import (
     GROUPS,
     HOP_DIM,
     build_group_adjacency,

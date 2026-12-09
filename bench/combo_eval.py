@@ -20,10 +20,10 @@ import statistics
 import time
 from pathlib import Path
 
-from lince.adapters import WIKIDATA
-from lince.disambiguate import Disambiguator, Settings, model_card_path
-from lince.featcache import load_docs
-from lince.kb import KnowledgeBase
+from lince.features.cache import load_docs
+from lince.kb.adapters import WIKIDATA
+from lince.kb.store import KnowledgeBase
+from lince.ranking.disambiguate import Disambiguator, Settings, model_card_path
 
 CORPORA = {
     "testa": "aida:testa",
@@ -40,7 +40,7 @@ def settings_of(model: str) -> Settings:
 
 
 def load(corpus: str, kb: KnowledgeBase):
-    """(docs, gold_map, in-KB golds); golds are already mapped to Wikidata by ``featcache.load_docs``."""
+    """(docs, gold_map, in-KB golds); golds are already mapped to Wikidata by ``features.cache.load_docs``."""
     docs = load_docs(corpus.split(":", 1)[1] if corpus.startswith("aida:") else corpus)
     in_kb = set(kb.ids({m.gold for d in docs for m in d.mentions if m.gold}))
     return docs, {}, in_kb

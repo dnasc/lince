@@ -21,10 +21,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from lince.adapters import WIKIDATA
-from lince.aida import read_aida
-from lince.kb import KnowledgeBase
-from lince.rust_engine import annotate_args, make_engine
+from lince.corpus.aida import read_aida
+from lince.engines.rust import annotate_args, make_engine
+from lince.kb.adapters import WIKIDATA
+from lince.kb.store import KnowledgeBase
 
 
 def build(kb, **extra):

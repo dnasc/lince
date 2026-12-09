@@ -67,7 +67,7 @@ A new gate (test, hook, CI step) is seen failing on the defect it exists for bef
   `tests/test_rust_engine.py` compare predictions on AIDA testb when the KB is present.
 - **Column order of the ranker features never changes.** Trained models and the Rust engine
   index features by position; model cards pin the list (`check_model_card`). Add new columns
-  through the registry in `src/lince/features.py`, never reorder.
+  through the registry in `src/lince/features/registry.py`, never reorder.
 - **Accuracy protocol.** Train on AIDA train, choose on testa with the rule fixed beforehand,
   report testb once per final configuration, with at least two seeds (testb moves 0.5 to 1
   point between seeds). A number chosen by looking at testb is not a result.

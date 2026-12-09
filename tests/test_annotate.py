@@ -6,12 +6,12 @@ import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 import pytest
 
-from lince.annotate import annotate_corpus, open_engine, output_schema
-from lince.cli import main
-from lince.corpus import read_corpus, write_corpus, write_parquet
-from lince.nif import Document, Mention
-from lince.project import Project, ProjectError, build_project
-from lince.training import build_prior, train_project
+from lince.cli.main import main
+from lince.corpus.format import read_corpus, write_corpus, write_parquet
+from lince.corpus.nif import Document, Mention
+from lince.engines.annotate import annotate_corpus, open_engine, output_schema
+from lince.project.project import Project, ProjectError, build_project
+from lince.project.training import build_prior, train_project
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
 TEST = TOY / "corpus" / "test.jsonl"

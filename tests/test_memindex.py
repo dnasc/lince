@@ -3,7 +3,7 @@
 import itertools
 import random
 
-from lince.kb import ALT, LABEL, KnowledgeBase
+from lince.kb.store import ALT, LABEL, KnowledgeBase
 from tests.test_kb import ALT as ALT_P
 from tests.test_kb import BASE, TYPE, O, R, nt
 from tests.test_kb import LABEL as LABEL_P
@@ -150,7 +150,7 @@ def test_entities_with_tokens_matches_search_tokens(tmp_path):
 def test_mmap_matches_ram(tmp_path):
     import numpy as np
 
-    from lince.dense import DenseIndex
+    from lince.index.dense import DenseIndex
 
     kb, _, _ = make_kb(tmp_path)
     ram = kb.load_index()  # writes the cache

@@ -8,7 +8,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from lince.nif import read_nif
+from lince.corpus.nif import read_nif
 
 DBR = "http://dbpedia.org/resource/"
 API = "https://en.wikipedia.org/w/api.php"

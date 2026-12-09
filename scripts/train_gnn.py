@@ -1,4 +1,4 @@
-"""Train the multitask relational-SIGN entity embedding (see src/lince/gnn.py) and export z.
+"""Train the multitask relational-SIGN entity embedding (see src/lince/artefacts/gnn.py) and export z.
 
     uv run python scripts/train_gnn.py --inputs data/kb/gnn/sign1 --data .tmp/gnn/data --name sign1 --epochs 4
 
@@ -26,8 +26,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from lince.etypes import TypeIndex
-from lince.gnn import GROUPS, HOP_DIM, export_context_tower, make_model
+from lince.artefacts.gnn import GROUPS, HOP_DIM, export_context_tower, make_model
+from lince.artefacts.types import TypeIndex
 
 G = len(GROUPS)
 ATTRS = {

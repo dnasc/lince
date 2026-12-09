@@ -1,0 +1,108 @@
+"""Pipeline settings and per-document outputs.
+
+``Settings`` field names and defaults are the feature-cache key (``features.cache.key_parts``) and are
+bound by model cards: renaming one invalidates both.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from lince.corpus.nif import Mention
+from lince.kb.store import ALT
+
+
+@dataclass(frozen=True)
+class Settings:
+    max_depth: int = 2
+    threshold_trigram: float = 0.87
+    heuristic_expansion: bool = True
+    algorithm: str = "hits"  # or "pagerank"
+    hits_iterations: int = 20
+    common_entities: bool = False  # True skips the type whitelist
+    max_out_degree: int | None = None  # hub cap in BFS; None = Java behaviour
+    search_limit: int = 100
+    fuzzy_kind: int = ALT  # label kind read by the fuzzy pass (LABEL for alias-only KBs)
+    # IMPROVEMENT (off = Java): also add the k most linked entities whose label contains every
+    # mention token ("Steve" -> "Steve Jobs") and let graph coherence choose.
+    partial_names_k: int = 0
+    # IMPROVEMENT (off = Java): add the top-k entities by anchor prior p(e|m) to each mention's
+    # candidates; algorithm "prior" ranks by p(e|m), "hybrid" by log p(e|m) + beta * coherence.
+    prior_k: int = 0
+    beta: float = 2.0
+    model_path: str | None = None  # CatBoost model for algorithm "ranker"
+    # IMPROVEMENT: dense context (scripts/build_dense.py). With dense_path the ranker gets
+    # context-similarity features; dense_k > 0 also adds the k entities whose labels contain
+    # the mention tokens and whose description is most similar to the mention's context.
+    dense_path: str | None = None
+    dense_k: int = 0
+    context_chars: int = 150
+    dense_pool: int = 50_000  # max label matches scored per mention
+    dense_pop: float = 0.05  # retrieval score = cosine + dense_pop * log(1 + in-degree)
+    dense_gate: float = 0.9  # skip dense retrieval when the best prior is at least this
+    # IMPROVEMENT: graph-embedding coherence (scripts/build_fastrp.py): similarity between a
+    # candidate and the other mentions' candidates even when no short path links them.
+    kge_path: str | None = None
+    # IMPROVEMENT (off): multitask relational-SIGN entity embeddings (scripts/train_gnn.py): context-tower
+    # similarity to the candidate's z (gnn_sim/rank/gap) and embedding coherence with the other mentions.
+    gnn_path: str | None = None
+    # IMPROVEMENT: two-stage ranking. A stage-1 model over CHEAP_FEATURES keeps the best
+    # prune_k candidates per mention before the BFS and graph features.
+    prune_model_path: str | None = None
+    prune_k: int = 10
+    # "bfs": local subgraph (coherence + HITS + PageRank features); "fast": coherence straight
+    # from the global CSR between candidates (identical values, no subgraph, no HITS/PageRank)
+    graph_mode: str = "bfs"
+    # IMPROVEMENT: in-document coreference. A mention whose tokens are a proper subset of another
+    # mention's tokens in the same document ("Jones" / "Dean Jones") borrows that mention's top
+    # ``coref_k`` candidates (by its prior) and the ranker gets COREF_FEATURES.
+    coref: bool = False
+    coref_k: int = 5
+    # IMPROVEMENT: second pass. After the first ranker scored everything, each candidate is
+    # re-scored against the current top-1 of the other mentions (SECOND_FEATURES) by ``model2_path``.
+    second_pass: bool = False
+    model2_path: str | None = None
+    # IMPROVEMENT: sports-team flag per entity (scripts/build_team_flags.py): TEAM_FEATURES tell
+    # "Boston" the NHL club from Boston the city, using the doc's share of team-like mentions.
+    team_path: str | None = None
+    # IMPROVEMENT: general fine-grained entity typing (scripts/build_types.py, scripts/train_typer.py):
+    # a mention typer trained on Wikipedia links predicts p(type | context) over ~1.5k Wikidata classes
+    # and TYPE_FEATURES score each candidate's class set against it. Directory with the type index
+    # (vocab.json, indptr.npy, indices.npy) and ``typer/`` (weights.npz, card.json).
+    type_path: str | None = None
+    # IMPROVEMENT: similarity of the candidate description to the WHOLE document (needs dense_path)
+    doc_context: bool = False
+    # IMPROVEMENT (off = parity with the Rust engine): extra graph signals, a subset of
+    # ("pr", "mw", "ppr") = global PageRank, Milne-Witten relatedness, personalised PageRank
+    # (src/lince/graph/signals.py; static artefacts from scripts/build_graph_aux.py in ``graph_dir``).
+    graph_extra: tuple[str, ...] = ()
+    graph_dir: str = "data/kb/graph"
+    mw_k: int = 5  # other mentions' candidates considered by MW: top-k by prior
+    mw_hub_cap: int = 20_000  # in-lists longer than this are intersected by binary search
+    ppr_iters: int = 8
+    ppr_alpha: float = 0.85
+    tcoh_path: str = (
+        "data/kb/types"  # class index for graph_extra "tc" (type coherence through class nodes)
+    )
+    # ablation: columns or feature groups ("graph", "-gnn"; see features/registry.py) removed from the ranker input
+    # (the model then has fewer columns)
+    drop_features: tuple[str, ...] = ()
+
+
+@dataclass
+class Result:
+    mention: Mention
+    uri: str | None
+    score: float
+    candidates: list[tuple[str, float]] = field(default_factory=list)
+
+
+@dataclass
+class Trace:
+    kb_version: int
+    n_candidates: int
+    subgraph_nodes: int
+    subgraph_edges: int
+    ms_candidates: float
+    ms_graph: float
+    ms_rank: float

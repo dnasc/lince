@@ -10,11 +10,11 @@ rc = pytest.importorskip("lince_core")
 if not hasattr(rc, "Engine"):
     pytest.skip("lince_core built without the engine module", allow_module_level=True)
 
-from lince.adapters import WIKIDATA
-from lince.disambiguate import Disambiguator, Settings
-from lince.kb import LABEL, KnowledgeBase
-from lince.nif import Document, Mention
-from lince.rust_engine import make_engine
+from lince.corpus.nif import Document, Mention
+from lince.engines.rust import make_engine
+from lince.kb.adapters import WIKIDATA
+from lince.kb.store import LABEL, KnowledgeBase
+from lince.ranking.disambiguate import Disambiguator, Settings
 from tests.test_memindex import WORDS, make_kb
 
 SETTINGS = Settings(
@@ -122,7 +122,7 @@ def real_kb():
 
 
 def test_aida_testb_parity(real_kb):
-    from lince.aida import read_aida
+    from lince.corpus.aida import read_aida
 
     try:
         docs = read_aida("testb")
@@ -155,7 +155,7 @@ MODEL_DIR = Path("data/raw/models/potion-base-8M")
 
 
 def test_aida_testb_dense_parity(real_kb):
-    from lince.aida import read_aida
+    from lince.corpus.aida import read_aida
 
     if not (MODEL_DIR / "model.safetensors").exists() or not Path(DENSE.dense_path).exists():
         pytest.skip("dense index or local model2vec model missing")
@@ -211,8 +211,8 @@ CONFIGS = {  # name -> (ranker, team_path, doc_context)
 def test_aida_testb_annotate_parity(real_kb, name):
     import dataclasses
 
-    from lince.aida import read_aida
-    from lince.rust_engine import annotate_args
+    from lince.corpus.aida import read_aida
+    from lince.engines.rust import annotate_args
 
     ranker, team, doc_ctx = CONFIGS[name]
     needed = [
@@ -349,8 +349,8 @@ def test_f16_conversion_exact():
 
 
 def test_fast_paths_identical(real_kb):
-    from lince.aida import read_aida
-    from lince.rust_engine import annotate_args
+    from lince.corpus.aida import read_aida
+    from lince.engines.rust import annotate_args
 
     ranker = "data/kb/ranker_team_yeti.cbm"
     needed = [
@@ -432,7 +432,7 @@ def test_fast_paths_identical(real_kb):
 
 
 def test_candidates_match_python_through_deltas(tmp_path):
-    from lince.rust_engine import VersionedEngine
+    from lince.engines.rust import VersionedEngine
     from tests.test_kb import ALT as ALT_P
     from tests.test_kb import LABEL as LABEL_P
     from tests.test_kb import O, R, nt
@@ -496,7 +496,7 @@ REFRESH_TEXTS = (
 )
 REFRESH_WRITER = """
 import sys
-from lince.project import Project
+from lince.project.project import Project
 
 proj = Project.open(sys.argv[1])
 kb = proj.kb(read_only=False, load_index=False, lock_timeout=30)
@@ -507,8 +507,8 @@ kb.close()
 
 
 def _toy_rust(tmp_path, read_only):
-    from lince.annotate import make_rust_engine
-    from lince.rust_engine import VersionedEngine
+    from lince.engines.annotate import make_rust_engine
+    from lince.engines.rust import VersionedEngine
     from tests.test_annotate import toy_project
 
     proj = toy_project(tmp_path / "toy", no_dense=True)
@@ -525,7 +525,7 @@ def _toy_rust(tmp_path, read_only):
 
 
 def _same_as_python(eng, dis):
-    from lince.rust_engine import annotate_args
+    from lince.engines.rust import annotate_args
 
     docs = [Document.from_annotated(t) for t in REFRESH_TEXTS]
     rust = [
@@ -555,8 +555,8 @@ def test_rust_matches_python_through_a_refresh(tmp_path):
     assert eng is not before and kb.version == 1
     _same_as_python(eng, dis)
     # the overlay was folded once and Python now reads the buffer the engine holds
-    from lince.artefacts import PatchedRows
-    from lince.dense import DenseIndex
+    from lince.artefacts.patches import PatchedRows
+    from lince.index.dense import DenseIndex
 
     assert not isinstance(DenseIndex.load(proj.path("kge")).vectors, PatchedRows)
     assert ve.get() is eng
@@ -585,8 +585,8 @@ def _team_ranker(proj, settings, team_dir):
     """A ranker card with the team columns, fitted on synthetic rows where ``cand_is_team`` matters."""
     import dataclasses
 
-    from lince.features import feature_columns
-    from lince.training import fit_catboost
+    from lince.features.registry import feature_columns
+    from lince.project.training import fit_catboost
 
     s = dataclasses.replace(settings, team_path=str(team_dir))
     feats = feature_columns(s)
@@ -607,8 +607,8 @@ def _team_ranker(proj, settings, team_dir):
 
 def test_team_flags_agree_for_entities_added_by_a_delta(tmp_path):
     """Flags built before a delta do not cover its new ids: both engines read them as no flag."""
-    from lince.annotate import make_rust_engine
-    from lince.rust_engine import VersionedEngine, annotate_args
+    from lince.engines.annotate import make_rust_engine
+    from lince.engines.rust import VersionedEngine, annotate_args
 
     proj, kb, _, _ = _toy_rust(tmp_path, read_only=False)
     team = tmp_path / "team"

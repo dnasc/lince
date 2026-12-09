@@ -1,6 +1,6 @@
 import pytest
 
-from lince.aida import to_document
+from lince.corpus.aida import to_document
 
 
 def test_offsets_and_nil():
@@ -23,7 +23,7 @@ def test_no_entities():
 
 
 def test_bad_split():
-    from lince.aida import read_aida
+    from lince.corpus.aida import read_aida
 
     with pytest.raises(ValueError):
         read_aida("nope")

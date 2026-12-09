@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from lince.gnn import (
+from lince.artefacts.gnn import (
     GROUPS,
     HOP_DIM,
     SELF_DIM,

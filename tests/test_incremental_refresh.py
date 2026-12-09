@@ -10,11 +10,11 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from lince.api import create_app
-from lince.dense import DenseIndex
-from lince.etypes import TypeIndex
-from lince.nif import Document
-from lince.project import Project, ProjectError
+from lince.artefacts.types import TypeIndex
+from lince.corpus.nif import Document
+from lince.index.dense import DenseIndex
+from lince.project.project import Project, ProjectError
+from lince.serving.api import create_app
 from tests.test_kb_delta import wait_job
 from tests.test_project import TOY, project, trained  # noqa: F401  (fixtures)
 
@@ -246,9 +246,9 @@ WORKER = textwrap.dedent(
     """
     import json, sys
     import numpy as np
-    from lince.dense import DenseIndex
-    from lince.nif import Document
-    from lince.project import Project
+    from lince.index.dense import DenseIndex
+    from lince.corpus.nif import Document
+    from lince.project.project import Project
 
     proj = Project.open(sys.argv[1])
     kb = proj.kb(read_only=True)
