@@ -29,6 +29,7 @@ from pathlib import Path
 
 from .kb import ALT, DISAMB, RDF_TYPE, RDFS_LABEL, REDIRECT, SKOS_ALT, Config, KnowledgeBase
 from .refresh import stale_fraction
+from .text import sql_str
 
 SCHEMA_VERSION = 1
 
@@ -199,7 +200,17 @@ def _file_id(path: Path) -> dict:
 
 
 def _q(values) -> str:
-    return ", ".join("'" + str(v).replace("'", "''") + "'" for v in values) or "''"
+    return ", ".join(sql_str(v) for v in values) or "''"
+
+
+def _lang_ok(lang: str | None) -> str:
+    """SQL predicate keeping literals in ``lang`` (or a regional variant) and untagged ones."""
+    if not lang:
+        return "TRUE"
+    tag = lang.lower()
+    return (
+        f"(lang IS NULL OR lower(lang) = {sql_str(tag)} OR lower(lang) LIKE {sql_str(tag + '-%')})"
+    )
 
 
 def core_fingerprint(kb: KnowledgeBase) -> dict:
@@ -658,7 +669,7 @@ class RerankingDisambiguator:
         if p.exists():
             desc = dict(
                 cur.execute(
-                    f"SELECT uri, text FROM read_parquet('{p.as_posix()}') WHERE uri IN (SELECT unnest(?::VARCHAR[]))",
+                    f"SELECT uri, text FROM read_parquet({sql_str(p.as_posix())}) WHERE uri IN (SELECT unnest(?::VARCHAR[]))",  # noqa: S608 (constants and sql_str literals)
                     [uris],
                 ).fetchall()
             )
@@ -738,14 +749,7 @@ def _mapping_sql(cfg: dict, triples: Path) -> str:
     pr = cfg["predicates"]
     lang = cfg["language"]
     textual = pr["label"] + pr["alias"] + pr["description"]
-    lang_ok = (
-        "TRUE"
-        if not lang
-        else (
-            f"(lang IS NULL OR lower(lang) = '{lang.lower()}' "
-            f"OR lower(lang) LIKE '{lang.lower()}-%')"
-        )
-    )
+    lang_ok = _lang_ok(lang)
     case = (
         f"CASE WHEN p IN ({_q(pr['label'])}) THEN '{RDFS_LABEL}' WHEN p IN ({_q(pr['alias'])}) THEN '{SKOS_ALT}' "
         f"WHEN p IN ({_q(pr['type'] + pr['subclass'])}) THEN '{RDF_TYPE}' "
@@ -753,12 +757,12 @@ def _mapping_sql(cfg: dict, triples: Path) -> str:
         f"ELSE p END"
     )
     return f"""
-        SELECT s, {case} AS p, o, is_lit FROM read_parquet('{triples.as_posix()}')
+        SELECT s, {case} AS p, o, is_lit FROM read_parquet({sql_str(triples.as_posix())})
         WHERE p NOT IN ({_q(pr["exclude"] + pr["description"])})
           AND (NOT is_lit OR p NOT IN ({_q(textual)}) OR {lang_ok})
           AND NOT (is_lit AND p NOT IN ({_q(textual)}))   -- other literals (dates, numbers) are not used
           AND NOT (NOT is_lit AND p IN ({_q(pr["label"] + pr["alias"])}))
-    """
+    """  # noqa: S608 (constants and sql_str literals)
 
 
 class Builder:
@@ -871,7 +875,7 @@ class Builder:
 
             nts = _to_ntriples(files, self.root / "work")
             con.execute(
-                f"COPY ({ntriples_with_lang(nts)}) TO '{triples.as_posix()}' (FORMAT parquet)"
+                f"COPY ({ntriples_with_lang(nts)}) TO {sql_str(triples.as_posix())} (FORMAT parquet)"
             )
         else:
             for stmt in cfg["kb"]["setup"]:
@@ -884,11 +888,11 @@ class Builder:
                 )
             lang = "lang" if "lang" in cols else "NULL::VARCHAR AS lang"
             con.execute(
-                f"COPY (SELECT s, p, o, CAST(is_lit AS BOOLEAN) AS is_lit, {lang} FROM ({cfg['kb']['sql']})) "
-                f"TO '{triples.as_posix()}' (FORMAT parquet)"
+                f"COPY (SELECT s, p, o, CAST(is_lit AS BOOLEAN) AS is_lit, {lang} FROM ({cfg['kb']['sql']})) "  # noqa: S608 (the project's own ingest SQL)
+                f"TO {sql_str(triples.as_posix())} (FORMAT parquet)"
             )
         n_src = con.execute(
-            f"SELECT count(*) FROM read_parquet('{triples.as_posix()}')"
+            f"SELECT count(*) FROM read_parquet({sql_str(triples.as_posix())})"  # noqa: S608 (constants and sql_str literals)
         ).fetchone()[0]
         con.close()
         kb = KnowledgeBase(
@@ -929,21 +933,14 @@ class Builder:
 
         triples = (self.root / "work" / "triples.parquet").as_posix()
         lang = self.cfg["language"]
-        lang_ok = (
-            "TRUE"
-            if not lang
-            else (
-                f"(lang IS NULL OR lower(lang) = '{lang.lower()}' "
-                f"OR lower(lang) LIKE '{lang.lower()}-%')"
-            )
-        )
-        order = " ".join(f"WHEN p = '{p}' THEN {i}" for i, p in enumerate(pr["description"]))
+        lang_ok = _lang_ok(lang)
+        order = " ".join(f"WHEN p = {sql_str(p)} THEN {i}" for i, p in enumerate(pr["description"]))
         rows = (
             duckdb.connect()
             .execute(f"""
             SELECT s, o FROM (SELECT s, o, row_number() OVER (PARTITION BY s ORDER BY CASE {order} END, length(o) DESC) r
-                              FROM read_parquet('{triples}') WHERE is_lit AND p IN ({_q(pr["description"])}) AND {lang_ok}
-                                    AND length(trim(o)) > 0) WHERE r = 1""")
+                              FROM read_parquet({sql_str(triples)}) WHERE is_lit AND p IN ({_q(pr["description"])}) AND {lang_ok}
+                                    AND length(trim(o)) > 0) WHERE r = 1""")  # noqa: S608 (constants and sql_str literals)
             .fetchall()
         )
         out = self.path("descriptions")

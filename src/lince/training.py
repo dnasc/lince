@@ -75,7 +75,7 @@ def _prior_sources(project: Project) -> list[dict]:
 # ----- features ----------------------------------------------------------------------------------
 def drop_tags(docs: list[Document], rate: float, seed: int = 0) -> list[Document]:
     """Hide NER tags on a fraction of documents so the model also works without a tagger."""
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311 (sampling, not secrets)
     out = []
     for d in docs:
         if rng.random() < rate:

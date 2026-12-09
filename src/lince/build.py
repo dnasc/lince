@@ -19,6 +19,7 @@ import numpy as np
 import scipy.sparse as sp
 
 from .kb import KnowledgeBase
+from .text import sql_str
 
 MAX_DESCRIPTION_CHARS = 400
 
@@ -65,8 +66,8 @@ def _merged_descriptions_sql(kb: KnowledgeBase, descriptions: str | Path | None,
     )
     none = "SELECT NULL::INTEGER AS id, NULL::VARCHAR AS text WHERE FALSE"
     base = (
-        f"""SELECT e.id, d.text FROM read_parquet('{Path(descriptions).as_posix()}') d
-            JOIN entities e ON e.uri = '{prefix}' || d.{key}"""
+        f"""SELECT e.id, d.text FROM read_parquet({sql_str(Path(descriptions).as_posix())}) d
+            JOIN entities e ON e.uri = {sql_str(prefix)} || d.{key}"""  # noqa: S608 (constants and sql_str literals)
         if descriptions is not None
         else none
     )
@@ -81,7 +82,7 @@ def _merged_descriptions_sql(kb: KnowledgeBase, descriptions: str | Path | None,
     return f"""ov AS ({overlay}), base AS ({base}),
         merged AS (SELECT coalesce(ov.id, base.id) AS id,
                           CASE WHEN ov.id IS NOT NULL THEN ov.text ELSE base.text END AS text
-                   FROM base FULL JOIN ov ON ov.id = base.id)"""
+                   FROM base FULL JOIN ov ON ov.id = base.id)"""  # noqa: S608 (constants and sql_str literals)
 
 
 def description_rows(
@@ -106,7 +107,7 @@ def description_rows(
         SELECT m.id, coalesce(l.label || ': ', '') || m.text AS text
         FROM merged m LEFT JOIN main l ON l.entity = m.id
         WHERE m.text IS NOT NULL AND length(trim(m.text)) > 0 AND {want}
-        ORDER BY m.id""").to_arrow_table()
+        ORDER BY m.id""").to_arrow_table()  # noqa: S608 (constants and sql_str literals)
 
 
 def fold_descriptions(kb: KnowledgeBase, descriptions: str | Path) -> int:
@@ -118,7 +119,7 @@ def fold_descriptions(kb: KnowledgeBase, descriptions: str | Path) -> int:
     tbl = cur.sql(f"""
         WITH {_merged_descriptions_sql(kb, base, "uri")}
         SELECT e.uri AS uri, m.text AS text FROM merged m JOIN entities e ON e.id = m.id
-        WHERE m.text IS NOT NULL AND length(trim(m.text)) > 0 ORDER BY e.id""").to_arrow_table()
+        WHERE m.text IS NOT NULL AND length(trim(m.text)) > 0 ORDER BY e.id""").to_arrow_table()  # noqa: S608 (constants and sql_str literals)
     tmp = Path(str(descriptions) + ".tmp")
     pq.write_table(tbl, str(tmp))
     tmp.replace(descriptions)
@@ -333,14 +334,14 @@ def build_coarse_types(
           SELECT id, bit_or(mask) AS mask FROM (
             SELECT id, mask FROM _m UNION ALL SELECT _tp.entity, _m.mask FROM _tp JOIN _m ON _m.id = _tp.tid)
           GROUP BY 1""")
-    cases = " ".join(f"WHEN mask & {bit[t]} > 0 THEN '{t}'" for t in tags)
+    cases = " ".join(f"WHEN mask & {bit[t]} > 0 THEN {sql_str(t)}" for t in tags)
     # the classes themselves ("Clube") are not mentions: keep instances only
     c.execute(f"""CREATE OR REPLACE TABLE coarse AS
         SELECT id AS entity, CASE {cases} END AS coarse FROM _m
-        WHERE id NOT IN (SELECT tid FROM _tp)""")
+        WHERE id NOT IN (SELECT tid FROM _tp)""")  # noqa: S608 (constants and sql_str literals)
     if default:
-        c.execute(f"""INSERT INTO coarse SELECT id, '{default}' FROM entities
-                      WHERE id NOT IN (SELECT entity FROM coarse)""")
+        c.execute(f"""INSERT INTO coarse SELECT id, {sql_str(default)} FROM entities
+                      WHERE id NOT IN (SELECT entity FROM coarse)""")  # noqa: S608 (constants and sql_str literals)
     c.execute("DROP TABLE IF EXISTS _seed")
     kb._coarse = None
     return dict(c.execute("SELECT coarse, count(*) FROM coarse GROUP BY ALL").fetchall())
@@ -377,7 +378,7 @@ def fine_type_rows(
     ix = {c: i for i, c in enumerate(vocab)}
     out: dict[int, set[int]] = {}
     for e, typ in cur.execute(
-        "SELECT t.entity, t.type FROM types t JOIN entities e ON e.id = t.entity "
+        "SELECT t.entity, t.type FROM types t JOIN entities e ON e.id = t.entity "  # noqa: S608 (integer ids and constants)
         f"WHERE e.uri NOT IN (SELECT DISTINCT type FROM types) {where}"
     ).fetchall():
         out.setdefault(e, set()).update(ix[c] for c in closure.get(typ, {typ}) if c in ix)

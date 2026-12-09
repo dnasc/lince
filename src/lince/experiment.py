@@ -47,6 +47,7 @@ from typing import Any
 
 import numpy as np
 
+from . import featcache
 from .disambiguate import Settings, model_card_path
 from .featcache import DEFAULT_ROOT, IGNORED_FIELDS, SLICE_FIELDS, FeatureStore, Table, merge_slice
 from .features import SECOND_COLUMNS, feature_columns, switch_off, switch_on
@@ -150,7 +151,7 @@ def extraction_id(s) -> str:
     d = dataclasses.asdict(s)
     for k in (*SLICE_FIELDS, *IGNORED_FIELDS):
         d.pop(k, None)
-    return hashlib.sha1(json.dumps(d, sort_keys=True, default=str).encode()).hexdigest()[:10]
+    return featcache.sha1_hex(json.dumps(d, sort_keys=True, default=str))[:10]
 
 
 def _parse_variant(item: str | dict[str, Any], base, artefacts) -> Variant:
@@ -318,9 +319,8 @@ def mention_accuracy_given_gold(model, tab: Table, columns) -> float:
 
 
 def _git(*args) -> str:
-    return subprocess.run(
-        ["git", *args], capture_output=True, text=True, check=False
-    ).stdout.strip()
+    out = subprocess.run(["git", *args], capture_output=True, text=True, check=False)  # noqa: S603, S607 (fixed git argv from PATH, no shell)
+    return out.stdout.strip()
 
 
 def code_state(name: str) -> dict:
@@ -512,7 +512,7 @@ def run_experiment(
             if v.loss:
                 cb["loss"] = v.loss
             for seed in seeds:
-                ident = hashlib.sha1(
+                ident = featcache.sha1_hex(
                     json.dumps(
                         [
                             cols,
@@ -526,8 +526,8 @@ def run_experiment(
                             {k: _tab_id(t) for k, t in evals.items()},
                         ],
                         sort_keys=True,
-                    ).encode()
-                ).hexdigest()[:16]
+                    )
+                )[:16]
                 f = runs_dir / f"{ident}.json"
                 if use_cache and f.exists():
                     run = json.loads(f.read_text())
@@ -598,9 +598,8 @@ def run_experiment(
 
 
 def _tab_id(t: Table) -> str:
-    return hashlib.sha1(
-        json.dumps([t.meta["key"], t.meta["group_fps"]], sort_keys=True, default=str).encode()
-    ).hexdigest()[:12]
+    parts = [t.meta["key"], t.meta["group_fps"]]
+    return featcache.sha1_hex(json.dumps(parts, sort_keys=True, default=str))[:12]
 
 
 def _open_kb(exp: Experiment):

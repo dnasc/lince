@@ -126,7 +126,7 @@ class MemIndex:
         post = con.execute(f"""
             SELECT hash(tok) AS th, rid FROM (
               SELECT rowid AS rid, unnest({_TOKENS_SQL}) AS tok FROM labels) WHERE tok <> ''
-        """).fetchnumpy()
+        """).fetchnumpy()  # noqa: S608 (constants and sql_str literals)
         th = post["th"].astype(np.uint64)
         plid = np.searchsorted(rid, post["rid"]).astype(np.int32)  # rowid -> label id
         o = np.lexsort((plid, th))

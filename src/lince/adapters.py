@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .kb import RDF_TYPE, RDFS_LABEL, Config
+from .text import sql_list, sql_str
 
 WD = "http://www.wikidata.org/entity/"
 WDT = "http://www.wikidata.org/prop/direct/"
@@ -21,14 +22,14 @@ def wikidata5m(alias_file: str | Path, triples_files: list[str | Path]) -> str:
     with ``Settings(fuzzy_kind=LABEL)`` so the fuzzy second pass reads the
     same aliases.
     """
-    trip = "[" + ", ".join(f"'{Path(f).as_posix()}'" for f in triples_files) + "]"
-    alias = Path(alias_file).as_posix()
+    trip = sql_list(triples_files)
+    alias = sql_str(Path(alias_file).as_posix())
     types = ", ".join(f"'{p}'" for p in TYPE_PROPS)
     return f"""
     WITH al AS (
       SELECT split_part(line, chr(9), 1) AS q,
              string_split(line, chr(9))[2:] AS names
-      FROM read_csv('{alias}', columns={{'line': 'VARCHAR'}}, delim=chr(1)||chr(2)||chr(3)||chr(4), header=false,
+      FROM read_csv({alias}, columns={{'line': 'VARCHAR'}}, delim=chr(1)||chr(2)||chr(3)||chr(4), header=false,
                     quote='', escape='', auto_detect=false, max_line_size=16000000)
     ), names AS (
       SELECT q, unnest(list_distinct(names)) AS name FROM al
@@ -42,7 +43,7 @@ def wikidata5m(alias_file: str | Path, triples_files: list[str | Path]) -> str:
     SELECT '{WD}' || h, CASE WHEN r IN ({types}) THEN '{RDF_TYPE}' ELSE '{WDT}' || r END,
            '{WD}' || t, false
     FROM tr
-    """
+    """  # noqa: S608 (constants and sql_str literals)
 
 
 def ntriples_with_lang(files: list[str | Path]) -> str:
@@ -50,7 +51,7 @@ def ntriples_with_lang(files: list[str | Path]) -> str:
 
     Used by ``project.py`` so a build can keep only labels in the configured language.
     """
-    src = "[" + ", ".join(f"'{Path(f).as_posix()}'" for f in files) + "]"
+    src = sql_list(files)
     return rf"""
     WITH lines AS (
       SELECT line FROM read_csv({src}, columns={{'line': 'VARCHAR'}}, delim=chr(1)||chr(2)||chr(3)||chr(4),
@@ -66,4 +67,4 @@ def ntriples_with_lang(files: list[str | Path]) -> str:
            NOT (t.o LIKE '<%') AS is_lit,
            nullif(regexp_extract(t.o, '"@([A-Za-z0-9-]+)\s*$', 1), '') AS lang
     FROM parts WHERE t.s <> ''
-    """
+    """  # noqa: S608 (constants and sql_str literals)

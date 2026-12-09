@@ -1,0 +1,32 @@
+# cargo-deny (`make audit`): RustSec advisories, licences, duplicate crates, crate sources.
+
+[graph]
+all-features = true
+
+[advisories]
+# Unmaintained crates are reported but only direct dependencies fail the audit.
+unmaintained = "workspace"
+
+[licenses]
+# The licences the dependency tree uses today (every `A OR B` resolves to one of these).
+# Each must stay compatible with AGPL-3.0-only, the project's licence.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# lince_core is not published to crates.io; its licence is the project's.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Secrets in the staged changes. gitleaks is optional locally; `make secrets` scans the history.
+if command -v gitleaks >/dev/null 2>&1; then
+  exec gitleaks git --pre-commit --staged --no-banner --redact
+fi
+echo "pre-commit: gitleaks not installed, secret scan skipped: brew install gitleaks" >&2
+exit 0
