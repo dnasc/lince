@@ -20,7 +20,7 @@ class DisambiguateIn(BaseModel):
     text: str  # with <entity>…</entity> marks
 
 
-def create_app(
+def create_app(  # noqa: PLR0915
     kb: KnowledgeBase,
     settings: Settings | None = None,
     writable: bool = True,

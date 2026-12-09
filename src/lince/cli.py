@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import functools
 import json
 import os
 import sys
@@ -42,16 +43,9 @@ def _kb(args, read_only=False) -> KnowledgeBase:
 
 
 def _settings(args) -> Settings:
-    g = lambda k: getattr(args, k, _RANK_DEFAULTS[k])
+    given = {_RANK_TO_SETTING.get(k, k): getattr(args, k, v) for k, v in _RANK_DEFAULTS.items()}
     return Settings(
-        algorithm=g("algorithm"),
-        max_depth=g("max_depth"),
-        partial_names_k=g("partial_names_k"),
-        prior_k=g("prior_k"),
-        max_out_degree=g("max_out_degree"),
-        model_path=g("model"),
-        fuzzy_kind=LABEL if args.wikidata else ALT,
-        common_entities=args.wikidata,
+        **given, fuzzy_kind=LABEL if args.wikidata else ALT, common_entities=args.wikidata
     )
 
 
@@ -63,19 +57,19 @@ def _overrides(args) -> dict:
 
 
 def _ranking_args(p: argparse.ArgumentParser) -> None:
-    S = argparse.SUPPRESS
+    unset = argparse.SUPPRESS
     p.add_argument(
         "--algorithm",
-        default=S,
+        default=unset,
         choices=["hits", "pagerank", "coherence", "prior", "hybrid", "ranker"],
     )
-    p.add_argument("--max-depth", type=int, default=S)
-    p.add_argument("--max-out-degree", type=int, default=S, help="hub cap in BFS (ranker: 200)")
-    p.add_argument("--partial-names-k", type=int, default=S)
+    p.add_argument("--max-depth", type=int, default=unset)
+    p.add_argument("--max-out-degree", type=int, default=unset, help="hub cap in BFS (ranker: 200)")
+    p.add_argument("--partial-names-k", type=int, default=unset)
     p.add_argument(
-        "--prior-k", type=int, default=S, help="add top-k candidates by p(e|m) (ranker: 30)"
+        "--prior-k", type=int, default=unset, help="add top-k candidates by p(e|m) (ranker: 30)"
     )
-    p.add_argument("--model", default=S, help="CatBoost model for --algorithm ranker")
+    p.add_argument("--model", default=unset, help="CatBoost model for --algorithm ranker")
 
 
 def _project_args(p: argparse.ArgumentParser) -> None:
@@ -103,7 +97,7 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"error: {exc}") from exc
 
 
-def _main(argv: list[str] | None = None) -> None:
+def _main(argv: list[str] | None = None) -> None:  # noqa: PLR0915
     ap = argparse.ArgumentParser(prog="lince")
     ap.add_argument("--kb", default=None, help="DuckDB file (or use --project)")
     ap.add_argument("--wikidata", action="store_true", help="Wikidata ids (Wikidata5M KBs)")
@@ -550,7 +544,7 @@ def _serve_project(args, mmap: bool) -> None:
 def _project_command(args) -> None:
     from .project import ConfigError, ProjectError, build_project
 
-    log = lambda m: print(m, file=sys.stderr, flush=True)
+    log = functools.partial(print, file=sys.stderr, flush=True)
     try:
         if args.cmd == "build":
             only = [x for x in args.only.split(",") if x] if args.only else None

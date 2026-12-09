@@ -200,7 +200,7 @@ def predictions_table(docs: list[Document], preds, schema: pa.Schema) -> pa.Tabl
     return pa.Table.from_pylist(rows, schema=schema)
 
 
-def annotate_corpus(
+def annotate_corpus(  # noqa: PLR0915
     project: str | Path | Project,
     source: str | Path,
     out_dir: str | Path,

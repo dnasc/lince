@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import functools
 import json
 import os
 import threading
@@ -106,6 +107,10 @@ def _connect(path: str, read_only: bool, lock_timeout: float = 0.0) -> duckdb.Du
             time.sleep(0.05)
 
 
+def _scalar(con, sql: str):
+    return con.execute(sql).fetchone()[0]
+
+
 def _atomic_write(path: Path, text: str) -> None:
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(text)
@@ -168,7 +173,7 @@ class KnowledgeBase:
     def fingerprint(self) -> dict:
         """Content fingerprint for derived caches (version alone survives compaction)."""
         cur = self.con.cursor()
-        q = lambda sql: cur.execute(sql).fetchone()[0]
+        q = functools.partial(_scalar, cur)
         return {
             "version": q("SELECT coalesce(max(version), 0) FROM versions"),
             "entities": self.n_entities(),
@@ -186,7 +191,6 @@ class KnowledgeBase:
     def index(self) -> MemIndex | None:
         return self._index
 
-    # ----- build ------------------------------------------------------------------------------
     def ingest(self, files: Sequence[str | Path], note: str = "initial load") -> dict:
         """Bulk-load N-Triples files (gzip ok) into an empty KB and build the CSR."""
         src = "[" + ", ".join(f"'{Path(f).as_posix()}'" for f in files) + "]"
@@ -324,7 +328,6 @@ class KnowledgeBase:
                 pass
         return g
 
-    # ----- versions ---------------------------------------------------------------------------
     @property
     def graph(self) -> GraphVersion:
         if self._graph is None:
@@ -336,7 +339,7 @@ class KnowledgeBase:
     def version(self) -> int:
         return self.graph.version
 
-    def apply_delta(
+    def apply_delta(  # noqa: PLR0915
         self,
         added: Iterable[str | Path] = (),
         removed: Iterable[str | Path] = (),
@@ -760,7 +763,6 @@ class KnowledgeBase:
                 "seconds": round(time.time() - t0, 3),
             }
 
-    # ----- lookups used by disambiguation -----------------------------------------------------
     def _sql_search_exact(self, queries: Sequence[str], kind: int) -> list[list[tuple[int, str]]]:
         """Labels whose normalised key equals the query's key (an index lookup).
 
@@ -814,7 +816,7 @@ class KnowledgeBase:
         # one statement for all mentions: DuckDB's fixed per-query cost (~4-5 ms on a
         # 69M-row posting table) dominates single-mention lookups
         qi_l, rare_l, toks_l, lo_l, hi_l = [], [], [], [], []
-        for qi, (q, ts) in enumerate(zip(queries, qtoks)):
+        for qi, (q, ts) in enumerate(zip(queries, qtoks, strict=True)):
             if not ts or any(t not in df for t in ts):
                 continue  # a token absent from every label: no label can contain them all
             lo, hi = 0, 1 << 30
@@ -890,7 +892,6 @@ class KnowledgeBase:
             out[i] = (r[0] if len(r) == 1 else i, i in disamb, tflag.get(i, TYPE_NONE))
         return out
 
-    # ----- mention prior p(e|m) -----------------------------------------------------------------
     def load_pem(
         self, parquet: str | Path, min_count: float = 0, prefix: str | None = None
     ) -> dict:
@@ -1050,7 +1051,6 @@ class KnowledgeBase:
             ).fetchall()
         }
 
-    # ----- info -------------------------------------------------------------------------------
     def n_entities(self) -> int:
         return int(self.con.execute("SELECT coalesce(max(id), -1) + 1 FROM entities").fetchone()[0])
 
@@ -1058,7 +1058,7 @@ class KnowledgeBase:
         if self._released and self._con is None:  # no SQL: answer from the served snapshot
             g = self.graph
             return {"entities": g.n, "graph_edges": g.n_edges(), "version": g.version}
-        q = lambda s: self.con.execute(s).fetchone()[0]
+        q = functools.partial(_scalar, self.con)
         return {
             "entities": self.n_entities(),
             "labels": q("SELECT count(*) FROM labels"),

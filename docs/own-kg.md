@@ -385,7 +385,7 @@ Wikipedia leads and its types from the Wikidata class graph. For your KG:
 ## 9. What still assumes Wikidata or English
 
 * `scripts/build_pem.py` (ReFinED LMDB), `build_coarse_types.py` (Wikidata seed classes), `build_types.py`
-  (LMDB subclass dump), `build_team_flags.py`, `train_typer.py`, `train_gnn.py`, `fetch_*` and the `--wikidata`
+  (LMDB subclass dump), `build_team_flags.py`, `train_typer.py`, `train_gnn.py` and the `--wikidata`
   flag are Wikidata5M-specific. Project builds use the generic equivalents in `lince.build` and
   `lince.prior`.
 * The mention typer (`type_path`), team flags (`team_path`) and the GNN (`gnn_path`) are not part of the

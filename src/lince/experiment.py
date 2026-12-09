@@ -43,9 +43,11 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
+from .disambiguate import Settings, model_card_path
 from .featcache import DEFAULT_ROOT, IGNORED_FIELDS, SLICE_FIELDS, FeatureStore, Table, merge_slice
 from .features import SECOND_COLUMNS, feature_columns, switch_off, switch_on
 
@@ -68,7 +70,7 @@ class ExperimentError(ValueError):
 @dataclass
 class Variant:
     name: str
-    settings: object  # Settings (drop_features expresses the column selection)
+    settings: Settings  # drop_features expresses the column selection
     ops: tuple[str, ...] = ()
     loss: str | None = None
     catboost: dict = field(default_factory=dict)
@@ -100,13 +102,11 @@ class Experiment:
     second_folds: int = 5
 
 
-def _tuple(v):
+def _tuple(v: Any) -> Any:
     return tuple(_tuple(x) for x in v) if isinstance(v, list) else v
 
 
 def _settings_from(d: dict):
-    from .disambiguate import Settings
-
     known = Settings.__dataclass_fields__
     bad = sorted(set(d) - set(known))
     if bad:
@@ -117,8 +117,6 @@ def _settings_from(d: dict):
 def base_settings(base: dict, project: str | None = None):
     """``Settings`` of the experiment's base: model card, project profile, or plain field values."""
     import dataclasses as dc
-
-    from .disambiguate import Settings, model_card_path
 
     d: dict = {}
     if "card" in base:
@@ -155,7 +153,7 @@ def extraction_id(s) -> str:
     return hashlib.sha1(json.dumps(d, sort_keys=True, default=str).encode()).hexdigest()[:10]
 
 
-def _parse_variant(item, base, artefacts) -> Variant:
+def _parse_variant(item: str | dict[str, Any], base, artefacts) -> Variant:
     if isinstance(item, str):
         item = {"change": item}
     if not isinstance(item, dict):
@@ -196,8 +194,6 @@ def _parse_second(spec, name: str) -> tuple[str, ...]:
 
 
 def _settings_from_partial(d: dict) -> dict:
-    from .disambiguate import Settings
-
     bad = sorted(set(d) - set(Settings.__dataclass_fields__))
     if bad:
         raise ExperimentError(f"unknown Settings fields: {bad}")

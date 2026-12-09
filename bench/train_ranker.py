@@ -46,7 +46,7 @@ def build(
     """(X, y, groups, keys, segs): segs lists (first row, last row, pairs) per document with candidates.
 
     Thin wrapper over ``lince.featcache.FeatureStore`` (content-hash cache in .tmp/featcache,
-    one superset table per split sliced by column); kept for ``bench/neural_extract.py``."""
+    one superset table per split sliced by column)."""
     store = getattr(kb, "_featstore", None)
     if store is None:
         store = kb._featstore = FeatureStore(kb)

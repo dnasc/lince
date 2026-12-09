@@ -1,7 +1,7 @@
 #!/bin/sh
 # Stage-2 ablation batch: attention with / without the hand-crafted collective features.
 cd "$(dirname "$0")" || exit 1
-PY=/Users/daniel/Documents/projects/data-ml/lince/.venv/bin/python
+PY="${PY:-uv run python}"
 J=../../.tmp/s2.jsonl
 C="--budget 6000 --epochs 20 --cosine"
 $PY nn.py --arch attn --feats local --emb gnn --seeds 1 $C --tag attn_local_gnn --json $J

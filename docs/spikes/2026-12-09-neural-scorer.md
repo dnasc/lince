@@ -5,7 +5,7 @@ GBDT and its graph features? Answer: no. Status: done, no-go. Date 2026-12-09 (c
 `8391941`; moved here from `bench/results/neural/summary.md`).
 
 Verdict: **no-go** for replacing the GBDT + graph features with a learned collective architecture trained on AIDA alone.
-Raw runs: `bench/results/neural/runs.jsonl`. Code: `spike/neural/`, `bench/neural_extract.py`.
+Raw runs: `bench/results/neural/runs.jsonl`. Code: `research/neural-scorer/`; the feature tables came from `bench/neural_extract.py`, archived in git history (issue #21).
 
 Setup: same candidates and stage-2 feature tables as config D (testa rebuilt bit-identical to the cache). Gold-in-candidates ceiling 98.9 testa / 97.9 testb. Selection on testa only; testb printed per run but not used for choices. 2–3 seeds.
 
