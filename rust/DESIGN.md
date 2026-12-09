@@ -58,8 +58,15 @@ graph_mode=fast, max_out_degree=200, kge=fastrp64`.
    kge_coh_w, kge_gap), HITS/PageRank columns are zero in fast mode.
 7. Stage-2 features (`FEATURES`) → GBDT → argmax per mention (ties: candidate insertion order).
 
-Deltas: phase 1 handles the base snapshot only and refuses (falls back to Python) when the
-index overlay or graph delta is non-empty; porting the overlay comes after parity.
+Deltas: the engine reads flat arrays only. For a KB with a delta, Python folds the overlay into them
+(`MemIndex.merged`: removed rows leave the key/posting arrays, new rows take the next label ids and are
+inserted into the sorted key and posting arrays, fact/URI arrays grow to the new entity count;
+`GraphVersion.csr_arrays`: base CSR with only the touched rows replaced) and builds a new `Engine` from them.
+`rust_engine.VersionedEngine` keeps one engine per `(kb.graph, kb.index)` pair and swaps it by reference after
+`kb.refresh()` publishes a new version; with nothing changed `get()` is an identity comparison. Static
+per-entity arrays (dense, KGE, coarse types, team flags) are not extended by a delta: the engine reads missing
+rows as zero (no description, no vector, unknown type) and `lince refresh` pads them. Rebuild beat a Rust-side
+overlay (see `docs/decisions.md`, 2026-12-09, Rust engine and deltas).
 
 ## Phases and acceptance
 

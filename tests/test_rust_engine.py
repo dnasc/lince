@@ -109,17 +109,6 @@ def test_synthetic_edge_cases(tmp_path):
         eng = make_engine(kb, prior_k=30)
         check(eng, d, doc)
     assert np.all(kb.in_degree() >= 0)
-    # with an overlay the wrapper refuses
-    (tmp_path / "add.nt").write_text("")
-    from tests.test_kb import LABEL as LABEL_P
-    from tests.test_kb import O, R, nt
-
-    (tmp_path / "add.nt").write_text(
-        nt([(R + "Z1", LABEL_P, "@Zeta"), (R + "Z1", O + "rel", R + "E1")])
-    )
-    kb.apply_delta(added=[tmp_path / "add.nt"])
-    with pytest.raises(ValueError):
-        make_engine(kb)
     assert WORDS
 
 
@@ -440,3 +429,58 @@ def test_fast_paths_identical(real_kb):
     assert again == first and batch == first
     assert stats["phase"]["hits"] > 0 and stats["prior"]["hits"] > 0
     assert max(np.abs(a - b).max() for a, b in zip(qref, qfast)) <= 1e-6
+
+
+def test_candidates_match_python_through_deltas(tmp_path):
+    from lince.rust_engine import VersionedEngine
+    from tests.test_kb import ALT as ALT_P
+    from tests.test_kb import LABEL as LABEL_P
+    from tests.test_kb import O, R, nt
+
+    kb, triples, rng = make_kb(tmp_path)
+    kb.load_index(cache=None)
+    ve = VersionedEngine(kb, lambda: make_engine(kb, prior_k=30))
+    texts = [
+        "Berlin and New York met Saint Louis in Lake City, Paris rivers",
+        "Zeta Berlin Hampshire; New Yorks; Nova City River; Saint Zeta; berlin's",
+        "Louis and Lake near Paris City and Zeta Zeta River",
+    ]
+    docs = []
+    for text in texts:
+        words, pos = [], 0
+        for w in text.replace(",", "").replace(";", "").split(" "):
+            at = text.index(w, pos)
+            words.append((at, at + len(w)))
+            pos = at + len(w)
+        spans = words + [(0, len(text))] + [(a, b) for (a, _), (_, b) in zip(words, words[1:])]
+        docs.append(doc_from(text, spans))
+    d = Disambiguator(kb, SETTINGS)
+    seen = [ve.get()]
+    for step in range(4):
+        rem = rng.sample([t for t in triples if t[1] not in (O + "rel",)], 25)
+        add = [
+            (R + f"N{step}_{i}", LABEL_P, "@" + " ".join(rng.sample([*WORDS, "Zeta", "Nova"], 2)))
+            for i in range(15)
+        ]
+        add += [(R + f"N{step}_0", ALT_P, "@Zeta"), (R + f"N{step}_1", O + "rel", R + "E1")]
+        add += [(R + f"E{rng.randrange(300)}", O + "wikiPageRedirects", R + f"N{step}_0")]
+        add += rem[:3]
+        (tmp_path / "rem.nt").write_text(nt(rem), encoding="utf-8")
+        (tmp_path / "add.nt").write_text(nt(add), encoding="utf-8")
+        kb.apply_delta(
+            added=[tmp_path / "add.nt"],
+            removed=[tmp_path / "rem.nt"],
+            delete_entities=[R + f"E{step + 10}"],
+        )
+        triples = [t for t in triples if t not in rem] + add
+        eng = ve.get()
+        assert ve.get() is eng  # nothing changed: the same snapshot
+        seen.append(eng)
+        d = Disambiguator(kb, SETTINGS)
+        for doc in docs:
+            check(eng, d, doc)
+    assert len({id(e) for e in seen}) == 5
+    kb.compact()
+    d = Disambiguator(kb, SETTINGS)
+    for doc in docs:
+        check(ve.get(), d, doc)

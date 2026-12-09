@@ -111,3 +111,37 @@ a way to learn the version).
 
 Reopen if: the per-request read shows up in latency (move to a timed poll), deltas grow so large that
 replaying JSON is slower than reloading, or the Rust engine (issue 13) needs the delta in another form.
+
+## 2026-12-09: The Rust engine serves a delta by rebuilding its snapshot, not by overlaying it
+
+Status: active
+
+Question: how does `lince_core.Engine` serve a KB whose index has an overlay and whose CSR has
+additions and tombstones (issue 13), and how does a worker's engine follow `kb.refresh()`? Chosen:
+fold the delta into flat arrays in Python and build a new `Engine` per KB version.
+
+- `MemIndex.merged()` keeps base label ids stable, drops removed rows from the key and posting arrays
+  and appends new rows (ids after the base); facts and URIs grow to the new entity count.
+  `GraphVersion.csr_arrays()` copies the base CSR once and rewrites only the touched rows.
+- `VersionedEngine.get()` calls `kb.refresh()`, compares the `(graph, index)` objects with the ones its engine was
+  built from and rebuilds on a difference; the swap is one reference assignment, so requests holding the
+  old engine finish on it. `lince annotate` goes through it; the refusals for a delta are gone (the other
+  refusals, e.g. `graph_mode`, stay).
+- Static per-entity arrays are read as zero beyond their length (the engine already did); refreshing them
+  is issue 12.
+
+Evidence: `bench/rust_deltas.py`. Toy KG with the repo delta: 110 430 docs/s before, 112 634 after (1 thread, the
+same value within noise because the engine is the same code over flat arrays); pickup 1.8 ms (whole engine,
+ranker JSON included); `get()` with nothing changed 0.4 us. Synthetic 500 000 entities / 1 M labels / 2.5 M
+edges, delta of 1 000 entities: index merge 6 ms, CSR patch 9 ms, in-degree 12 ms; delta of 20 000: 34, 166
+and 25 ms (the CSR patch loops over touched rows in Python). Parity: `test_candidates_match_python_through_deltas`
+(candidates, seeds, priors, per-candidate flags equal to `Disambiguator` after four rounds of add, remove,
+`delete_entities` and compaction), `test_rust_engine_matches_python` (toy `lince annotate`, Rust equals Python after the
+delta and predicts the new entities), `test_memindex_matches_sql_through_deltas` and `test_delta_equals_rebuild`
+(merged arrays equal SQL and a rebuilt CSR). Rejected: a Rust-side overlay (two lookups per posting list and
+key, tombstone checks in the BFS, a second code path to keep equal to Python, to save a rebuild that costs
+tens of milliseconds); it would also make every query pay for the delta forever.
+
+Reopen if: the rebuild at Wikidata5M scale (about 13 M labels, 21 M edges, not measured; the copies scale
+linearly) is too slow for the delta rate, or two engine snapshots at once do not fit in memory (the merged
+arrays are copies, about the size of the key, posting and text arrays while the old engine is in use).
