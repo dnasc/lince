@@ -22,9 +22,18 @@ import scipy.sparse as sp
 from .dense import DenseIndex, encoder
 from .etypes import TYPE_FEATURES, MentionTyper, TypeIndex, encode_mentions, type_columns
 from .fastcoh import candidate_coherence, candidate_relation
+from .features import (
+    BASE_COLUMNS,
+    CHEAP_COLUMNS,
+    COREF_COLUMNS,
+    DOC_COLUMNS,
+    SECOND_COLUMNS,
+    TEAM_COLUMNS,
+    feature_columns,
+)
 from .gnn import GNN_FEATURES, GnnIndex, gnn_columns
 from .graph import GraphVersion, Subgraph, bfs_subgraph, coherence, hits, pagerank
-from .graphfeat import GROUPS, GraphAux, TypeProfile, mw_relatedness, ppr_mass, type_coherence
+from .graphfeat import GraphAux, TypeProfile, mw_relatedness, ppr_mass, type_coherence
 from .kb import ALT, LABEL, TYPE_OTHER, KnowledgeBase
 from .nif import Document, Mention
 from .text import clean_corporation_affix, heuristic_expansion, ngram_similarity, preprocess
@@ -100,7 +109,8 @@ class Settings:
     ppr_iters: int = 8
     ppr_alpha: float = 0.85
     tcoh_path: str = "data/kb/types"  # class index for graph_extra "tc" (type coherence through class nodes)
-    # ablation: feature names removed from the ranker input (the model then has fewer columns)
+    # ablation: columns or feature groups ("graph", "-gnn"; see features.py) removed from the ranker input
+    # (the model then has fewer columns)
     drop_features: tuple[str, ...] = ()
 
 
@@ -495,32 +505,19 @@ class Disambiguator:
         return out
 
     # ----- learned ranker -------------------------------------------------------------------------
-    FEATURES = (
-        "prior", "log_prior", "prior_rank", "prior_rel", "src_exact", "src_fuzzy", "src_prior",
-        "src_partial", "string_sim", "coherence", "hits_auth", "local_pagerank", "log_indegree",
-        "n_candidates", "mention_chars", "mention_tokens", "n_mentions", "indegree_rank", "coherence_gap",
-        "entity_coarse", "mention_tag", "type_match",
-        "dense_sim", "dense_rank", "dense_gap", "has_description", "src_dense",
-        "kge_coh", "kge_coh_w", "kge_gap",
-    )
-    COREF_FEATURES = ("coref_has", "coref_cand", "coref_prior", "coref_rank", "coref_added", "coref_tokens")
-    TEAM_FEATURES = ("cand_is_team", "mention_team_share", "doc_sportiness", "doc_digits")
-    DOC_FEATURES = ("doc_sim", "doc_sim_gap")
+    FEATURES = BASE_COLUMNS
+    COREF_FEATURES = COREF_COLUMNS
+    TEAM_FEATURES = TEAM_COLUMNS
+    DOC_FEATURES = DOC_COLUMNS
     GNN_FEATURES = GNN_FEATURES
     TYPE_FEATURES = TYPE_FEATURES
-    SECOND_FEATURES = ("s1", "s1_gap", "p1", "coh2", "coh2_gap", "kge2", "kge2_gap", "type_agree", "team_agree")
+    SECOND_FEATURES = SECOND_COLUMNS
     TAGS = ("NONE", "PER", "LOC", "ORG", "MISC")  # same codes as KnowledgeBase.COARSE
 
     def feature_names(self, stage: str = "full") -> tuple[str, ...]:
-        """Columns of the first-pass ranker ("full") or of the second-pass ranker ("second")."""
-        names = (self.FEATURES + (self.COREF_FEATURES if self.s.coref else ())
-                 + (self.TEAM_FEATURES if self.s.team_path else ())
-                 + (self.TYPE_FEATURES if self.s.type_path else ())
-                 + (self.DOC_FEATURES if self.s.doc_context else ())
-                 + (self.GNN_FEATURES if self.s.gnn_path else ()))
-        names += tuple(f for grp in GROUPS if grp in self.s.graph_extra for f in GROUPS[grp])
-        names += self.SECOND_FEATURES if stage == "second" else ()
-        return tuple(f for f in names if f not in self.s.drop_features)
+        """Columns of the first-pass ranker ("full") or of the second-pass ranker ("second"),
+        from the group registry (features.py); ``Settings.drop_features`` takes columns or groups."""
+        return feature_columns(self.s, stage)
 
     def _model(self):
         if getattr(self, "_cb", None) is not None:
@@ -558,12 +555,7 @@ class Disambiguator:
         return self._cb2
 
     # features computable before the graph step (used by the stage-1 pruning model)
-    CHEAP_FEATURES = (
-        "prior", "log_prior", "prior_rank", "prior_rel", "src_exact", "src_fuzzy", "src_prior",
-        "src_partial", "string_sim", "log_indegree", "n_candidates", "mention_chars", "mention_tokens",
-        "n_mentions", "indegree_rank", "entity_coarse", "mention_tag", "type_match",
-        "dense_sim", "dense_rank", "dense_gap", "has_description", "src_dense",
-    )
+    CHEAP_FEATURES = CHEAP_COLUMNS
 
     @staticmethod
     def _groups(cm: np.ndarray):
