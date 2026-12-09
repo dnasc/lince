@@ -15,7 +15,7 @@ RS_FILE_LIMIT = 800
 PY_FILE_EXCEPTIONS = {
     "src/lince/cli.py": 644,
     "src/lince/disambiguate.py": 1222,
-    "src/lince/experiment.py": 792,
+    "src/lince/experiment.py": 788,
     "src/lince/kb.py": 1075,
     "src/lince/project.py": 1117,
 }

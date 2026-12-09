@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from rdflib import Graph, Namespace, URIRef
+from rdflib import Graph, Namespace
+from rdflib.term import Node
 
 NIF = Namespace("http://persistence.uni-leipzig.org/nlp2rdf/ontologies/nif-core#")
 ITS = Namespace("http://www.w3.org/2005/11/its/rdf#")
@@ -51,7 +52,7 @@ class Document:
 def read_nif(path: str | Path) -> list[Document]:
     g = Graph()
     g.parse(str(path), format="turtle")
-    docs: dict[URIRef, Document] = {}
+    docs: dict[Node, Document] = {}
     for ctx, text in g.subject_objects(NIF.isString):
         docs[ctx] = Document(str(ctx), str(text))
     for phrase, ctx in g.subject_objects(NIF.referenceContext):
@@ -64,7 +65,7 @@ def read_nif(path: str | Path) -> list[Document]:
             continue
         gold = g.value(phrase, ITS.taIdentRef)
         doc = docs[ctx]
-        b, e = int(begin), int(end)
+        b, e = int(str(begin)), int(str(end))  # Literal is a str: same parse
         docs[ctx].mentions.append(
             Mention(
                 b,
