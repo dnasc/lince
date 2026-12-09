@@ -1,0 +1,102 @@
+{
+ "date": "2026-12-08",
+ "machine": "Apple Silicon Mac, 16GB, CPU (MPS for ReFinED), loaded by other processes (load avg 6-13 during runs)",
+ "setting": "D2KB, gold mentions given, AIDA-CoNLL testb, 231 docs",
+ "ours": {
+  "accuracy_in_kb": 0.869,
+  "mentions_in_kb": 4420,
+  "accuracy_all_mentions": 0.8568,
+  "mentions_all": 4483,
+  "docs_per_s_1thread_cpu_min_of_3": 18.3,
+  "load_avg_at_run": [
+   13.2,
+   8.8,
+   9.7
+  ],
+  "note": "bench/throughput.py, excludes KB/index load"
+ },
+ "refined_wikipedia_model_with_numbers_cpu": {
+  "system": "ReFinED",
+  "model": "wikipedia_model_with_numbers",
+  "device": "cpu",
+  "entity_set": "wikipedia",
+  "docs": 231,
+  "model_load_s": 12.6,
+  "run_s": [
+   38.9,
+   23.0
+  ],
+  "docs_per_s_best": 10.039,
+  "loadavg_end": [
+   7.5107421875,
+   9.8505859375,
+   12.57080078125
+  ],
+  "mentions_all": 4483,
+  "accuracy_all_mentions": 0.8314,
+  "mentions_in_kb": 4420,
+  "accuracy_in_kb": 0.8373,
+  "none_predictions": 605
+ },
+ "refined_wikipedia_model_with_numbers_mps": {
+  "system": "ReFinED",
+  "model": "wikipedia_model_with_numbers",
+  "device": "mps",
+  "entity_set": "wikipedia",
+  "docs": 231,
+  "model_load_s": 13.1,
+  "run_s": [
+   21.7,
+   12.6
+  ],
+  "docs_per_s_best": 18.326,
+  "loadavg_end": [
+   5.97265625,
+   9.044921875,
+   12.11474609375
+  ],
+  "mentions_all": 4483,
+  "accuracy_all_mentions": 0.8314,
+  "mentions_in_kb": 4420,
+  "accuracy_in_kb": 0.8373,
+  "none_predictions": 605
+ },
+ "refined_aida_model_cpu": {
+  "system": "ReFinED",
+  "model": "aida_model",
+  "device": "cpu",
+  "entity_set": "wikipedia",
+  "docs": 231,
+  "model_load_s": 466.6,
+  "run_s": [
+   27.5
+  ],
+  "docs_per_s_best": 8.391,
+  "loadavg_end": [
+   7.14404296875,
+   6.79833984375,
+   9.30126953125
+  ],
+  "mentions_all": 4483,
+  "accuracy_all_mentions": 0.9239,
+  "mentions_in_kb": 4420,
+  "accuracy_in_kb": 0.9303,
+  "none_predictions": 648
+ },
+ "dbpedia_spotlight": {
+  "status": "NOT RUN",
+  "reason": "docker works (image pulled, amd64 under emulation) but model download host downloads.dbpedia.org and public api.dbpedia-spotlight.org refused connections (port 80/443) on 2026-12-08; databus SPARQL in spotlight.sh also failed. Script bench/compare_spotlight.py is written but untested."
+ },
+ "caveats": [
+  "ReFinED run with entity_set=wikipedia (6.2M entities, gives QIDs via wikidata_entity_id); the full wikidata entity set needs >35 GB of downloads (exceeds budget).",
+  "aida_model is fine-tuned on AIDA train: not comparable; wikipedia_model_with_numbers is not AIDA-tuned (but pretrained on Wikipedia anchors).",
+  "ReFinED returns no entity for ~13% of mentions (counted wrong); our KB (Wikidata5M) covers 4420/4483 gold; ReFinED's candidate set is Wikipedia-wide.",
+  "Throughput: ReFinED excludes model load; process_text per doc single process; ours in-process excluding KB load.",
+  "Our pipeline: no AIDA fine-tuning of the linker? (check ranker training data before claiming)"
+ ],
+ "setup": {
+  "refined_disk_gb": "13 (wikipedia_model_with_numbers ~9 + aida_model ~4.5 incl. 3.8GB embeddings)",
+  "refined_install": "uv venv py3.10, pip install from GitHub; needed transformers==4.40.2, numpy<2",
+  "aida_model_first_load_s": 466.6
+ }
+}
