@@ -100,7 +100,7 @@ _NON_ALNUM = re.compile(r"[\W_]+", re.UNICODE)
 def label_key(text: str) -> str:
     """Exact-match key: accents stripped, lower-cased, letters and digits only.
 
-    Must agree with ``kb._KEY_SQL``. Equal ``preprocess`` outputs imply equal keys.
+    Must agree with ``kbschema.KEY_SQL``. Equal ``preprocess`` outputs imply equal keys.
     """
     folded = unicodedata.normalize("NFKD", text)
     folded = "".join(c for c in folded if not unicodedata.combining(c)).lower()
@@ -211,3 +211,18 @@ def sql_str(value: object) -> str:
 def sql_list(values: Iterable[str | Path]) -> str:
     """``['a', 'b']``: the file list DuckDB readers take."""
     return "[" + ", ".join(sql_str(Path(v).as_posix()) for v in values) + "]"
+
+
+MAX_DESCRIPTION_CHARS = 400
+
+
+def truncate_description(text: str, max_chars: int = MAX_DESCRIPTION_CHARS) -> str:
+    """Cut at ``max_chars``, preferring a word boundary."""
+    if len(text) <= max_chars:
+        return text
+    cut = text[:max_chars]
+    if text[max_chars] != " ":
+        i = cut.rfind(" ")
+        if i > max_chars // 2:
+            cut = cut[:i]
+    return cut.rstrip()

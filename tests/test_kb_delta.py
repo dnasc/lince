@@ -224,6 +224,55 @@ def test_follower_replays_delta_and_refuses_compaction(tmp_path):
     kb.close()
 
 
+def test_artefact_hooks_are_injected(tmp_path):
+    """Writer and follower hand a record's patch to ``on_patch``; a lost record calls ``on_reset``."""
+    make_kb(tmp_path).close()
+    path = tmp_path / "kb.duckdb"
+    seen = []
+
+    def hooks(who):
+        return {
+            "on_patch": lambda kb, patch: seen.append((who, "patch", patch["n"])),
+            "on_reset": lambda kb: seen.append((who, "reset", kb.version)),
+        }
+
+    follower = KnowledgeBase(path, read_only=True, **hooks("follower"))
+    follower.load_index()
+    follower.follow()
+    writer = KnowledgeBase(path, **hooks("writer"))
+    out = writer.apply_delta(
+        added=[_nt_file(tmp_path, NEW_NT)],
+        refresher=lambda kb, version, n, touched: ({"n": n}, {"touched": len(touched)}),
+    )
+    n = writer.n_entities()
+    assert out["refresh"] == {"touched": 2} and (writer.refresh_log() or {})["touched"] == 2
+    assert follower.refresh() and follower.version == 1
+    assert seen == [("writer", "patch", n), ("follower", "patch", n)]
+
+    def failing(kb, version, n, touched):
+        raise ValueError("boom")
+
+    out = writer.apply_delta(
+        added=[_nt_file(tmp_path, f'<{R}Kiel> <{LABEL}> "Kiel"@en .\n')], refresher=failing
+    )
+    assert out["refresh"] == {"error": "ValueError: boom"}
+    writer.close()
+    (tmp_path / "kb.duckdb.deltas" / "v00000002.json").unlink()
+    assert follower.refresh() and follower.version == 2
+    assert seen[2:] == [("follower", "reset", 2)]
+    assert not follower.refresh()
+    follower.close()
+
+
+def test_truncate_description_prefers_a_word_boundary():
+    from lince.text import truncate_description
+
+    assert truncate_description("short") == "short"
+    assert truncate_description("alpha beta gamma", max_chars=12) == "alpha beta"
+    assert truncate_description("alpha beta gamma", max_chars=11) == "alpha beta"
+    assert truncate_description("abcdefghijklmnop", max_chars=8) == "abcdefgh"
+
+
 def _nt_file(tmp_path, text):
     f = tmp_path / f"extra{time.monotonic_ns()}.nt"
     f.write_text(text, encoding="utf-8")

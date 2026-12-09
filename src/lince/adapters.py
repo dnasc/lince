@@ -47,7 +47,7 @@ def wikidata5m(alias_file: str | Path, triples_files: list[str | Path]) -> str:
 
 
 def ntriples_with_lang(files: list[str | Path]) -> str:
-    """N-Triples (gzip ok) as ``(s, p, o, is_lit, lang)``: like ``kb._PARSE_NT`` plus the language tag.
+    """N-Triples (gzip ok) as ``(s, p, o, is_lit, lang)``: like ``kbschema.PARSE_NT`` plus the language tag.
 
     Used by ``project.py`` so a build can keep only labels in the configured language.
     """

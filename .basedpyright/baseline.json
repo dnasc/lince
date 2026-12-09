@@ -294,6 +294,16 @@
                 }
             }
         ],
+        "./src/lince/ingest.py": [
+            {
+                "code": "reportGeneralTypeIssues",
+                "range": {
+                    "startColumn": 11,
+                    "endColumn": 80,
+                    "lineCount": 1
+                }
+            }
+        ],
         "./src/lince/kb.py": [
             {
                 "code": "reportOptionalSubscript",
@@ -312,26 +322,10 @@
                 }
             },
             {
-                "code": "reportOptionalSubscript",
-                "range": {
-                    "startColumn": 30,
-                    "endColumn": 78,
-                    "lineCount": 1
-                }
-            },
-            {
                 "code": "reportAttributeAccessIssue",
                 "range": {
                     "startColumn": 46,
                     "endColumn": 49,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportGeneralTypeIssues",
-                "range": {
-                    "startColumn": 15,
-                    "endColumn": 84,
                     "lineCount": 1
                 }
             },
@@ -498,6 +492,16 @@
                 "range": {
                     "startColumn": 35,
                     "endColumn": 42,
+                    "lineCount": 1
+                }
+            }
+        ],
+        "./src/lince/versions.py": [
+            {
+                "code": "reportOptionalSubscript",
+                "range": {
+                    "startColumn": 14,
+                    "endColumn": 62,
                     "lineCount": 1
                 }
             }

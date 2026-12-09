@@ -14,7 +14,6 @@ RS_FILE_LIMIT = 800
 
 PY_FILE_EXCEPTIONS = {
     "src/lince/experiment.py": 788,
-    "src/lince/kb.py": 1075,
     "src/lince/project.py": 1117,
 }
 
@@ -34,9 +33,6 @@ FUNCTION_EXCEPTIONS = {
     "src/lince/experiment.py:run_experiment": 128,
     "src/lince/experiment.py:summarise": 70,
     "src/lince/features.py:_leaf": 88,
-    "src/lince/kb.py:KnowledgeBase._remove": 64,
-    "src/lince/kb.py:KnowledgeBase._sql_search_tokens": 62,
-    "src/lince/kb.py:KnowledgeBase.apply_delta": 118,
     "src/lince/memindex.py:MemIndex.merged": 82,
     "src/lince/project.py:Builder._kb": 86,
     "src/lince/project.py:Project.refresh": 85,
