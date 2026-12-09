@@ -178,7 +178,9 @@ context, learned ranker); they are not ports.
 - The Python `Disambiguator` and the Rust `Engine` produce identical predictions (parity tests on
   AIDA testb). For a KB with a delta, Python folds the overlay into flat arrays and the Rust engine
   is rebuilt per KB version (`rust_engine.VersionedEngine`; `docs/decisions.md`, 2026-12-09, "The
-  Rust engine serves a delta by rebuilding its snapshot").
+  Rust engine serves a delta by rebuilding its snapshot"), and again when a `refresh` delta's rows
+  land; the rebuild folds the dense and FastRP row overlays into the arrays Python then reads too
+  (2026-12-09, "The Rust engine reads refreshed rows from the folded overlay").
 - Every optional signal is behind a setting that defaults off. Model cards pin the feature list
   and the artefact fingerprints, so a model never runs with features it was not trained on.
 - The Rust engine does not compute the GNN, global PageRank/PPR or fine-type columns, so it

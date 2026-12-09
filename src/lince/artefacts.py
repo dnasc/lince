@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import os
+import threading
 from pathlib import Path
 from typing import cast
 
@@ -53,8 +54,17 @@ class PatchedRows:
         return out[0] if scalar else out
 
     def __array__(self, dtype=None, copy=None):
-        out = self[np.arange(self.n)]
+        out = self.materialize()
         return out if dtype is None else out.astype(dtype)
+
+    def materialize(self) -> np.ndarray:
+        """The patched array as one contiguous copy (a block copy of the base, then the rows)."""
+        out = np.empty(self.shape, dtype=self.dtype)
+        nb = len(self.base)
+        out[:nb] = self.base
+        out[nb:] = 0
+        out[self.ids] = self.rows
+        return out
 
 
 def _key(path: str | Path) -> str:
@@ -106,6 +116,39 @@ def patched(base, ids, rows, n) -> np.ndarray:
 
 
 _PAGERANK: dict[str, tuple[int, dict[int, float]]] = {}
+_LOCK = threading.Lock()
+_generation = 0
+
+
+def generation() -> int:
+    """Bumped by every ``apply_patch`` and ``reset``: a snapshot built before it lacks those rows."""
+    return _generation
+
+
+def _bump() -> None:
+    global _generation
+    with _LOCK:
+        _generation += 1
+
+
+def solid_dense(path: str | Path):
+    """``DenseIndex.load(path)`` with any row overlay folded into plain arrays, for the Rust engine.
+
+    The folded index replaces the cached one, so Python reads the same buffer the engine holds and
+    the overlay's base is freed once the previous engine is dropped: one copy per refresh delta, not
+    one per engine. A patch that lands meanwhile keeps its own entry (the caller rebuilds on the
+    bumped ``generation``)."""
+    from .dense import _INDEXES, DenseIndex
+
+    di = DenseIndex.load(path)
+    if not isinstance(di.vectors, PatchedRows) and not isinstance(di.has, PatchedRows):
+        return di
+    solid = DenseIndex(np.asarray(di.vectors), np.asarray(di.has), di.card)
+    with _LOCK:
+        for key, cur in list(_INDEXES.items()):
+            if cur is di:
+                _INDEXES[key] = solid
+    return solid
 
 
 def overlay_pagerank(base: np.ndarray, graph_dir: str | Path) -> np.ndarray:
@@ -128,13 +171,14 @@ def apply_patch(kb, patch: dict) -> None:
     for d, p in patch.get("rows", {}).items():
         ids, vec, has = unpack_rows(p)
         want = _key(d)
-        for key, di in list(_INDEXES.items()):
-            if key.split("|")[0] == want:
-                _INDEXES[key] = DenseIndex(
-                    patched(di.vectors, ids, vec, n + 1),
-                    patched(di.has, ids, has, n + 1),
-                    di.card,
-                )
+        with _LOCK:
+            for key, di in list(_INDEXES.items()):
+                if key.split("|")[0] == want:
+                    _INDEXES[key] = DenseIndex(
+                        patched(di.vectors, ids, vec, n + 1),
+                        patched(di.has, ids, has, n + 1),
+                        di.card,
+                    )
         for key, gi in list(GnnIndex._cache.items()):
             if _key(key) == want:
                 gi.vectors = patched(gi.vectors, ids, vec, n + 1)
@@ -153,6 +197,7 @@ def apply_patch(kb, patch: dict) -> None:
         ti = TypeIndex.shared_if_loaded(d)
         if ti is not None:
             ti.patch(p["ids"], p["rows"])
+    _bump()
 
 
 def reset(kb) -> None:
@@ -166,6 +211,7 @@ def reset(kb) -> None:
     TypeIndex.forget_shared()
     _PAGERANK.clear()
     kb._coarse = None
+    _bump()
     if kb._released:
         kb.coarse_types()
         kb.release_connection()
