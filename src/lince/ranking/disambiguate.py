@@ -5,22 +5,23 @@ with the default configuration (popularity, context and acronym search off,
 commonEntities off, algorithm=hits, maxDepth=2, threshholdTrigram=0.87,
 heuristicExpansionOn=true).
 
-The stages live in ``candidates``, ``prune``, ``columns`` and ``modelcard``; ``Settings``,
-``Result`` and ``Trace`` in ``settings``. Their public names stay importable from here.
+The stages live in ``candidates``, ``prune``, ``columns`` and ``modelcard``; ``Settings`` in
+``core.settings``. Their public names stay importable from here.
 """
 
 from __future__ import annotations
 
-import os
 import threading
 import time
+from dataclasses import dataclass, field
 
 import numpy as np
 import scipy.sparse as sp
 
 from lince.artefacts.gnn import GNN_FEATURES, GnnIndex
 from lince.artefacts.types import TYPE_FEATURES
-from lince.core.settings import Result, Settings, Trace
+from lince.core.env import predict_threads
+from lince.core.settings import Settings
 from lince.corpus.nif import Document, Mention
 from lince.features.columns import TAGS, ColumnResources, Columns, mention_groups
 from lince.features.registry import (
@@ -55,7 +56,24 @@ __all__ = [
     "model_card_path",
 ]
 
-_PREDICT_THREADS = int(os.environ.get("LINCE_PREDICT_THREADS", "-1"))  # -1 = all cores
+
+@dataclass
+class Result:
+    mention: Mention
+    uri: str | None
+    score: float
+    candidates: list[tuple[str, float]] = field(default_factory=list)
+
+
+@dataclass
+class Trace:
+    kb_version: int
+    n_candidates: int
+    subgraph_nodes: int
+    subgraph_edges: int
+    ms_candidates: float
+    ms_graph: float
+    ms_rank: float
 
 
 class Disambiguator:
@@ -164,7 +182,7 @@ class Disambiguator:
             return per_mention, seeds
         pairs, x = self.cheap_features(doc, per_mention, priors)
         score = self._prune_model().predict(
-            x, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS
+            x, prediction_type="RawFormulaVal", thread_count=predict_threads()
         )
         coref = self._tl.coref if self.s.coref else None
         return keep_best(self.s, per_mention, seeds, pairs, score, coref)
@@ -252,12 +270,12 @@ class Disambiguator:
             pairs, x = self._features(doc, per_mention, priors, None if fast else sub, local)
             if pairs:
                 pred = self._model().predict(
-                    x, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS
+                    x, prediction_type="RawFormulaVal", thread_count=predict_threads()
                 )
                 if self.s.second_pass:
                     x2 = np.column_stack([x, self.second_columns(pairs, len(per_mention), pred, g)])
                     pred = self._model2().predict(
-                        x2, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS
+                        x2, prediction_type="RawFormulaVal", thread_count=predict_threads()
                     )
                 pair_score = {pr: float(v) for pr, v in zip(pairs, pred, strict=True)}
         elif self.s.algorithm in ("prior", "hybrid"):

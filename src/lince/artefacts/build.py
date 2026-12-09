@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -287,7 +287,10 @@ COARSE_ORDER = ("PER", "ORG", "LOC", "MISC")
 
 
 def build_coarse_types(
-    kb: KnowledgeBase, classes: dict[str, Sequence[str]], depth: int = 6, default: str | None = None
+    kb: KnowledgeBase,
+    classes: Mapping[str, Sequence[str]],
+    depth: int = 6,
+    default: str | None = None,
 ) -> dict:
     """Fill the KB table ``coarse`` from class URIs.
 

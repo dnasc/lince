@@ -6,7 +6,8 @@ import argparse
 from typing import TYPE_CHECKING
 
 from lince.cli import commands as cmd
-from lince.project.project import ARTEFACTS, PROFILE_NAMES
+from lince.project.config import ARTEFACTS
+from lince.project.project import PROFILE_NAMES
 
 if TYPE_CHECKING:
     _Sub = argparse._SubParsersAction[argparse.ArgumentParser]

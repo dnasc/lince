@@ -162,7 +162,7 @@ def test_parse_variants_and_noops():
     exp = parse_experiment(raw)
     by = {v.name: v for v in exp.variants}
     assert next(v.name for v in exp.variants) == "base" and exp.seeds == [0, 1, 2]
-    assert exp.base.graph_extra == ("pr", "ppr") and exp.splits["select"] == "testa"
+    assert exp.base.graph_extra == ("pr", "ppr") and exp.splits.select == "testa"
     assert len(by["-graph"].columns) < len(by["base"].columns)
     assert not set(by["-gnn -team"].columns) & set(
         feature_columns(Settings(team_path="t", gnn_path="g"))
@@ -228,7 +228,7 @@ def test_oof_scores_never_use_a_model_that_saw_the_document():
 def test_parse_errors():
     with pytest.raises(ExperimentError, match="unknown Settings"):
         parse_experiment({"name": "x", "base": {"settings": {"nope": 1}}})
-    with pytest.raises(ExperimentError, match="unknown keys"):
+    with pytest.raises(ExperimentError, match="bogus: unknown key"):
         parse_experiment({"name": "x", "bogus": 1})
     with pytest.raises(ExperimentError, match="must start with"):
         parse_experiment({"name": "x", "variants": [{"name": "a", "change": "graph"}]})

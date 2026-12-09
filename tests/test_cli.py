@@ -222,6 +222,22 @@ def test_project_serve_workers(built, served):
         main(["--project", str(built), "--profile", "fast", "serve", "--workers", "2"])
 
 
+def test_worker_app_reads_the_handover(kb_file, built, tmp_path, served):
+    from lince.serving.api import app_from_env
+
+    main(["--kb", kb_file, "serve", "--workers", "2", "--max-depth", "1"])
+    r = TestClient(app_from_env()).post("/disambiguate", json={"text": "<entity>Berlin</entity>"})
+    assert r.json()["entities"][0]["disambiguatedURL"] == R + "Berlin"
+    root = tmp_path / "p"  # a copy: the served KB stays open
+    shutil.copytree(built, root)
+    main(["--project", str(root), "--profile", "classic", "serve", "--workers", "2"])
+    r = TestClient(app_from_env()).post("/disambiguate", json={"text": "<entity>Santos</entity>"})
+    assert r.status_code == 200 and r.json()["entities"]
+    del os.environ["LINCE_PROJECT"], os.environ["LINCE_KB"]
+    with pytest.raises(RuntimeError, match="LINCE_KB or LINCE_PROJECT"):
+        app_from_env()
+
+
 def test_project_serve_mmap_prewarms(built, tmp_path, served, monkeypatch):
     root = tmp_path / "p"  # a copy: the served KB stays open
     shutil.copytree(built, root)

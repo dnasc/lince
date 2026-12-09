@@ -86,6 +86,13 @@ catboost: {iterations: 1500, depth: 6, learning_rate: 0.05, loss: YetiRank, od_w
 tag_dropout: 0.3                       # train and early-stopping tables; scoring uses the tags as given
 ```
 
+The file is validated at load by the models in `src/lince/experiments/config.py`: an unknown key at any
+level (a typo in `catboost`, a variant or a `Settings` field name), a value of the wrong type, or a
+`profile` other than `classic`, `fast` or `quality` fails with the file and the dotted key
+(`experiments/x.yaml: catboost.dept: unknown key`). `catboost` takes only the six keys above; a key with
+no value (`base:`) means its default. Integer keys take only integers; numbers are kept as written
+(`learning_rate: 1` stays `1` in `results.json` and in the run's cache name).
+
 `base` is always the first row. A variant that resolves to the same columns and candidates as the base
 (for example `-coref` when coref is off) is listed as `= base (no-op)` and not trained.
 

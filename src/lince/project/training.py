@@ -26,6 +26,7 @@ from lince.corpus.format import corpus_fingerprint, read_corpus
 from lince.corpus.format import stats as corpus_stats
 from lince.corpus.nif import Document
 from lince.kb.store import ALT, KnowledgeBase
+from lince.project.config import TrainConfig
 from lince.project.prior import load_prior
 from lince.project.project import Project, ProjectError, core_fingerprint
 from lince.ranking.disambiguate import Disambiguator, Settings, model_card_path
@@ -48,7 +49,7 @@ def build_prior(
         sources.append(
             {"path": str(Path(c).resolve()), "sha256": corpus_fingerprint(c), **corpus_stats(d)}
         )
-    aw = project.config["prior"]["alias_weight"] if alias_weight is None else alias_weight
+    aw = project.config.prior.alias_weight if alias_weight is None else alias_weight
     kb = project.kb(read_only=False, load_index=False)
     try:
         out = load_prior(kb, docs, project.path("prior") / "prior.parquet", aw)
@@ -178,6 +179,9 @@ def _write_model(model, path: Path, card: dict) -> dict:
     return card
 
 
+_FIT_KEYS = {"iterations", "loss", "depth", "learning_rate", "seed", "threads"}
+
+
 # ----- training ----------------------------------------------------------------------------------
 def train_project(  # noqa: PLR0915
     project: Project,
@@ -190,7 +194,8 @@ def train_project(  # noqa: PLR0915
 
     ``overrides`` replace entries of the config's ``train`` section (iterations, loss, prior_k, ...).
     """
-    cfg = {**project.config["train"], **{k: v for k, v in overrides.items() if v is not None}}
+    over = {k: v for k, v in overrides.items() if v is not None}
+    cfg = TrainConfig.model_validate({**project.config.train.model_dump(), **over})
     if not project.has_prior():
         raise ProjectError(
             "train needs a prior: run `lince prior DIR corpus.jsonl` (or `build`) first"
@@ -204,22 +209,22 @@ def train_project(  # noqa: PLR0915
         train_docs = [d for i, d in enumerate(train_docs) if i % 5]
     if not any(m.gold for d in train_docs for m in d.mentions):
         raise ProjectError(f"{train_path} has no linked mentions (entity: null everywhere)")
-    use = set(cfg["use"])
+    use = set(cfg.use)
     dense = str(project.path("dense")) if "dense" in use and project.has("dense") else None
     kge = str(project.path("kge")) if "kge" in use and project.has("fastrp") else None
     base = Settings(
         algorithm="hits",
-        prior_k=cfg["prior_k"],
-        max_out_degree=cfg["max_out_degree"],
+        prior_k=cfg.prior_k,
+        max_out_degree=cfg.max_out_degree,
         dense_path=dense,
-        dense_k=cfg["dense_k"],
+        dense_k=cfg.dense_k,
         kge_path=kge,
         graph_mode="fast",
-        prune_k=cfg["prune_k"],
+        prune_k=cfg.prune_k,
         fuzzy_kind=ALT,
         common_entities=True,
     )
-    folds = int(cfg["prior_folds"])
+    folds = cfg.prior_folds
     crossfit = folds >= 2 and any(s["sha256"] == train_sha for s in _prior_sources(project))
     log(
         f"train: {len(train_docs)} docs, dev {len(dev_docs)} docs, dense={bool(dense)} kge={bool(kge)}, "
@@ -229,7 +234,7 @@ def train_project(  # noqa: PLR0915
     kb = project.kb(read_only=False, load_index=True)
     prior_file = project.path("prior") / "prior.parquet"
     aw = project.manifest["prior"]["alias_weight"]
-    train_aug = drop_tags(train_docs, cfg["tag_dropout"], cfg["seed"])
+    train_aug = drop_tags(train_docs, cfg.tag_dropout, cfg.seed)
 
     def features(settings: Settings, docs_train, docs_dev, stage: str):
         make = functools.partial(Disambiguator, kb, settings)
@@ -257,9 +262,7 @@ def train_project(  # noqa: PLR0915
         xv, yv, gv, _ = collect(make(), kb, docs_dev, stage)
         return tr, (xv, yv, gv)
 
-    fit_kw = {
-        k: cfg[k] for k in ("iterations", "loss", "depth", "learning_rate", "seed", "threads")
-    }
+    fit_kw = cfg.model_dump(include=_FIT_KEYS)
     models_dir = project.path("models")
     report: dict = {
         "train_docs": len(train_docs),
@@ -276,9 +279,9 @@ def train_project(  # noqa: PLR0915
             "path": str(Path(dev_path).resolve()) if dev_path else "every 5th training document",
             **corpus_stats(dev_docs),
         },
-        "iterations": cfg["iterations"],
-        "tag_dropout": cfg["tag_dropout"],
-        "seed": cfg["seed"],
+        "iterations": cfg.iterations,
+        "tag_dropout": cfg.tag_dropout,
+        "seed": cfg.seed,
         "prior_crossfit_folds": folds if crossfit else None,
         "prior_sources": [s["sha256"] for s in _prior_sources(project)],
     }
@@ -291,18 +294,18 @@ def train_project(  # noqa: PLR0915
         "team": None,
         "gnn": None,
         "types": None,
-        "loss": cfg["loss"],
+        "loss": cfg.loss,
         "first_model_sha256": None,
         "oof_folds": None,
-        "project": {"name": project.config["name"], "config_hash": project.manifest["config_hash"]},
+        "project": {"name": project.config.name, "config_hash": project.manifest["config_hash"]},
     }
 
     # stage 1: prune model over the cheap features (no graph step)
     prune_path = None
     (xtr, ytr, gtr), (xva, yva, gva) = features(base, train_aug, dev_docs, "cheap")
     sizes = np.bincount(np.unique(gtr, return_inverse=True)[1]) if len(gtr) else np.zeros(1)
-    want_prune = cfg["prune"] is True or (
-        cfg["prune"] == "auto" and int(sizes.max(initial=0)) > cfg["prune_k"]
+    want_prune = cfg.prune is True or (
+        cfg.prune == "auto" and int(sizes.max(initial=0)) > cfg.prune_k
     )
     if want_prune and ytr.sum() > 0:
         feats = list(Disambiguator.CHEAP_FEATURES)
@@ -336,7 +339,7 @@ def train_project(  # noqa: PLR0915
         project.manifest.get("models", {}).pop("prune", None)
         log(
             "prune model: skipped (no mention has more than prune_k candidates)"
-            if cfg["prune"] == "auto"
+            if cfg.prune == "auto"
             else "prune model: disabled"
         )
     settings = dataclasses.replace(base, prune_model_path=prune_path)

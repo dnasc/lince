@@ -5,6 +5,81 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-09: Config files are pydantic models with unknown keys forbidden; `Settings` stays a dataclass
+
+Status: active
+
+The project config (`lince build config.yaml`) and the experiment config (`lince experiment`) are
+frozen pydantic models with `extra="forbid"` (`src/lince/project/config.py`,
+`src/lince/experiments/config.py`, base in `src/lince/core/configmodel.py`), validated when the
+file is read (#63). Nested sections are nested models, closed choices are `Literal`s, and each
+field default is the value the old `dict.get` / `DEFAULTS` gave. An error names the file and the
+dotted key (`config.yaml: train.iteratons: unknown key`). Before, the project reader caught
+unknown keys but not wrong types, and the experiment reader caught only top-level keys:
+a typo inside `catboost:`, a variant or `profiles:` was ignored. `tests/test_config.py` validates
+every config in `examples/` and `experiments/` and checks typos and wrong types.
+
+Numbers keep the type they were written with: integer fields take only ints (`fastrp.dim: 64.0`
+fails) and float fields take an int or a float and store it as given (`Int` and `Number` in
+`core/configmodel.py`). So `learning_rate: 1` stays `1` in the project `config_hash`, in
+`results.json` and in the experiment run identity (`runner.run_ident`), and cached runs keep
+their names.
+
+Opening a project is lenient where `build` is strict: `Project` reads the stored config with
+`ProjectConfig.from_stored`, which drops keys this version does not know (with a warning) and
+coerces numbers, so a project built before the models (for example with `profiles: {fast: {}}`)
+still opens.
+
+On disk: the resolved project config the manifest stores is `model_dump(mode="json")`. Its
+`config_hash` for `examples/toy_kg` is the same as before (`581d041a…`, pinned in the test),
+and the per-artefact `params` compared for freshness are equal, so an existing project is not
+rebuilt. The experiment `config_hash` still hashes the raw YAML. `lince experiment --dry-run`
+prints the same for both configs in `experiments/`, and so does the run identity; both are
+pinned in `tests/test_config.py` against a fixture holding the settings of their model card.
+`make -C examples/toy_kg all` gives the same accuracies (classic 0.759, fast 0.968) and the
+same served URIs.
+
+The feature cache is invalidated by this change. Its key hashes the contents of
+`features.cache.SOURCE_FILES`, which include `ranking/disambiguate.py`, `core/settings.py` and
+`index/dense.py`; `source_hash()` goes from `f88c1c2f…` to `13e59052…`. The next
+`lince experiment` re-extracts its tables from the KB, and since a run's identity includes the
+tables' ids, every run is retrained once. Only the `Settings` part of the key is unchanged.
+
+Behaviour that changed:
+
+- project: a typo or a wrong type at any level fails (before, only unknown keys did);
+  `profiles.quality` set in part is filled with the defaults (the old reader replaced the whole
+  section and the code fell back to the same values); `profiles` takes only `quality`;
+- experiment: unknown keys fail at every level, including `catboost` (only its six keys),
+  variants and `Settings` overrides (names and types); a key with no value (`catboost:`) means
+  its default; `seeds` must be integers;
+- environment: see below.
+
+`LINCE_*` environment variables are read through `pydantic-settings` classes in
+`src/lince/core/env.py`, one per use and only when used, never at import: `PREDICT_THREADS`,
+`MMAP`, and the `serve --workers` hand-over (`KB`, `WIKIDATA`, `PROJECT`, `PROFILE`, `SETTINGS`,
+`WRITABLE`). Booleans accept `1/true/yes/0/false/no` and an empty value means unset. An invalid
+value fails only the command that reads it, with one line naming the variable
+(`error: LINCE_MMAP: Input should be a valid boolean ..., got '2'`). `LINCE_NO_RUST` stays a raw
+`os.environ` read: it is an import-time switch in `index/memindex.py`, used to force the Python
+path in tests.
+
+`Settings` stays a frozen dataclass. Its field names and defaults are the feature-cache key
+(`features.cache.key_parts` uses `dataclasses.asdict`) and model cards bind them; 19 places in
+`src` (30 more in tests, scripts and bench) use `dataclasses.replace`. A pydantic model would
+turn ints given for float fields into floats and change the key; nothing would be gained. The
+experiment config checks `Settings` overrides against the dataclass (field names, and types
+through a pydantic `TypeAdapter`) but keeps the values as written. For the two experiment
+configs, the `Settings` of every variant, its cache-key settings, columns and CatBoost
+parameters are byte-identical to `origin/main` (computed with the real model card). The default
+`Settings` are pinned by hash in `tests/test_config.py`. `core/settings.py` no longer imports
+from `kb` or `corpus`: `fuzzy_kind` defaults to the literal `1`, and a test asserts it equals
+`kb.schema.ALT`. `Result` and `Trace` moved to `ranking/disambiguate.py`, which built them
+already.
+
+Reopen if: a config needs keys that third parties add (then `extra="allow"` on that section
+only), or `Settings` needs validation that a dataclass cannot express.
+
 ## 2026-12-09: Packages by domain, absolute imports, no shims at the old paths
 
 Status: active

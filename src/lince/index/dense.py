@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import itertools
 import json
-import os
 import re
 import threading
 from dataclasses import dataclass
@@ -21,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
+from lince.core.env import MmapEnv, read
 from lince.corpus.nif import Document, Mention
 
 _ENCODERS: dict[str, Encoder] = {}
@@ -36,7 +36,7 @@ def set_mmap(on: bool) -> None:
 
 
 def mmap_default() -> bool:
-    return _MMAP_DEFAULT if _MMAP_DEFAULT is not None else os.environ.get("LINCE_MMAP") == "1"
+    return _MMAP_DEFAULT if _MMAP_DEFAULT is not None else read(MmapEnv).mmap
 
 
 class Encoder:

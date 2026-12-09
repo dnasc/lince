@@ -46,21 +46,15 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from pydantic import ValidationError
 
+from lince.core.configmodel import describe
+from lince.experiments.config import BaseSpec, CatBoostParams, ExperimentConfig, Splits, VariantSpec
 from lince.features import cache as featcache
 from lince.features.cache import SLICE_FIELDS, FeatureStore, Table
 from lince.features.registry import SECOND_COLUMNS, feature_columns, switch_off, switch_on
 from lince.ranking.disambiguate import Settings, model_card_path
 
-DEFAULT_CATBOOST = {
-    "iterations": 1500,
-    "depth": 6,
-    "learning_rate": 0.05,
-    "loss": "YetiRank",
-    "od_wait": 100,
-    "threads": 8,
-}
-DEFAULT_SPLITS = {"train": "train", "select": "testa", "report": ["testb", "kore50", "reuters128"]}
 OOD = ("kore50", "reuters128")
 
 
@@ -93,13 +87,13 @@ class Experiment:
     kb: str | None
     project: str | None
     wikidata: bool
-    base: object
+    base: Settings
     variants: list[Variant]
     seeds: list[int]
-    splits: dict
-    catboost: dict
+    splits: Splits
+    catboost: CatBoostParams
     tag_dropout: float
-    raw: dict
+    description: str | None = None
     second_folds: int = 5
 
 
@@ -107,30 +101,22 @@ def _tuple(v: Any) -> Any:
     return tuple(_tuple(x) for x in v) if isinstance(v, list) else v
 
 
-def _settings_from(d: dict):
-    known = Settings.__dataclass_fields__
-    bad = sorted(set(d) - set(known))
-    if bad:
-        raise ExperimentError(f"unknown Settings fields: {bad}")
-    return Settings(**{k: _tuple(v) for k, v in d.items()})
-
-
-def base_settings(base: dict, project: str | None = None):
+def base_settings(base: BaseSpec, project: str | None = None):
     """``Settings`` of the experiment's base: model card, project profile, or plain field values."""
     import dataclasses as dc
 
     d: dict = {}
-    if "card" in base:
-        card = json.loads(Path(model_card_path(base["card"])).read_text())["settings"]
+    if base.card is not None:
+        card = json.loads(Path(model_card_path(base.card)).read_text())["settings"]
         d.update({k: v for k, v in card.items() if k in Settings.__dataclass_fields__})
-    d.update(base.get("settings") or {})
-    if project and "card" not in base:
+    d.update(base.settings)
+    if project and base.card is None:
         from lince.project.project import Project
 
-        s = Project.open(project).settings(base.get("profile", "fast"))
+        s = Project.open(project).settings(base.profile)
         s = dc.replace(s, **{k: _tuple(v) for k, v in d.items()})
     else:
-        s = _settings_from(d)
+        s = Settings(**{k: _tuple(v) for k, v in d.items()})
     # features are extracted with the plain "hits" pipeline; the model is what the experiment trains
     return dc.replace(s, algorithm="hits", model_path=None, model2_path=None, second_pass=False)
 
@@ -154,32 +140,24 @@ def extraction_id(s) -> str:
     return featcache.sha1_hex(json.dumps(d, sort_keys=True, default=str))[:10]
 
 
-def _parse_variant(item: str | dict[str, Any], base, artefacts) -> Variant:
-    if isinstance(item, str):
-        item = {"change": item}
-    if not isinstance(item, dict):
-        raise ExperimentError(f"variant {item!r}: expected a string or a mapping")
-    change = item.get("change", item.get("ops", ""))
-    ops = tuple(change.replace(",", " ").split() if isinstance(change, str) else change)
-    name = item.get("name") or " ".join(ops)
+def _parse_variant(item: VariantSpec, base, artefacts) -> Variant:
+    ops = item.op_list()
+    name = item.name or " ".join(ops)
     if not name:
         raise ExperimentError(f"variant {item!r} has no name and no change")
     s = base
-    if item.get("settings"):
-        s = dataclasses.replace(
-            s, **{k: _tuple(v) for k, v in _settings_from_partial(item["settings"]).items()}
-        )
+    if item.settings:
+        s = dataclasses.replace(s, **{k: _tuple(v) for k, v in item.settings.items()})
     s = apply_ops(s, ops, artefacts)
-    second = _parse_second(item.get("second_pass"), name)
     return Variant(
         name,
         s,
         ops,
-        item.get("loss"),
-        dict(item.get("catboost") or {}),
+        item.loss,
+        item.catboost.model_dump(exclude_none=True),
         feature_columns(s),
         extraction=extraction_id(s),
-        second=second,
+        second=_parse_second(item.second_pass, name),
     )
 
 
@@ -194,43 +172,17 @@ def _parse_second(spec, name: str) -> tuple[str, ...]:
     return tuple(c for c in SECOND_COLUMNS if c in cols)
 
 
-def _settings_from_partial(d: dict) -> dict:
-    bad = sorted(set(d) - set(Settings.__dataclass_fields__))
-    if bad:
-        raise ExperimentError(f"unknown Settings fields: {bad}")
-    return {k: _tuple(v) for k, v in d.items()}
-
-
 def parse_experiment(raw: dict, path: str | Path = "<memory>") -> Experiment:
-    if "name" not in raw:
-        raise ExperimentError("experiment needs a name")
-    unknown = sorted(
-        set(raw)
-        - {
-            "name",
-            "kb",
-            "project",
-            "wikidata",
-            "base",
-            "variants",
-            "seeds",
-            "splits",
-            "catboost",
-            "tag_dropout",
-            "description",
-            "second_folds",
-        }
-    )
-    if unknown:
-        raise ExperimentError(f"unknown keys {unknown}")
-    base_cfg = raw.get("base") or {}
-    base = base_settings(base_cfg, raw.get("project"))
-    artefacts = base_cfg.get("artefacts") or {}
+    try:
+        cfg = ExperimentConfig.model_validate(raw)
+    except ValidationError as exc:
+        raise ExperimentError(describe(exc, str(path))) from exc
+    base = base_settings(cfg.base, cfg.project)
     variants = [
         Variant("base", base, (), None, {}, feature_columns(base), extraction=extraction_id(base))
     ]
-    for item in raw.get("variants") or []:
-        v = _parse_variant(item, base, artefacts)
+    for item in cfg.variants:
+        v = _parse_variant(item, base, cfg.base.artefacts)
         if any(v.name == o.name for o in variants):
             raise ExperimentError(f"duplicate variant name {v.name!r}")
         variants.append(v)
@@ -245,26 +197,22 @@ def parse_experiment(raw: dict, path: str | Path = "<memory>") -> Experiment:
             and not v.second
         ):
             v.noop_of = "base"
-    splits = {**DEFAULT_SPLITS, **(raw.get("splits") or {})}
-    if isinstance(splits["report"], str):
-        splits["report"] = [splits["report"]]
-    cb = {**DEFAULT_CATBOOST, **(raw.get("catboost") or {})}
     canonical = json.dumps(raw, sort_keys=True, default=str)
     return Experiment(
-        raw["name"],
+        cfg.name,
         Path(path),
         hashlib.sha256(canonical.encode()).hexdigest()[:16],
-        raw.get("kb"),
-        raw.get("project"),
-        bool(raw.get("wikidata", False)),
+        cfg.kb,
+        cfg.project,
+        cfg.wikidata,
         base,
         variants,
-        [int(x) for x in raw.get("seeds", [0])],
-        splits,
-        cb,
-        float(raw.get("tag_dropout", 0.3)),
-        raw,
-        int(raw.get("second_folds", 5)),
+        list(cfg.seeds),
+        cfg.splits,
+        cfg.catboost,
+        cfg.tag_dropout,
+        cfg.description,
+        cfg.second_folds,
     )
 
 
@@ -372,7 +320,7 @@ def second_latency(model1, model2, dis, graph, tab: Table, cols, second) -> dict
     engine already computed for the first pass, so the second pass does not extract features again."""
     import time as _t
 
-    from lince.ranking.disambiguate import _PREDICT_THREADS
+    from lince.core.env import predict_threads
 
     first, extra = [], []
     xs = tab.select(cols)
@@ -380,13 +328,13 @@ def second_latency(model1, model2, dis, graph, tab: Table, cols, second) -> dict
     for lo, hi, pairs in tab.segs:
         x = xs[lo:hi]
         t0 = _t.perf_counter()
-        s1 = model1.predict(x, prediction_type="RawFormulaVal", thread_count=_PREDICT_THREADS)
+        s1 = model1.predict(x, prediction_type="RawFormulaVal", thread_count=predict_threads())
         t1 = _t.perf_counter()
         sec = dis.second_columns(pairs, 1 + max(mi for mi, _ in pairs), s1, graph)
         model2.predict(
             np.column_stack([x, sec[:, idx]]),
             prediction_type="RawFormulaVal",
-            thread_count=_PREDICT_THREADS,
+            thread_count=predict_threads(),
         )
         t2 = _t.perf_counter()
         first.append((t1 - t0) * 1e3)
@@ -401,7 +349,7 @@ def second_latency(model1, model2, dis, graph, tab: Table, cols, second) -> dict
 
 
 def fit_second_stage(
-    v: Variant, model1, cols, cb: dict, seed: int, tr, es, evals, exp, kb, sp
+    v: Variant, model1, cols, cb: CatBoostParams, seed: int, tr, es, evals, exp, kb, sp
 ) -> dict:
     """Train the second-stage model of variant ``v`` on out-of-fold first-stage scores of ``tr``.
 
@@ -421,13 +369,8 @@ def fit_second_stage(
             es.y if ye is None else ye,
             es.groups if ge is None else ge,
             list(cols) if feats is None else feats,
-            iterations=cb["iterations"],
-            loss=cb["loss"],
-            depth=cb["depth"],
-            learning_rate=cb["learning_rate"],
             seed=seed,
-            threads=cb["threads"],
-            od_wait=cb["od_wait"],
+            **cb.model_dump(),
         )
 
     dis = Disambiguator(kb, v.settings)  # pyright: ignore[reportArgumentType]
@@ -458,7 +401,7 @@ def fit_second_stage(
         "oof_first_acc_train": round(score_accuracy(tr, s1_oof)["acc"], 4),
         "first_train_acc": round(table_accuracy(model1, tr, cols)["acc"], 4),
     }
-    lat = sp["select"] if "testb" not in evals else "testb"
+    lat = sp.select if "testb" not in evals else "testb"
     out["latency"] = {
         "split": lat,
         **second_latency(model1, model2, dis, graph, evals[lat], cols, v.second),
@@ -490,7 +433,7 @@ def run_experiment(
         kb = _open_kb(exp)
     store = store or FeatureStore(kb, root=cache_root, log=log)
     sp = exp.splits
-    report = [] if select_only else list(sp["report"])
+    report = [] if select_only else list(sp.report)
     to_run = [v for v in exp.variants if not v.noop_of]
     results: dict[str, list[dict]] = {v.name: [] for v in exp.variants}
     t_all = time.time()
@@ -501,33 +444,17 @@ def run_experiment(
             union = featcache.merge_slice(union, v.settings)
         union = dataclasses.replace(union, drop_features=())
         log(f"extraction group {ext}: variants {[v.name for v in members]}")
-        tr = store.table(union, sp["train"], exp.tag_dropout, cache=use_cache)
-        es = store.table(union, sp["select"], exp.tag_dropout, cache=use_cache)
-        evals = {sp["select"]: store.table(union, sp["select"], 0.0, cache=use_cache)}
+        tr = store.table(union, sp.train, exp.tag_dropout, cache=use_cache)
+        es = store.table(union, sp.select, exp.tag_dropout, cache=use_cache)
+        evals = {sp.select: store.table(union, sp.select, 0.0, cache=use_cache)}
         for r in report:
             evals[r] = store.table(union, r, 0.0, cache=use_cache)
         for v in members:
             cols = list(v.columns)
-            cb = {**exp.catboost, **v.catboost}
-            if v.loss:
-                cb["loss"] = v.loss
+            cb = run_catboost(exp, v)
+            tabs = [_tab_id(tr), _tab_id(es), {k: _tab_id(t) for k, t in evals.items()}]
             for seed in seeds:
-                ident = featcache.sha1_hex(
-                    json.dumps(
-                        [
-                            cols,
-                            cb,
-                            seed,
-                            report,
-                            v.second,
-                            exp.second_folds if v.second else 0,
-                            _tab_id(tr),
-                            _tab_id(es),
-                            {k: _tab_id(t) for k, t in evals.items()},
-                        ],
-                        sort_keys=True,
-                    )
-                )[:16]
+                ident = run_ident(exp, v, cb, seed, report, tabs)
                 f = runs_dir / f"{ident}.json"
                 if use_cache and f.exists():
                     run = json.loads(f.read_text())
@@ -542,13 +469,8 @@ def run_experiment(
                         es.y,
                         es.groups,
                         cols,
-                        iterations=cb["iterations"],
-                        loss=cb["loss"],
-                        depth=cb["depth"],
-                        learning_rate=cb["learning_rate"],
                         seed=seed,
-                        threads=cb["threads"],
-                        od_wait=cb["od_wait"],
+                        **cb.model_dump(),
                     )
                     run = {
                         "variant": v.name,
@@ -574,7 +496,7 @@ def run_experiment(
                         + ", ".join(
                             f"{k} {100 * a['acc']:.2f}"
                             for k, a in run["acc"].items()
-                            if k == sp["select"]
+                            if k == sp.select
                         )
                     )
                 results[v.name].append(run)
@@ -588,13 +510,25 @@ def run_experiment(
         "kb": kb.fingerprint(),
         "cache": store.stats,
         "select_only": select_only,
-        "splits": {"train": sp["train"], "select": sp["select"], "report": report},
+        "splits": {"train": sp.train, "select": sp.select, "report": report},
     }
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(json.dumps(summary, indent=1))
     (out / "results.md").write_text(render_markdown(exp, summary))
     log(f"wrote {out / 'results.md'}")
     return summary
+
+
+def run_catboost(exp: Experiment, v: Variant) -> CatBoostParams:
+    """The experiment's CatBoost parameters with the variant's overrides (and ``loss``) on top."""
+    return exp.catboost.model_copy(update={**v.catboost, **({"loss": v.loss} if v.loss else {})})
+
+
+def run_ident(exp: Experiment, v: Variant, cb: CatBoostParams, seed: int, report, tabs) -> str:
+    """Name of the cached run: everything the fit depends on, ``tabs`` being the tables' ids."""
+    second_folds = exp.second_folds if v.second else 0
+    parts = [list(v.columns), cb.model_dump(), seed, report, v.second, second_folds, *tabs]
+    return featcache.sha1_hex(json.dumps(parts, sort_keys=True))[:16]
 
 
 def _tab_id(t: Table) -> str:
@@ -620,8 +554,7 @@ def _ms(xs: list[float]) -> tuple[float, float]:
 
 
 def summarise(exp: Experiment, results: dict, report: list[str], seeds) -> dict:
-    sp = exp.splits
-    corpora = [sp["select"], *report]
+    corpora = [exp.splits.select, *report]
     base_cols = set(exp.variants[0].columns)
     out_vars = []
     base_mean: dict[str, float] = {}
@@ -679,10 +612,10 @@ def summarise(exp: Experiment, results: dict, report: list[str], seeds) -> dict:
         out_vars.append(row)
     return {
         "experiment": exp.name,
-        "description": exp.raw.get("description"),
+        "description": exp.description,
         "corpora": corpora,
         "ood": [*OOD] if all(o in report for o in OOD) else None,
-        "catboost": exp.catboost,
+        "catboost": exp.catboost.model_dump(),
         "tag_dropout": exp.tag_dropout,
         "base_settings_changed_by_variant": {
             v.name: _diff(exp.base, v.settings) for v in exp.variants[1:]

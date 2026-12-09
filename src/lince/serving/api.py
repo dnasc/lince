@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-import os
 import threading
 
 from fastapi import FastAPI, Form, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
+from lince.core.env import WorkerEnv, read
 from lince.corpus.nif import Document
 from lince.kb.store import KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
@@ -195,35 +195,31 @@ def app_from_env() -> FastAPI:
     Each worker process loads its own index, then releases the DuckDB file and follows the
     writer's delta log (``KnowledgeBase.follow``); LINCE_WRITABLE=1 enables ``/kb/delta``.
     """
-    writable = os.environ.get("LINCE_WRITABLE") == "1"
-    if os.environ.get("LINCE_PROJECT"):
+    e = read(WorkerEnv)
+    if e.project:
         from lince.project.project import Project
 
-        proj = Project.open(os.environ["LINCE_PROJECT"])
-        mmap = os.environ.get("LINCE_MMAP") == "1"
-        kb = proj.kb(read_only=True, mmap=mmap, lock_timeout=30.0)
-        over = json.loads(os.environ.get("LINCE_SETTINGS", "{}"))
-        dis = proj.disambiguator(kb, os.environ.get("LINCE_PROFILE", "fast"), **over)
-        if mmap:
+        proj = Project.open(e.project)
+        kb = proj.kb(read_only=True, mmap=e.mmap, lock_timeout=30.0)
+        dis = proj.disambiguator(kb, e.profile, **e.settings)
+        if e.mmap:
             prewarm_mapped(kb, dis.s)
-        app = create_app(kb, writable=writable, disambiguator=dis, refresher=proj.refresher())
+        app = create_app(kb, writable=e.writable, disambiguator=dis, refresher=proj.refresher())
         kb.follow()
         return app
 
     from lince.kb.adapters import WIKIDATA
     from lince.kb.store import Config
 
+    if not e.kb:
+        raise RuntimeError("app_from_env needs LINCE_KB or LINCE_PROJECT")
     kb = KnowledgeBase(
-        os.environ["LINCE_KB"],
-        WIKIDATA if os.environ.get("LINCE_WIKIDATA") == "1" else Config(),
-        read_only=True,
-        lock_timeout=30.0,
+        e.kb, WIKIDATA if e.wikidata else Config(), read_only=True, lock_timeout=30.0
     )
-    mmap = os.environ.get("LINCE_MMAP") == "1"
-    kb.load_index(mmap=mmap)
-    settings = Settings(**json.loads(os.environ.get("LINCE_SETTINGS", "{}")))
-    if mmap:
+    kb.load_index(mmap=e.mmap)
+    settings = Settings(**e.settings)
+    if e.mmap:
         prewarm_mapped(kb, settings)
-    app = create_app(kb, settings, writable=writable)
+    app = create_app(kb, settings, writable=e.writable)
     kb.follow()
     return app

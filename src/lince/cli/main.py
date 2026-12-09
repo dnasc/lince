@@ -13,11 +13,12 @@ from lince.cli.parser import build_parser
 
 
 def main(argv: list[str] | None = None) -> None:
+    from lince.core.env import EnvError
     from lince.project.project import ProjectError
 
     try:
         _main(argv)
-    except ProjectError as exc:
+    except (ProjectError, EnvError) as exc:
         raise SystemExit(f"error: {exc}") from exc
 
 
