@@ -176,7 +176,7 @@ def predict(model, data: Data):
     model.eval()
     out = np.zeros(len(data.y), dtype=np.float32)
     with torch.no_grad():
-        for ch, (x, y, ml, pad, embs) in data.batches(20000, False, None):
+        for ch, (x, _y, ml, pad, embs) in data.batches(20000, False, None):
             s = model(x, ml, pad, embs)
             for b, i in enumerate(ch):
                 lo, hi = data.docs[i]
@@ -234,7 +234,7 @@ def main():
         for ep in range(a.epochs):
             model.train()
             tot = n = 0
-            for ch, (x, y, ml, pad, embs) in tr.batches(a.budget, True, rng):
+            for _ch, (x, y, ml, pad, embs) in tr.batches(a.budget, True, rng):
                 loss = mention_loss(model(x, ml, pad, embs), y, ml)
                 opt.zero_grad()
                 loss.backward()

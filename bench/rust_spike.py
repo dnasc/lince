@@ -1,8 +1,8 @@
 """Spike: Rust (PyO3) hot-path kernels vs Python on AIDA testb, equivalence + thread scaling.
 
-Build:  uv run --no-sync --with maturin maturin build --release -m rust/lince_core/Cargo.toml -o .tmp/wheels
+Build:  uv run --with maturin maturin build --release -m rust/lince_core/Cargo.toml -o .tmp/wheels
         uv pip install --reinstall .tmp/wheels/lince_core-*.whl
-Run:    uv run --no-sync python bench/rust_spike.py [--limit N]
+Run:    uv run python bench/rust_spike.py [--limit N]
 """
 
 from __future__ import annotations
@@ -127,13 +127,12 @@ def main():
             ts = sorted(set(tokens(m.surface)))
             if ts:
                 queries.append(ts)
-    th = {
-        t: h
-        for t, h in zip(
+    th = dict(
+        zip(
             sorted({t for q in queries for t in q}),
             duck_hash(sorted({t for q in queries for t in q})).tolist(),
         )
-    }
+    )
 
     def slots(ts):
         out = []

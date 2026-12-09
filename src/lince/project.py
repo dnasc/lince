@@ -69,7 +69,7 @@ DEFAULTS: dict = {
         "exclude": [],  # dropped entirely
     },
     "encoder": {"model": "minishlab/potion-base-8M", "max_seq": 128},
-    "artefacts": {a: True for a in ARTEFACTS},
+    "artefacts": dict.fromkeys(ARTEFACTS, True),
     "coarse_types": {},  # PER / ORG / LOC / MISC -> [class URIs]
     "fine_types": {"size": 1500, "min_count": 2, "max_frac": 0.6, "hops": 4},
     "fastrp": {"dim": 128, "weights": [1, 1, 0.5], "seed": 0},
@@ -399,7 +399,7 @@ class Project:
             from .dense import _INDEXES
 
             _INDEXES.clear()
-            for name, art in (("dense", "dense"), ("kge", "fastrp")):
+            for name, _art in (("dense", "dense"), ("kge", "fastrp")):
                 d = self.path(name)
                 if not (d / "vectors.npy").exists():
                     continue

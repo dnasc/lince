@@ -1,6 +1,6 @@
 """Anchor data for the GNN context tower: alias candidates per Wikipedia link, train / eval splits.
 
-    uv run --no-sync python scripts/prepare_gnn_data.py --out .tmp/gnn/data --wiki-lmdb .tmp/refined-data/wikipedia_data/qcode_to_wiki.lmdb
+    uv run python scripts/prepare_gnn_data.py --out .tmp/gnn/data --wiki-lmdb .tmp/refined-data/wikipedia_data/qcode_to_wiki.lmdb
 
 Reuses the mention features of scripts/prepare_typer_data.py (.tmp/typer/X.npy: potion embeddings of window,
 surface, left, right; ent.npy KB id per row) and recovers each row's surface by replaying that script's

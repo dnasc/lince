@@ -1,6 +1,6 @@
 """DBpedia Spotlight /rest/disambiguate with given spots on AIDA testb. NOT RUN in the original session
 (downloads.dbpedia.org and api.dbpedia-spotlight.org refused connections on 2026-12-08).
-   uv run --no-sync python bench/compare_spotlight.py --endpoint http://localhost:2222/rest   (local docker)
+   uv run python bench/compare_spotlight.py --endpoint http://localhost:2222/rest   (local docker)
 DBpedia URIs -> QIDs via data/corpus/gold_wikidata.tsv, else Wikipedia pageprops (cached in .tmp/dbp2qid.json).
 """
 

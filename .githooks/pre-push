@@ -1,0 +1,21 @@
+#!/bin/sh
+# Never push to main: every change goes through a PR. The one exception is the push that creates
+# main on a remote with no branches at all (github-flow setup-repo's first commit); right after
+# it, setup-repo applies the server ruleset. A mirror, a fork or a repo with any branch is refused.
+# $2 is the URL actually pushed to (a pushurl when one is set).
+url="$2"
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    case "$remote_sha" in
+      *[!0]*) ;;
+      *)
+        if heads="$(git ls-remote --heads "$url")" && [ -z "$heads" ]; then
+          continue
+        fi
+        ;;
+    esac
+    echo "pre-push: pushing to main is not allowed; open a PR from a branch." >&2
+    exit 1
+  fi
+done
+exit 0

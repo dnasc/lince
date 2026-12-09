@@ -1,17 +1,36 @@
-.venv/
-__pycache__/
-*.pyc
+# Local scratch: issue/PR bodies, handoff notes, worktrees for parallel work
 .tmp/
-data/kb/
-data/raw/
-*.duckdb
-*.duckdb.wal
+.worktrees/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
 .pytest_cache/
 .ruff_cache/
-data/corpus/*.ttl
-data/corpus/aida/
-catboost_info/
+.coverage
+htmlcov/
+dist/
 
+# Data and secrets never enter git
+.env
+*.csv
+*.parquet
+*.xlsx
+*.pdf
+data/
+
+# OS
+.DS_Store
+
+# Lince
+data/
+!data/corpus/
+data/corpus/*
+!data/corpus/gold_wikidata.tsv
+*.duckdb
+*.duckdb.wal
+catboost_info/
 rust/**/target/
 .claude/worktrees/
 examples/toy_kg/build/

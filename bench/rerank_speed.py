@@ -3,10 +3,10 @@
 Library + CLI (no KB is loaded). Scorers: torch (cpu/mps, fp32/fp16) and onnxruntime (fp32/int8),
 all with length-sorted batches and dynamic padding.
 
-    uv run --no-sync python bench/rerank_speed.py acc --model data/kb/rerank/minilm6b --tag base \
+    uv run python bench/rerank_speed.py acc --model data/kb/rerank/minilm6b --tag base \
         --window 300 --cand-chars 300 --max-len 160 --device mps
-    uv run --no-sync python bench/rerank_speed.py export --model data/kb/rerank/minilm6b --out data/kb/rerank/minilm6b_onnx
-    uv run --no-sync python bench/rerank_speed.py lat --backend torch-cpu --threads 1 --model ...
+    uv run python bench/rerank_speed.py export --model data/kb/rerank/minilm6b --out data/kb/rerank/minilm6b_onnx
+    uv run python bench/rerank_speed.py lat --backend torch-cpu --threads 1 --model ...
 
 Scores are cached in .tmp/rerank/speed_<tag>_<split>.pkl (gated mentions only, top-5, T_CACHE).
 """

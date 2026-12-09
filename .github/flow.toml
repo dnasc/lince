@@ -1,0 +1,58 @@
+# Shared workflow configuration, also read by the optional dev-kit github-flow integration.
+# Keep repository-specific settings here so they survive agent sessions and directory moves.
+
+repo = "dnasc/lince"
+
+# Where pull requests and their checks live (forge), and where issues, milestones and State
+# comments live (tracker). Only "github" has readers today; another value makes the agent tools
+# say so instead of guessing.
+forge = "github"
+tracker = "github"
+
+# Language of issues, PRs and commits. Code and agent instructions are always in English.
+language = "en"
+
+# How work is grouped: "milestone", "sprint" or "cycle".
+cadence = "milestone"
+
+# The gate that must be green before a PR, and the one used when GitHub Actions cannot run.
+# local_gate may name {pr}, {worktree} and {main} (the main checkout), e.g.
+# "make -C {main} ci-local WT={worktree} PR={pr}" for a gate that runs from the main checkout.
+gate = "make check"
+local_gate = "make check"
+
+[project]
+# GitHub Project number and field ids; filled by github-flow:setup-repo. 0 = not created yet.
+number = 0
+id = ""
+status_field = ""
+# Iteration (sprint) or single-select (cycle) field id; empty when cadence is "milestone".
+cadence_field = ""
+
+[project.status]
+# Option ids of the Status field. in_review is optional.
+todo = ""
+in_progress = ""
+in_review = ""
+done = ""
+
+[owner_approval]
+# Actions that always need the owner's explicit OK, per round, even on a local environment.
+required_for = [
+  "schema drop or rename",
+  "bulk update or delete of the owner's data",
+  "deleting backups, logs or users",
+]
+
+[guard]
+# github-flow guard-git hook. true: refuse `sed -i` / `perl -i` on files git tracks (for repos
+# where batch in-place edits left dangling references).
+forbid_sed_in_place = false
+
+[protection]
+# The ruleset on the default branch (github-flow setup-repo, `protection.py apply`) requires
+# these CI jobs, pinned to the app that runs them (15368 = GitHub Actions), so a commit status
+# posted under the same name does not count. `protection.py local` swaps them for `ci-local`
+# while Actions is billing-blocked, and `restore` puts these back.
+checks = ["check", "process"]
+app_id = 15368

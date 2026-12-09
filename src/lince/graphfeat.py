@@ -81,7 +81,7 @@ def pagerank_global(
     at = a.T.tocsr().astype(np.float64)  # rows: targets
     dangling = out == 0
     x = np.full(n, 1.0 / n)
-    for it in range(1, max_iter + 1):
+    for it in range(1, max_iter + 1):  # noqa: B007 (returned as the iteration count)
         y = damping * (at @ (x * inv))
         y += (damping * x[dangling].sum() + (1.0 - damping)) / n
         err = np.abs(y - x).sum()

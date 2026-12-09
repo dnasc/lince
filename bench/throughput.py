@@ -1,6 +1,6 @@
 """In-process throughput of the full pipeline on AIDA testb with N threads (one Disambiguator).
 
-uv run --no-sync python bench/throughput.py --threads 1,4   [LINCE_NO_RUST=1 for pure Python]
+uv run python bench/throughput.py --threads 1,4   [LINCE_NO_RUST=1 for pure Python]
 """
 
 from __future__ import annotations

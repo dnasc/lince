@@ -15,7 +15,7 @@ def load_docs():
 
 def in_kb_uris(docs, kb="data/kb/wd5m.duckdb", cache=".tmp/cmp/in_kb.json") -> set[str]:
     """Gold URIs present in the KB. Cached in JSON so isolated venvs (old duckdb) need not open the KB;
-    regenerate with the project env: uv run --no-sync python bench/compare_common.py"""
+    regenerate with the project env: uv run python bench/compare_common.py"""
     import json
 
     if os.path.exists(cache):

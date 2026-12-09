@@ -1,6 +1,6 @@
 """Build the entity type vocabulary and per-entity multi-hot (data/kb/types/).
 
-    uv run --no-sync python scripts/build_types.py data/kb/wd5m.duckdb \
+    uv run python scripts/build_types.py data/kb/wd5m.duckdb \
         .tmp/refined-data/wikipedia_data/subclasses.lmdb --out data/kb/types
 
 P31 (instance of) comes from the KB ``types`` table; P279 (subclass of) parents come from an LMDB
@@ -11,6 +11,7 @@ carry no P279 edges). Writes vocab.json, indptr.npy, indices.npy (CSR over KB en
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gc
 import json
 import time
@@ -68,15 +69,12 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     labels = {}
-    try:
-        labels = {
-            k: v
-            for k, v in json.loads(
+    with contextlib.suppress(OSError):
+        labels = dict(
+            json.loads(
                 Path(".tmp/refined-data/wikipedia_data/class_to_label.json").read_text()
             ).items()
-        }
-    except OSError:
-        pass
+        )
     (out / "vocab.json").write_text(json.dumps(vocab))
     np.save(out / "indptr.npy", indptr)
     np.save(out / "indices.npy", indices)

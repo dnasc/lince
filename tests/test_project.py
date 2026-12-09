@@ -65,18 +65,10 @@ def test_manifest_and_idempotent_rebuild(project):
     assert kb.search_exact(["Santos"], 0)[0]
     kb.close()
     _, steps = build_project(TOY / "config.yaml", project.root, log=lambda _m: None)
-    assert {s.name: s.status for s in steps} == {
-        n: "skipped"
-        for n in (
-            "kb",
-            "descriptions",
-            "dense",
-            "coarse_types",
-            "fine_types",
-            "fastrp",
-            "graph_aux",
-        )
-    }
+    assert {s.name: s.status for s in steps} == dict.fromkeys(
+        ("kb", "descriptions", "dense", "coarse_types", "fine_types", "fastrp", "graph_aux"),
+        "skipped",
+    )
 
 
 def test_profiles_require_artefacts(project):

@@ -1,6 +1,6 @@
 """Cheap reranker on top of a dumped first-pass ranker (bench/train_cross_encoder.py dump --ranker ...).
 
-    uv run --no-sync python bench/combo_rerank.py --cache-dir .tmp/combo/rerank --model data/kb/rerank/minilm6b \
+    uv run python bench/combo_rerank.py --cache-dir .tmp/combo/rerank --model data/kb/rerank/minilm6b \
         --backend torch-mps --tag minilm6b --json bench/results/combo/rerank_minilm6b.json
 
 CE logits for the top-k candidates of every in-KB mention (window 160, candidate 140 chars, 96 tokens);

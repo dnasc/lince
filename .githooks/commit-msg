@@ -1,0 +1,3 @@
+#!/bin/sh
+# Conventional title (max 72) and no assistant attribution. Rules live in scripts/process_policy.py.
+exec python3 "$(git rev-parse --show-toplevel)/scripts/process_policy.py" commit-msg "$1"
