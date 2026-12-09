@@ -336,7 +336,7 @@ class KnowledgeBase:
     def version(self) -> int:
         return self.graph.version
 
-    def apply_delta(
+    def apply_delta(  # noqa: PLR0915
         self,
         added: Iterable[str | Path] = (),
         removed: Iterable[str | Path] = (),

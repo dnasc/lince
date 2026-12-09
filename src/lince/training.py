@@ -178,7 +178,7 @@ def _write_model(model, path: Path, card: dict) -> dict:
 
 
 # ----- training ----------------------------------------------------------------------------------
-def train_project(
+def train_project(  # noqa: PLR0915
     project: Project,
     train_path: str | Path,
     dev_path: str | Path | None = None,

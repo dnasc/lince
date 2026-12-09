@@ -63,7 +63,7 @@ line-length = 100
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "N", "UP", "B", "C4", "SIM", "C90"]
+select = ["E", "W", "F", "I", "N", "UP", "B", "C4", "SIM", "C90", "PLR0915"]
 ignore = [
     "E501",  # line length is the formatter's job
     # Ratchet (dev-kit adoption, 2026-12-09): debt that existed before the gate. Fix and delete a
@@ -79,6 +79,11 @@ ignore = [
 [tool.ruff.lint.mccabe]
 # Ratchet: only goes down. 22 functions are above 10 today, the worst at 23.
 max-complexity = 23
+
+[tool.ruff.lint.pylint]
+# Ratchet (2026-12-09): the functions above 50 statements carry `# noqa: PLR0915` in src and a
+# per-file ignore elsewhere. Remove one when it is split; never add one.
+max-statements = 50
 
 [tool.ruff.lint.isort]
 known-first-party = ["lince"]
@@ -104,7 +109,10 @@ fail_under = 80
 "bench/fastcoh_bench.py" = ["B023"]
 "bench/rust_spike.py" = ["B023", "C901"]  # a one-off spike, kept as a record
 "bench/compare_*.py" = ["SIM115"]
-"bench/rust_perf.py" = ["B023"]
+"bench/rust_perf.py" = ["B023", "PLR0915"]
+"bench/{dynamic,evaluate,rust_spike,tantivy_spike,train_cross_encoder,train_ranker}.py" = ["PLR0915"]
+"scripts/{build_gnn_inputs,prepare_gnn_data,train_gnn,train_typer}.py" = ["PLR0915"]
+"spike/neural/nn.py" = ["PLR0915"]
 
 [tool.basedpyright]
 typeCheckingMode = "standard"

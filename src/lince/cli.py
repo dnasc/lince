@@ -103,7 +103,7 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"error: {exc}") from exc
 
 
-def _main(argv: list[str] | None = None) -> None:
+def _main(argv: list[str] | None = None) -> None:  # noqa: PLR0915
     ap = argparse.ArgumentParser(prog="lince")
     ap.add_argument("--kb", default=None, help="DuckDB file (or use --project)")
     ap.add_argument("--wikidata", action="store_true", help="Wikidata ids (Wikidata5M KBs)")

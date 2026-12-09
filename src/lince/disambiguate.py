@@ -278,7 +278,7 @@ class Disambiguator:
         del g
 
     # ----- candidate generation (CandidateUtil) -----------------------------------------------
-    def _candidates(
+    def _candidates(  # noqa: PLR0915
         self, doc: Document
     ) -> tuple[list[list[int]], list[int], dict[tuple[int, int], float]]:
         """Per mention, accepted candidate ids; all ids in insertion order; p(e|m) per (mention, id)."""
@@ -638,7 +638,7 @@ class Disambiguator:
         bounds = np.flatnonzero(np.diff(cm)) + 1  # pairs are grouped by mention
         return list(zip(np.r_[0, bounds], np.r_[bounds, len(cm)]))
 
-    def _cheap_columns(
+    def _cheap_columns(  # noqa: PLR0915
         self, doc: Document, per_mention: list[list[int]], priors: dict
     ) -> tuple[list[tuple[int, int]], dict[str, np.ndarray]]:
         pairs = [(mi, e) for mi, cands in enumerate(per_mention) for e in cands]
@@ -970,7 +970,7 @@ class Disambiguator:
                     self._graph_aux = GraphAux.load(self.s.graph_dir, self.kb.fingerprint())
         return self._graph_aux
 
-    def _extra_graph_columns(
+    def _extra_graph_columns(  # noqa: PLR0915
         self, cm: np.ndarray, ent: np.ndarray, pv: np.ndarray, groups, n_m: int
     ) -> dict[str, np.ndarray]:
         """Columns of ``graph_extra`` (see graphfeat.py); computed only for the groups asked for."""
@@ -1113,7 +1113,7 @@ class Disambiguator:
         return self._candidates(doc)
 
     # ----- run ----------------------------------------------------------------------------------
-    def run(self, doc: Document, graph: GraphVersion | None = None) -> tuple[list[Result], Trace]:
+    def run(self, doc: Document, graph: GraphVersion | None = None) -> tuple[list[Result], Trace]:  # noqa: PLR0915
         g = graph or self.kb.graph  # pin one version for the whole document
         t0 = time.perf_counter()
         per_mention, seeds, priors = self._candidates(doc)

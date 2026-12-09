@@ -226,7 +226,7 @@ class MemIndex:
             ),
         )
 
-    def merged(self) -> MemIndex:
+    def merged(self) -> MemIndex:  # noqa: PLR0915
         """The snapshot with the overlay folded in (same answers, no overlay), for flat-array readers.
 
         Base label ids stay stable: removed rows only leave the key and posting arrays, new rows

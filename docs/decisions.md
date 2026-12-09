@@ -48,6 +48,21 @@ Each limit is locked at today's value and may only tighten:
 
 Reopen if: a ratchet blocks a change that is correct; fix the debt instead of raising a limit.
 
+## 2026-12-09: File and function sizes are gated, with exceptions that only shrink
+
+Status: active
+
+Measured on `src/lince` (report `docs/reviews/2026-12-09-codebase-map/report.md`, section 5):
+median file 271 lines, 5 files above 600 (max 1,222); median function 9 lines, 25 above 60
+(max 361); `engine.rs` 2,159 lines. Limits: 600 lines per file in `src/lince`, 60 lines per
+function, 800 lines per `rust/lince_core/src/*.rs` file, checked by `tests/test_layout.py`.
+Today's violators are listed there at today's size; growing past an entry fails, and an entry
+back under the limit must be deleted. Ruff `PLR0915` (max 50 statements) is on, with
+`# noqa: PLR0915` on the 10 functions in `src` above it and per-file ignores outside `src`.
+
+Reopen if: a split leaves the tables empty (then lower the limits: 500 per file, 50 per
+function).
+
 ## 2026-12-09: Rust is gated by fmt and clippy; its behaviour is tested from pytest
 
 Status: active
