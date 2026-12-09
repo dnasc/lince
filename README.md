@@ -85,6 +85,24 @@ uv run agdistis-ng --kb kb.duckdb --wikidata serve --algorithm ranker --prior-k 
 uv run pytest
 ```
 
+## Your own knowledge graph
+
+The accurate path is not tied to Wikidata, Wikipedia or English. A declarative project turns any
+graph (N-Triples / Turtle / a SQL query) plus an optional annotated corpus into a servable setup:
+
+```bash
+agdistis-ng build config.yaml                        # KB, descriptions, dense vectors, types, FastRP, manifest.json
+agdistis-ng prior build/kg train.jsonl               # p(e|m) from aliases + editorial links / tags
+agdistis-ng train build/kg train.jsonl --dev dev.jsonl
+agdistis-ng evaluate build/kg test.jsonl --profiles classic,fast
+agdistis-ng serve --project build/kg --profile fast  # profiles: classic | fast | quality
+make -C examples/toy_kg all                          # the whole thing on a Portuguese toy KG (~10 s)
+```
+
+Profiles replace the flag soup: `classic` is AGDISTIS (no training), `fast` the trained two-stage ranker,
+`quality` adds an optional cross-encoder; explicit flags still override them. Step-by-step guide, config
+reference, artefacts, deltas and what changes without Wikipedia anchors: [docs/own-kg.md](docs/own-kg.md).
+
 Data helpers: `scripts/fetch_dbpedia_subset.py` (every triple AGDISTIS can touch for a corpus,
 from the DBpedia SPARQL endpoint), `scripts/ingest_wd5m.py`, `scripts/map_gold_wikidata.py`.
 

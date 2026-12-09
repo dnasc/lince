@@ -11,6 +11,7 @@ mention tokens (from the token postings) and gets them ranked by context similar
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -43,7 +44,11 @@ class Encoder:
 
     def __init__(self, name: str, device: str | None = None, max_seq: int = 128, fp16: bool = False):
         self.name = name
-        if name.startswith("minishlab/"):
+        self._dim = 0
+        if name.startswith("hash:"):  # offline bag-of-words hashing encoder (tests, toy example)
+            self._dim = int(name.split(":", 1)[1])
+            self._m2v = self._st = None
+        elif name.startswith("minishlab/"):
             from model2vec import StaticModel
             self._m2v = StaticModel.from_pretrained(name)
             self._st = None
@@ -58,7 +63,9 @@ class Encoder:
     def encode(self, texts: list[str], batch_size: int = 256) -> np.ndarray:
         if not texts:
             return np.zeros((0, self.dim), dtype=np.float32)
-        if self._m2v is not None:
+        if self._dim:
+            v = _hash_encode(texts, self._dim)
+        elif self._m2v is not None:
             v = np.asarray(self._m2v.encode(texts, batch_size=batch_size), dtype=np.float32)
         else:
             v = self._st.encode(texts, batch_size=batch_size, convert_to_numpy=True,
@@ -68,9 +75,25 @@ class Encoder:
 
     @property
     def dim(self) -> int:
+        if self._dim:
+            return self._dim
         if self._m2v is not None:
             return int(self._m2v.dim)
         return int(self._st.get_embedding_dimension())
+
+
+def _hash_encode(texts: list[str], dim: int) -> np.ndarray:
+    """Signed hashed bag of accent-folded words and word bigrams (no model download, deterministic)."""
+    import unicodedata
+    import zlib
+    out = np.zeros((len(texts), dim), dtype=np.float32)
+    for i, t in enumerate(texts):
+        folded = "".join(c for c in unicodedata.normalize("NFKD", t.lower()) if not unicodedata.combining(c))
+        words = re.findall(r"[a-z0-9]+", folded)
+        for tok in words + [f"{a}_{b}" for a, b in itertools.pairwise(words)]:
+            h = zlib.crc32(tok.encode())
+            out[i, h % dim] += 1.0 if (h >> 16) & 1 else -1.0
+    return out
 
 
 def encoder(name: str, max_seq: int = 128) -> Encoder:

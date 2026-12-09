@@ -43,3 +43,27 @@ def wikidata5m(alias_file: str | Path, triples_files: list[str | Path]) -> str:
            '{WD}' || t, false
     FROM tr
     """
+
+
+def ntriples_with_lang(files: list[str | Path]) -> str:
+    """N-Triples (gzip ok) as ``(s, p, o, is_lit, lang)``: like ``kb._PARSE_NT`` plus the language tag.
+
+    Used by ``project.py`` so a build can keep only labels in the configured language.
+    """
+    src = "[" + ", ".join(f"'{Path(f).as_posix()}'" for f in files) + "]"
+    return rf"""
+    WITH lines AS (
+      SELECT line FROM read_csv({src}, columns={{'line': 'VARCHAR'}}, delim=chr(1)||chr(2)||chr(3)||chr(4),
+                                 header=false, quote='', escape='', auto_detect=false, max_line_size=16000000)
+      WHERE line LIKE '<%'
+    ), parts AS (
+      SELECT regexp_extract(line, '^<([^>]*)>\s+<([^>]*)>\s+(.*?)\s*\.\s*$', ['s', 'p', 'o']) AS t
+      FROM lines
+    )
+    SELECT t.s AS s, t.p AS p,
+           CASE WHEN t.o LIKE '<%' THEN substr(t.o, 2, length(t.o) - 2)
+                ELSE json_extract_string(regexp_extract(t.o, '^(".*")', 1), '$') END AS o,
+           NOT (t.o LIKE '<%') AS is_lit,
+           nullif(regexp_extract(t.o, '"@([A-Za-z0-9-]+)\s*$', 1), '') AS lang
+    FROM parts WHERE t.s <> ''
+    """

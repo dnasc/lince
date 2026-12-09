@@ -1,0 +1,284 @@
+# Using your own knowledge graph
+
+This guide takes a knowledge graph that is not Wikidata or DBpedia (for example a media
+company's KG in Portuguese) to a running disambiguation service, without reading the experiment
+scripts. Everything below runs on the synthetic example in `examples/toy_kg/`:
+
+```bash
+make -C examples/toy_kg all AGDISTIS="uv run agdistis-ng"   # build, prior, train, evaluate, serve smoke test
+```
+
+On the held-out toy test split this takes about 10 s and reports roughly 0.76 in-KB accuracy
+for `classic` (AGDISTIS, no training) and 0.97 for `fast` (trained ranker).
+
+## 1. What you need
+
+| input | what | needed for |
+|---|---|---|
+| a graph of entities | N-Triples / Turtle (or any RDF syntax rdflib reads), or a SQL query returning `(s, p, o, is_lit[, lang])` | everything |
+| names | a label predicate (exact match) and optionally an alias predicate (fuzzy match) | everything |
+| descriptions (optional) | a text predicate | dense context vectors |
+| types (optional) | `rdf:type` or a P31-like predicate, optionally a subclass-of predicate | coarse / fine types |
+| an annotated corpus (optional) | JSONL: texts with mentions linked to your entity URIs | `prior`, `train` |
+
+Without a corpus you get the `classic` profile. With one you get the trained `fast` profile.
+Articles that already carry editorial tags or links to your entities are a corpus (section 6).
+
+## 2. The workflow
+
+```bash
+agdistis-ng build config.yaml                          # KB + artefacts + manifest.json
+agdistis-ng prior  build/kg train.jsonl                # p(e|m) from aliases + your corpus
+agdistis-ng train  build/kg train.jsonl --dev dev.jsonl
+agdistis-ng evaluate build/kg test.jsonl --profiles classic,fast
+agdistis-ng serve --project build/kg --profile fast    # POST /disambiguate
+agdistis-ng disambiguate --project build/kg --profile classic "<entity>Santos</entity> venceu."
+agdistis-ng info build/kg                              # manifest summary + which profiles are ready
+```
+
+`build` is incremental: each artefact records its parameters and the KB fingerprint in the
+manifest and is skipped on the next run when neither changed (`--force` rebuilds,
+`--only dense,fastrp` selects artefacts). Changing the KB sources or the predicate mapping
+rebuilds the KB and invalidates everything derived from entity ids (the old `models/` directory is
+moved aside as `models.stale-<time>`).
+
+The input to the disambiguator is text with `<entity>…</entity>` marks (or NIF/JSONL spans through
+the Python API). Disambiguation does not find mentions: put a NER model, a dictionary spotter or
+your editors' tags in front.
+
+## 3. Config reference (`config.yaml`)
+
+Every key is optional except `kb`. Unknown keys are an error. Paths are relative to the config file.
+CURIEs (`rdfs:label`) expand with the built-in prefixes (rdf, rdfs, skos, owl, dct, dc, schema, foaf,
+xsd) and your `prefixes:` map; full IRIs always work.
+
+```yaml
+name: my-kg
+output: build/kg                 # project directory (default: project/)
+language: pt                     # keep labels/descriptions tagged @pt or untagged; null = all
+prefixes: {ex: http://example.org/kg/resource/}
+
+kb:
+  source: ntriples               # ntriples (also .ttl/.rdf/.jsonld via rdflib) | sql
+  files: [kg/*.nt.gz, kg/extra.ttl]
+  # source: sql
+  # setup: ["INSTALL postgres", "LOAD postgres", "ATTACH 'dbname=kg' AS pg (TYPE postgres)"]
+  # sql: "SELECT id AS s, pred AS p, val AS o, is_uri = false AS is_lit, lang FROM pg.triples"
+  entity_namespace: http://example.org/kg/resource/   # IRIs starting with this are graph nodes
+  relation_namespace: http://example.org/kg/prop/     # predicates starting with this become edges
+
+predicates:                      # lists of IRIs / CURIEs
+  label: [rdfs:label]            # exact-match names (required)
+  alias: [skos:altLabel]         # fuzzy-match names: nicknames, short names, surnames
+  description: [dct:description] # free text for dense vectors; never a graph edge
+  type: [rdf:type]               # instance-of (rdf:type, wdt:P31, ...)
+  subclass: [rdfs:subClassOf]    # subclass-of (wdt:P279, ...): stored as type facts, not edges
+  redirect: []                   # entity -> canonical entity (followed when there is exactly one)
+  disambiguation: []             # disambiguation-page entities: never returned
+  exclude: []                    # dropped entirely (sameAs links, internal ids, ...)
+
+encoder:
+  model: minishlab/potion-base-8M          # English; see below for Portuguese
+  max_seq: 128
+
+artefacts: {descriptions: true, dense: true, coarse_types: true, fine_types: true, fastrp: true, graph_aux: true}
+
+coarse_types:                    # class IRIs -> PER / ORG / LOC / MISC (first match wins)
+  PER: [ex:Pessoa]
+  ORG: [ex:Organizacao]
+  LOC: [ex:Local]
+  MISC: [ex:Evento]
+fine_types: {size: 1500, min_count: 2, max_frac: 0.6, hops: 4}
+fastrp: {dim: 128, weights: [1, 1, 0.5], seed: 0}
+prior: {alias_weight: 0.1}
+train: {iterations: 500, prior_k: 30, max_out_degree: 200, prune_k: 10, prune: auto,
+        loss: YetiRank, depth: 6, learning_rate: 0.05, tag_dropout: 0.3, dense_k: 0,
+        use: [dense, kge], prior_folds: 3, threads: 4, seed: 0}
+profiles:
+  quality: {cross_encoder: null, threshold: 0.0, weight: 1.0, k: 5, window: 300}
+```
+
+Notes:
+
+* A literal is used only if its predicate is `label`, `alias` or `description`; other literals
+  (dates, numbers) are ignored. A relation is a graph edge only when predicate, subject and object all
+  start with the configured namespaces, so classes, SKOS schemes and external IRIs stay out of the graph.
+* `type` and `subclass` triples go to the KB's `types` table (as rdf:type facts), which feeds coarse
+  and fine types. Keep your class IRIs outside `relation_namespace`.
+* Language filtering applies to labels, aliases and descriptions; a literal without a tag is kept.
+* **Encoder for Portuguese.** `minishlab/potion-base-8M` is an English static model. For Portuguese or
+  mixed text use `minishlab/potion-multilingual-128M` (model2vec, no GPU). Any sentence-transformers
+  model name also works (`pip install sentence-transformers`). `hash:256` is an offline hashing
+  encoder with no download, used by the toy example and the tests: lexical overlap only.
+* `train.use` lists the optional artefacts the ranker trains with. Whatever the model card records at
+  training time is what serving uses (section 5).
+
+## 4. What each artefact does
+
+| artefact | built from | used for | notes |
+|---|---|---|---|
+| `kb/kb.duckdb` | triples | labels, types, redirects, edges; the source of truth | `.csr/` (graph) and `.index/` (in-memory lookup index) caches beside it |
+| `descriptions.parquet` | description predicate | text for dense vectors, cross-encoder candidates | truncated at ~400 characters |
+| `dense/` | descriptions + labels | `dense_sim`, `dense_rank`, `has_description` features: mention context vs "label: description" | static: one row per entity id |
+| `coarse` table (in the KB) | type facts + `coarse_types` mapping | `entity_coarse`, `type_match` against the mention's tag | optional; without it the features are "unknown" |
+| `types/` | type facts + subclass closure | multi-hot class index: `graph_extra: ["tc"]` type coherence, `etypes.TypeIndex` | not used by the default profiles |
+| `kge/` (FastRP) | the graph | `kge_coh*` features: similarity to other mentions' candidates when no short path links them | deterministic, no training; new entities get the mean of their neighbours (`refresh`) |
+| `graph/` | the graph | global PageRank + reverse CSR for `graph_extra` (`pr`, `mw`, `ppr`) | optional, off in the default profiles |
+| `prior/` + `pem` table | aliases + corpus | p(e\|m): candidate generation (`prior_k`) and the strongest ranker feature | see section 6 |
+| `models/prune.cbm` | corpus | stage 1: keeps the best `prune_k` candidates per mention before the graph step | trained only when some mention has more than `prune_k` candidates |
+| `models/ranker.cbm` | corpus | stage 2: YetiRank over prior, string, dense, kge, coherence and type features | each model has a `.cbm.json` card (features, settings, KB fingerprint, corpus hash, dev accuracy, importances) |
+
+The manifest (`manifest.json`) holds the version of the code, the config hash, the resolved config,
+the KB fingerprint and one entry per artefact and model. `agdistis-ng info DIR` summarises it.
+
+## 5. Profiles
+
+A profile resolves to `Settings` plus the artefacts it requires; missing ones produce an error that
+names the command to run. Explicit flags still override a profile
+(`serve --project D --profile fast --algorithm hybrid`).
+
+| profile | what it is | requires |
+|---|---|---|
+| `classic` | AGDISTIS: exact labels, fuzzy aliases, BFS + HITS. No training, no Rust-portable features. | `build` |
+| `fast` | trained two-stage ranker; candidates from labels + `prior_k` by prior; graph features straight from the CSR (`graph_mode="fast"`); the feature set the Rust engine can reproduce | `build`, a prior, `train` |
+| `quality` | `fast` + an optional cross-encoder on uncertain mentions | as `fast`; `profiles.quality.cross_encoder: <HF name or path>` and `sentence-transformers` |
+
+`fast` copies every model-bound setting from the ranker's card (candidate sets, depth, pruning, ...), so
+the model can never be served with settings it was not trained on. The `quality` cross-encoder scores
+(mention in context) × ("label: description") for the top `k` candidates of mentions whose ranker score
+is below `threshold` and picks `argmax(ranker + weight * ce)`. With no cross-encoder configured it
+warns and behaves like `fast`.
+
+From Python:
+
+```python
+from agdistis_ng.project import Project
+from agdistis_ng.nif import Document
+proj = Project.open("build/kg")
+kb = proj.kb()                                   # read-only, in-memory index loaded
+dis = proj.disambiguator(kb, "fast")             # or "classic" / "quality"
+results, trace = dis.run(Document.from_annotated("O <entity>Santos</entity> venceu."))
+# HTTP: create_app(kb, writable=False, disambiguator=dis)
+```
+
+## 6. Supervision: corpus, prior, training
+
+### Corpus format (JSONL)
+
+```json
+{"id": "d1", "text": "O Santos venceu o Palmeiras.",
+ "mentions": [{"start": 2, "end": 8, "surface": "Santos", "tag": "ORG",
+               "entity": "http://example.org/kg/resource/clube_santos_futebol_clube"},
+              {"start": 20, "end": 29, "surface": "Palmeiras", "entity": null}]}
+```
+
+`start`/`end` are code-point offsets (end exclusive); `surface` is optional but checked against the text;
+`tag` (PER / ORG / LOC / MISC) is optional; `entity` is the gold URI in your namespace, or `null` for
+"not in the KG" (the mention is kept for evaluation, skipped by the prior and counted as negatives
+in training). `agdistis_ng.corpus` reads and writes it (`read_jsonl`, `write_jsonl`); converters exist for
+AIDA-CoNLL (`agdistis-ng convert aida train out.jsonl`) and NIF (`convert nif file.ttl out.jsonl`).
+Keep train / dev / test as separate files and split by document, ideally by date.
+
+### Plugging in an editorial-tag corpus
+
+If your articles carry links or tags to entities (`<a href="/entidade/42">Santos</a>`, a tagging tool's
+output, a CMS table of `(article, span, entity id)`), the job is one conversion script:
+
+```python
+from agdistis_ng.corpus import write_jsonl
+from agdistis_ng.nif import Document, Mention
+
+def to_doc(article) -> Document:                 # plain text + spans from your CMS
+    return Document(article.id, article.text, [
+        Mention(s.start, s.end, article.text[s.start:s.end],
+                f"http://example.org/kg/resource/{s.entity_slug}" if s.entity_slug else None,
+                s.kind)                           # "PER"/"ORG"/"LOC"/"MISC" or None
+        for s in article.spans])
+
+write_jsonl(map(to_doc, articles), "editorial.jsonl")
+```
+
+Two points matter. The gold URI must be exactly the entity IRI in the KB (a mismatch shows up as "no
+training row has the gold among its candidates"). And links on *every* occurrence beat links on the first one: the
+ranker learns from the mentions it sees. Editorial links are biased towards what editors link; use a
+separate, fully annotated sample as `dev`/`test`.
+
+### Prior
+
+`agdistis-ng prior DIR a.jsonl b.jsonl` computes
+
+    p(e|m) = (count(m, e) + alias_weight * (1 + log(1 + in_degree(e))) * [m is a label/alias of e]) / Σ_e'
+
+per normalised mention key (case, accents and punctuation folded) and loads it into the KB. The alias
+term gives unseen surface forms a small prior (more connected entities first), so with no corpus the prior
+is still defined; one observation in the corpus outweighs it. `build` already installs the aliases-only
+prior. Run `prior` again whenever the corpus grows.
+
+### Training
+
+`agdistis-ng train DIR train.jsonl --dev dev.jsonl` trains the stage-1 prune model (cheap features, no
+graph step) when some mention has more than `prune_k` candidates, then the YetiRank ranker on the
+pruned candidates, early-stopped on `dev`. Without `--dev` every fifth training document is held out.
+Model cards are written next to the models and referenced in the manifest.
+
+Leakage control: if the training file is one of the prior's sources, each training document's features
+use a prior computed without that document (`prior_folds` cross-fitting, default 3); otherwise a ranker
+would learn to trust a table that memorised its answers. The dev documents see the full prior, so
+dev accuracy is optimistic if dev is part of the prior corpus: build the prior from `train` only.
+
+## 7. Deltas, new entities and refreshing
+
+* `agdistis-ng --project DIR delta --add new.nt --remove old.nt` creates a new KB version in one
+  transaction. New labels, types and edges are immediately visible to the `classic` profile and to the lookup
+  index (overlay on the snapshot); `compact` folds them into the CSR.
+* The `fast` profile also reads **static, per-entity-id artefacts** (dense vectors, FastRP, graph aux, the
+  prior, coarse types). After a delta they do not cover the new ids: serving refuses to start with an
+  error that says so. `agdistis-ng refresh DIR` pads them: new entities get no description vector
+  (`has_description = 0`), a FastRP vector from their neighbours, recomputed coarse types, and the prior is
+  rebuilt from the recorded corpora so the new labels get their alias prior. Models are not retrained.
+* A new entity therefore starts with labels, graph neighbours and type, but no description and no
+  observed links. It is found through exact / fuzzy label matching and ranks on string, graph and type
+  evidence; it gets p(e|m) only from its alias prior until a corpus mentions it. Retrain when many new
+  entities have appeared or when the corpus has grown.
+* Descriptions of new entities are not part of a delta (they live in `descriptions.parquet`). For those,
+  add the triples to the source files and run `build` again (the KB is rebuilt, then `prior` and
+  `train` again, because entity ids change).
+* The writable HTTP endpoints (`/kb/delta`, `/kb/compact`) update the KB but not the static artefacts: with
+  the `fast` profile run `delta` + `refresh` on the project directory and restart the server instead.
+
+## 8. Without Wikipedia anchors
+
+The Wikidata/English path gets its prior from Wikipedia anchor statistics (ReFinED's `pem`), its text from
+Wikipedia leads and its types from the Wikidata class graph. For your KG:
+
+* **Prior.** Your own corpus replaces anchors, so its size and coverage set the quality ceiling. With
+  few or no linked articles the aliases-only prior ranks by name and connectivity; expect
+  `classic`-like behaviour on ambiguous names. Even a few hundred annotated documents help a lot (the toy
+  example has 140 training documents).
+* **Popularity.** In-degree stands in for page popularity; it is only as good as your relations.
+* **Descriptions.** The dense features need a description predicate (or a text you add as one). Without it
+  `dense` is skipped and the ranker leans on prior, string, graph and type features.
+* **Types.** Wikidata's 1.5k-class P31/P279 vocabulary and its trained mention typer do not transfer. Map your
+  top classes to PER / ORG / LOC / MISC in `coarse_types` and tag your corpus the same way (tags can also
+  come from a NER model). `types/` gives you a class index of your own hierarchy for type coherence.
+* **Language.** String matching folds case, accents and punctuation (language independent). Set `language`
+  and pick a multilingual encoder. The hashing encoder is for tests.
+* **Hubs.** If one entity links to most others, cap it with `train.max_out_degree` (default 200).
+
+## 9. What still assumes Wikidata or English
+
+* `scripts/build_pem.py` (ReFinED LMDB), `build_coarse_types.py` (Wikidata seed classes), `build_types.py`
+  (LMDB subclass dump), `build_team_flags.py`, `train_typer.py`, `train_gnn.py`, `fetch_*` and the `--wikidata`
+  flag are Wikidata5M-specific. Project builds use the generic equivalents in `agdistis_ng.build` and
+  `agdistis_ng.prior`.
+* The mention typer (`type_path`), team flags (`team_path`) and the GNN (`gnn_path`) are not part of the
+  project workflow.
+* `bench/train_ranker.py` and `bench/evaluate.py` still read AIDA and Wikidata ids; use `train` / `evaluate`
+  on JSONL (AIDA converts with `agdistis-ng convert aida`).
+* The default model name is English; the label-cleaning rules (corporation affixes, "'s" retries) are
+  English heuristics from AGDISTIS and are harmless but irrelevant for Portuguese. The classic
+  type whitelist (DBpedia ontology) is off in projects (`common_entities=True`).
+* The `quality` cross-encoder default checkpoints in `bench/` are English MS MARCO models; fine-tune or
+  choose a multilingual cross-encoder for Portuguese.
+* Settings tied to model cards (`MODEL_BOUND_SETTINGS`) include absolute paths only for optional features
+  (`tcoh_path`); moving a project directory that was trained with them requires retraining.

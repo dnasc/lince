@@ -1,0 +1,1849 @@
+@prefix ex: <http://example.org/kg/resource/> .
+@prefix p: <http://example.org/kg/prop/> .
+@prefix c: <http://example.org/kg/class/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+
+# class hierarchy
+c:Clube rdfs:subClassOf c:Organizacao .
+c:Atleta rdfs:subClassOf c:Pessoa .
+c:Cidade rdfs:subClassOf c:Local .
+c:Estado rdfs:subClassOf c:Local .
+c:Estadio rdfs:subClassOf c:Local .
+c:Campeonato rdfs:subClassOf c:Evento .
+
+ex:estado_sao_paulo a c:Estado ;
+  rdfs:label "São Paulo"@pt ;
+  dct:description "Estado brasileiro, sigla SP."@pt .
+
+ex:estado_rio_de_janeiro a c:Estado ;
+  rdfs:label "Rio de Janeiro"@pt ;
+  dct:description "Estado brasileiro, sigla RJ."@pt .
+
+ex:estado_minas_gerais a c:Estado ;
+  rdfs:label "Minas Gerais"@pt ;
+  dct:description "Estado brasileiro, sigla MG."@pt .
+
+ex:estado_rio_grande_do_sul a c:Estado ;
+  rdfs:label "Rio Grande do Sul"@pt ;
+  dct:description "Estado brasileiro, sigla RS."@pt .
+
+ex:estado_parana a c:Estado ;
+  rdfs:label "Paraná"@pt ;
+  dct:description "Estado brasileiro, sigla PR."@pt .
+
+ex:estado_santa_catarina a c:Estado ;
+  rdfs:label "Santa Catarina"@pt ;
+  dct:description "Estado brasileiro, sigla SC."@pt .
+
+ex:estado_bahia a c:Estado ;
+  rdfs:label "Bahia"@pt ;
+  dct:description "Estado brasileiro, sigla BA."@pt .
+
+ex:estado_pernambuco a c:Estado ;
+  rdfs:label "Pernambuco"@pt ;
+  dct:description "Estado brasileiro, sigla PE."@pt .
+
+ex:estado_ceara a c:Estado ;
+  rdfs:label "Ceará"@pt ;
+  dct:description "Estado brasileiro, sigla CE."@pt .
+
+ex:estado_goias a c:Estado ;
+  rdfs:label "Goiás"@pt ;
+  dct:description "Estado brasileiro, sigla GO."@pt .
+
+ex:estado_espirito_santo a c:Estado ;
+  rdfs:label "Espírito Santo"@pt ;
+  dct:description "Estado brasileiro, sigla ES."@pt .
+
+ex:estado_mato_grosso a c:Estado ;
+  rdfs:label "Mato Grosso"@pt ;
+  dct:description "Estado brasileiro, sigla MT."@pt .
+
+ex:estado_para a c:Estado ;
+  rdfs:label "Pará"@pt ;
+  dct:description "Estado brasileiro, sigla PA."@pt .
+
+ex:estado_amazonas a c:Estado ;
+  rdfs:label "Amazonas"@pt ;
+  dct:description "Estado brasileiro, sigla AM."@pt .
+
+ex:estado_rio_grande_do_norte a c:Estado ;
+  rdfs:label "Rio Grande do Norte"@pt ;
+  dct:description "Estado brasileiro, sigla RN."@pt .
+
+ex:estado_alagoas a c:Estado ;
+  rdfs:label "Alagoas"@pt ;
+  dct:description "Estado brasileiro, sigla AL."@pt .
+
+ex:estado_mato_grosso_do_sul a c:Estado ;
+  rdfs:label "Mato Grosso do Sul"@pt ;
+  dct:description "Estado brasileiro, sigla MS."@pt .
+
+ex:estado_distrito_federal a c:Estado ;
+  rdfs:label "Distrito Federal"@pt ;
+  dct:description "Estado brasileiro, sigla DF."@pt .
+
+ex:cidade_santos a c:Cidade ;
+  rdfs:label "Santos"@pt ;
+  dct:description "Município brasileiro do estado de São Paulo, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_sao_paulo .
+
+ex:cidade_sao_paulo a c:Cidade ;
+  rdfs:label "São Paulo"@pt ;
+  rdfs:label "Sao Paulo (city)"@en ;
+  dct:description "Município brasileiro do estado de São Paulo, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_sao_paulo .
+
+ex:cidade_campinas a c:Cidade ;
+  rdfs:label "Campinas"@pt ;
+  dct:description "Município brasileiro do estado de São Paulo, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_sao_paulo .
+
+ex:cidade_guarulhos a c:Cidade ;
+  rdfs:label "Guarulhos"@pt ;
+  dct:description "Município brasileiro do estado de São Paulo, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_sao_paulo .
+
+ex:cidade_osasco a c:Cidade ;
+  rdfs:label "Osasco"@pt ;
+  dct:description "Município brasileiro do estado de São Paulo, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_sao_paulo .
+
+ex:cidade_sorocaba a c:Cidade ;
+  rdfs:label "Sorocaba"@pt ;
+  dct:description "Município brasileiro do estado de São Paulo, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_sao_paulo .
+
+ex:cidade_ribeirao_preto a c:Cidade ;
+  rdfs:label "Ribeirão Preto"@pt ;
+  dct:description "Município brasileiro do estado de São Paulo, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_sao_paulo .
+
+ex:cidade_santo_andre a c:Cidade ;
+  rdfs:label "Santo André"@pt ;
+  dct:description "Município brasileiro do estado de São Paulo, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_sao_paulo .
+
+ex:cidade_braganca_paulista a c:Cidade ;
+  rdfs:label "Bragança Paulista"@pt ;
+  dct:description "Município brasileiro do estado de São Paulo, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_sao_paulo .
+
+ex:cidade_mirassol a c:Cidade ;
+  rdfs:label "Mirassol"@pt ;
+  dct:description "Município brasileiro do estado de São Paulo, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_sao_paulo .
+
+ex:cidade_novo_horizonte a c:Cidade ;
+  rdfs:label "Novo Horizonte"@pt ;
+  dct:description "Município brasileiro do estado de São Paulo, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_sao_paulo .
+
+ex:cidade_itu a c:Cidade ;
+  rdfs:label "Itu"@pt ;
+  dct:description "Município brasileiro do estado de São Paulo, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_sao_paulo .
+
+ex:cidade_rio_de_janeiro a c:Cidade ;
+  rdfs:label "Rio de Janeiro"@pt ;
+  dct:description "Município brasileiro do estado de Rio de Janeiro, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_rio_de_janeiro .
+
+ex:cidade_niteroi a c:Cidade ;
+  rdfs:label "Niterói"@pt ;
+  dct:description "Município brasileiro do estado de Rio de Janeiro, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_rio_de_janeiro .
+
+ex:cidade_belo_horizonte a c:Cidade ;
+  rdfs:label "Belo Horizonte"@pt ;
+  dct:description "Município brasileiro do estado de Minas Gerais, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_minas_gerais .
+
+ex:cidade_uberlandia a c:Cidade ;
+  rdfs:label "Uberlândia"@pt ;
+  dct:description "Município brasileiro do estado de Minas Gerais, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_minas_gerais .
+
+ex:cidade_juiz_de_fora a c:Cidade ;
+  rdfs:label "Juiz de Fora"@pt ;
+  dct:description "Município brasileiro do estado de Minas Gerais, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_minas_gerais .
+
+ex:cidade_porto_alegre a c:Cidade ;
+  rdfs:label "Porto Alegre"@pt ;
+  dct:description "Município brasileiro do estado de Rio Grande do Sul, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_rio_grande_do_sul .
+
+ex:cidade_caxias_do_sul a c:Cidade ;
+  rdfs:label "Caxias do Sul"@pt ;
+  dct:description "Município brasileiro do estado de Rio Grande do Sul, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_rio_grande_do_sul .
+
+ex:cidade_pelotas a c:Cidade ;
+  rdfs:label "Pelotas"@pt ;
+  dct:description "Município brasileiro do estado de Rio Grande do Sul, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_rio_grande_do_sul .
+
+ex:cidade_curitiba a c:Cidade ;
+  rdfs:label "Curitiba"@pt ;
+  dct:description "Município brasileiro do estado de Paraná, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_parana .
+
+ex:cidade_londrina a c:Cidade ;
+  rdfs:label "Londrina"@pt ;
+  dct:description "Município brasileiro do estado de Paraná, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_parana .
+
+ex:cidade_maringa a c:Cidade ;
+  rdfs:label "Maringá"@pt ;
+  dct:description "Município brasileiro do estado de Paraná, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_parana .
+
+ex:cidade_florianopolis a c:Cidade ;
+  rdfs:label "Florianópolis"@pt ;
+  dct:description "Município brasileiro do estado de Santa Catarina, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_santa_catarina .
+
+ex:cidade_criciuma a c:Cidade ;
+  rdfs:label "Criciúma"@pt ;
+  dct:description "Município brasileiro do estado de Santa Catarina, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_santa_catarina .
+
+ex:cidade_chapeco a c:Cidade ;
+  rdfs:label "Chapecó"@pt ;
+  dct:description "Município brasileiro do estado de Santa Catarina, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_santa_catarina .
+
+ex:cidade_joinville a c:Cidade ;
+  rdfs:label "Joinville"@pt ;
+  dct:description "Município brasileiro do estado de Santa Catarina, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_santa_catarina .
+
+ex:cidade_salvador a c:Cidade ;
+  rdfs:label "Salvador"@pt ;
+  dct:description "Município brasileiro do estado de Bahia, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_bahia .
+
+ex:cidade_recife a c:Cidade ;
+  rdfs:label "Recife"@pt ;
+  dct:description "Município brasileiro do estado de Pernambuco, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_pernambuco .
+
+ex:cidade_fortaleza a c:Cidade ;
+  rdfs:label "Fortaleza"@pt ;
+  dct:description "Município brasileiro do estado de Ceará, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_ceara .
+
+ex:cidade_goiania a c:Cidade ;
+  rdfs:label "Goiânia"@pt ;
+  dct:description "Município brasileiro do estado de Goiás, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_goias .
+
+ex:cidade_vitoria a c:Cidade ;
+  rdfs:label "Vitória"@pt ;
+  dct:description "Município brasileiro do estado de Espírito Santo, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_espirito_santo .
+
+ex:cidade_cuiaba a c:Cidade ;
+  rdfs:label "Cuiabá"@pt ;
+  dct:description "Município brasileiro do estado de Mato Grosso, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_mato_grosso .
+
+ex:cidade_belem a c:Cidade ;
+  rdfs:label "Belém"@pt ;
+  dct:description "Município brasileiro do estado de Pará, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_para .
+
+ex:cidade_manaus a c:Cidade ;
+  rdfs:label "Manaus"@pt ;
+  dct:description "Município brasileiro do estado de Amazonas, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_amazonas .
+
+ex:cidade_natal a c:Cidade ;
+  rdfs:label "Natal"@pt ;
+  dct:description "Município brasileiro do estado de Rio Grande do Norte, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_rio_grande_do_norte .
+
+ex:cidade_maceio a c:Cidade ;
+  rdfs:label "Maceió"@pt ;
+  dct:description "Município brasileiro do estado de Alagoas, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_alagoas .
+
+ex:cidade_campo_grande a c:Cidade ;
+  rdfs:label "Campo Grande"@pt ;
+  dct:description "Município brasileiro do estado de Mato Grosso do Sul, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_mato_grosso_do_sul .
+
+ex:cidade_brasilia a c:Cidade ;
+  rdfs:label "Brasília"@pt ;
+  dct:description "Município brasileiro do estado de Distrito Federal, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_distrito_federal .
+
+ex:cidade_blumenau a c:Cidade ;
+  rdfs:label "Blumenau"@pt ;
+  dct:description "Município brasileiro do estado de Santa Catarina, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_santa_catarina .
+
+ex:cidade_santa_maria a c:Cidade ;
+  rdfs:label "Santa Maria"@pt ;
+  dct:description "Município brasileiro do estado de Rio Grande do Sul, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_rio_grande_do_sul .
+
+ex:cidade_guarani a c:Cidade ;
+  rdfs:label "Guarani"@pt ;
+  dct:description "Município brasileiro do estado de Minas Gerais, com prefeitura, escolas, ruas e trânsito próprios."@pt ;
+  p:emEstado ex:estado_minas_gerais .
+
+ex:competicao_campeonato_brasileiro_serie_a a c:Campeonato ;
+  rdfs:label "Campeonato Brasileiro Série A"@pt ;
+  skos:altLabel "Brasileirão"@pt ;
+  dct:description "Competição de futebol com rodadas, tabela de classificação, rebaixamento e final."@pt .
+
+ex:competicao_campeonato_brasileiro_serie_b a c:Campeonato ;
+  rdfs:label "Campeonato Brasileiro Série B"@pt ;
+  skos:altLabel "Série B"@pt ;
+  dct:description "Competição de futebol com rodadas, tabela de classificação, rebaixamento e final."@pt .
+
+ex:competicao_copa_do_brasil a c:Campeonato ;
+  rdfs:label "Copa do Brasil"@pt ;
+  dct:description "Competição de futebol com rodadas, tabela de classificação, rebaixamento e final."@pt .
+
+ex:competicao_copa_libertadores_da_america a c:Campeonato ;
+  rdfs:label "Copa Libertadores da América"@pt ;
+  skos:altLabel "Libertadores"@pt ;
+  dct:description "Competição de futebol com rodadas, tabela de classificação, rebaixamento e final."@pt .
+
+ex:competicao_campeonato_paulista a c:Campeonato ;
+  rdfs:label "Campeonato Paulista"@pt ;
+  skos:altLabel "Paulistão"@pt ;
+  dct:description "Competição de futebol com rodadas, tabela de classificação, rebaixamento e final."@pt .
+
+ex:competicao_campeonato_carioca a c:Campeonato ;
+  rdfs:label "Campeonato Carioca"@pt ;
+  skos:altLabel "Cariocão"@pt ;
+  dct:description "Competição de futebol com rodadas, tabela de classificação, rebaixamento e final."@pt .
+
+ex:competicao_campeonato_gaucho a c:Campeonato ;
+  rdfs:label "Campeonato Gaúcho"@pt ;
+  skos:altLabel "Gauchão"@pt ;
+  dct:description "Competição de futebol com rodadas, tabela de classificação, rebaixamento e final."@pt .
+
+ex:competicao_campeonato_mineiro a c:Campeonato ;
+  rdfs:label "Campeonato Mineiro"@pt ;
+  dct:description "Competição de futebol com rodadas, tabela de classificação, rebaixamento e final."@pt .
+
+ex:competicao_copa_do_nordeste a c:Campeonato ;
+  rdfs:label "Copa do Nordeste"@pt ;
+  dct:description "Competição de futebol com rodadas, tabela de classificação, rebaixamento e final."@pt .
+
+ex:competicao_campeonato_catarinense a c:Campeonato ;
+  rdfs:label "Campeonato Catarinense"@pt ;
+  dct:description "Competição de futebol com rodadas, tabela de classificação, rebaixamento e final."@pt .
+
+ex:clube_santos_futebol_clube a c:Clube ;
+  rdfs:label "Santos Futebol Clube"@pt ;
+  skos:altLabel "Santos"@pt ;
+  dct:description "Clube de futebol de Santos, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_santos ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_a ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_paulista .
+
+ex:clube_palmeiras a c:Clube ;
+  rdfs:label "Palmeiras"@pt ;
+  dct:description "Clube de futebol de São Paulo, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_sao_paulo ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_paulista .
+
+ex:clube_sport_club_corinthians_paulista a c:Clube ;
+  rdfs:label "Sport Club Corinthians Paulista"@pt ;
+  skos:altLabel "Corinthians"@pt ;
+  dct:description "Clube de futebol de São Paulo, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_sao_paulo ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_paulista .
+
+ex:clube_sao_paulo_futebol_clube a c:Clube ;
+  rdfs:label "São Paulo Futebol Clube"@pt ;
+  skos:altLabel "São Paulo"@pt ;
+  dct:description "Clube de futebol de São Paulo, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_sao_paulo ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_a ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_paulista .
+
+ex:clube_guarani_futebol_clube a c:Clube ;
+  rdfs:label "Guarani Futebol Clube"@pt ;
+  skos:altLabel "Guarani"@pt ;
+  dct:description "Clube de futebol de Campinas, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_campinas ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_paulista .
+
+ex:clube_associacao_atletica_ponte_preta a c:Clube ;
+  rdfs:label "Associação Atlética Ponte Preta"@pt ;
+  skos:altLabel "Ponte Preta"@pt ;
+  dct:description "Clube de futebol de Campinas, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_campinas ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_paulista .
+
+ex:clube_red_bull_bragantino a c:Clube ;
+  rdfs:label "Red Bull Bragantino"@pt ;
+  skos:altLabel "Bragantino"@pt ;
+  dct:description "Clube de futebol de Bragança Paulista, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_braganca_paulista ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_a ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_paulista .
+
+ex:clube_santo_andre_esporte_clube a c:Clube ;
+  rdfs:label "Santo André Esporte Clube"@pt ;
+  skos:altLabel "Santo André"@pt ;
+  dct:description "Clube de futebol de Santo André, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_santo_andre ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_paulista .
+
+ex:clube_mirassol_futebol_clube a c:Clube ;
+  rdfs:label "Mirassol Futebol Clube"@pt ;
+  skos:altLabel "Mirassol"@pt ;
+  dct:description "Clube de futebol de Mirassol, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_mirassol ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_paulista .
+
+ex:clube_gremio_novorizontino a c:Clube ;
+  rdfs:label "Grêmio Novorizontino"@pt ;
+  skos:altLabel "Novorizontino"@pt ;
+  dct:description "Clube de futebol de Novo Horizonte, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_novo_horizonte ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_a ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_paulista .
+
+ex:clube_ituano_futebol_clube a c:Clube ;
+  rdfs:label "Ituano Futebol Clube"@pt ;
+  skos:altLabel "Ituano"@pt ;
+  dct:description "Clube de futebol de Itu, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_itu ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_paulista .
+
+ex:clube_clube_de_regatas_do_flamengo a c:Clube ;
+  rdfs:label "Clube de Regatas do Flamengo"@pt ;
+  skos:altLabel "Flamengo"@pt ;
+  dct:description "Clube de futebol de Rio de Janeiro, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_rio_de_janeiro ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_carioca .
+
+ex:clube_fluminense_football_club a c:Clube ;
+  rdfs:label "Fluminense Football Club"@pt ;
+  skos:altLabel "Fluminense"@pt ;
+  dct:description "Clube de futebol de Rio de Janeiro, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_rio_de_janeiro ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_a ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_carioca .
+
+ex:clube_club_de_regatas_vasco_da_gama a c:Clube ;
+  rdfs:label "Club de Regatas Vasco da Gama"@pt ;
+  skos:altLabel "Vasco"@pt ;
+  dct:description "Clube de futebol de Rio de Janeiro, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_rio_de_janeiro ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_carioca .
+
+ex:clube_botafogo_de_futebol_e_regatas a c:Clube ;
+  rdfs:label "Botafogo de Futebol e Regatas"@pt ;
+  skos:altLabel "Botafogo"@pt ;
+  dct:description "Clube de futebol de Rio de Janeiro, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_rio_de_janeiro ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_carioca .
+
+ex:clube_botafogo_futebol_clube_sp a c:Clube ;
+  rdfs:label "Botafogo Futebol Clube (SP)"@pt ;
+  skos:altLabel "Botafogo"@pt ;
+  dct:description "Clube de futebol de Ribeirão Preto, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_ribeirao_preto ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_a ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_paulista .
+
+ex:clube_clube_atletico_mineiro a c:Clube ;
+  rdfs:label "Clube Atlético Mineiro"@pt ;
+  skos:altLabel "Atlético"@pt ;
+  dct:description "Clube de futebol de Belo Horizonte, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_belo_horizonte ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_mineiro .
+
+ex:clube_cruzeiro_esporte_clube a c:Clube ;
+  rdfs:label "Cruzeiro Esporte Clube"@pt ;
+  skos:altLabel "Cruzeiro"@pt ;
+  dct:description "Clube de futebol de Belo Horizonte, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_belo_horizonte ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_mineiro .
+
+ex:clube_uberlandia_esporte_clube a c:Clube ;
+  rdfs:label "Uberlândia Esporte Clube"@pt ;
+  skos:altLabel "Uberlândia"@pt ;
+  dct:description "Clube de futebol de Uberlândia, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_uberlandia ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_a ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_mineiro .
+
+ex:clube_gremio_foot_ball_porto_alegrense a c:Clube ;
+  rdfs:label "Grêmio Foot-Ball Porto Alegrense"@pt ;
+  skos:altLabel "Grêmio"@pt ;
+  dct:description "Clube de futebol de Porto Alegre, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_porto_alegre ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_gaucho .
+
+ex:clube_sport_club_internacional a c:Clube ;
+  rdfs:label "Sport Club Internacional"@pt ;
+  skos:altLabel "Inter"@pt ;
+  dct:description "Clube de futebol de Porto Alegre, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_porto_alegre ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_gaucho .
+
+ex:clube_esporte_clube_juventude a c:Clube ;
+  rdfs:label "Esporte Clube Juventude"@pt ;
+  skos:altLabel "Juventude"@pt ;
+  dct:description "Clube de futebol de Caxias do Sul, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_caxias_do_sul ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_a ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_gaucho .
+
+ex:clube_clube_athletico_paranaense a c:Clube ;
+  rdfs:label "Clube Athletico Paranaense"@pt ;
+  skos:altLabel "Athletico"@pt ;
+  dct:description "Clube de futebol de Curitiba, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_curitiba ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil .
+
+ex:clube_coritiba_foot_ball_club a c:Clube ;
+  rdfs:label "Coritiba Foot Ball Club"@pt ;
+  skos:altLabel "Coxa"@pt ;
+  dct:description "Clube de futebol de Curitiba, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_curitiba ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil .
+
+ex:clube_londrina_esporte_clube a c:Clube ;
+  rdfs:label "Londrina Esporte Clube"@pt ;
+  skos:altLabel "Londrina"@pt ;
+  dct:description "Clube de futebol de Londrina, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_londrina ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_a ;
+  p:disputa ex:competicao_copa_do_brasil .
+
+ex:clube_figueirense_futebol_clube a c:Clube ;
+  rdfs:label "Figueirense Futebol Clube"@pt ;
+  skos:altLabel "Figueirense"@pt ;
+  dct:description "Clube de futebol de Florianópolis, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_florianopolis ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_catarinense .
+
+ex:clube_criciuma_esporte_clube a c:Clube ;
+  rdfs:label "Criciúma Esporte Clube"@pt ;
+  skos:altLabel "Criciúma"@pt ;
+  dct:description "Clube de futebol de Criciúma, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_criciuma ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_catarinense .
+
+ex:clube_associacao_chapecoense_de_futebol a c:Clube ;
+  rdfs:label "Associação Chapecoense de Futebol"@pt ;
+  skos:altLabel "Chapecoense"@pt ;
+  dct:description "Clube de futebol de Chapecó, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_chapeco ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_a ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_campeonato_catarinense .
+
+ex:clube_esporte_clube_bahia a c:Clube ;
+  rdfs:label "Esporte Clube Bahia"@pt ;
+  skos:altLabel "Bahia"@pt ;
+  dct:description "Clube de futebol de Salvador, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_salvador ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_copa_do_nordeste .
+
+ex:clube_esporte_clube_vitoria a c:Clube ;
+  rdfs:label "Esporte Clube Vitória"@pt ;
+  skos:altLabel "Vitória"@pt ;
+  dct:description "Clube de futebol de Salvador, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_salvador ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_copa_do_nordeste .
+
+ex:clube_sport_club_do_recife a c:Clube ;
+  rdfs:label "Sport Club do Recife"@pt ;
+  skos:altLabel "Sport"@pt ;
+  dct:description "Clube de futebol de Recife, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_recife ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_a ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_copa_do_nordeste .
+
+ex:clube_fortaleza_esporte_clube a c:Clube ;
+  rdfs:label "Fortaleza Esporte Clube"@pt ;
+  skos:altLabel "Fortaleza"@pt ;
+  dct:description "Clube de futebol de Fortaleza, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_fortaleza ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_copa_do_nordeste .
+
+ex:clube_ceara_sporting_club a c:Clube ;
+  rdfs:label "Ceará Sporting Club"@pt ;
+  skos:altLabel "Ceará"@pt ;
+  dct:description "Clube de futebol de Fortaleza, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_fortaleza ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil ;
+  p:disputa ex:competicao_copa_do_nordeste .
+
+ex:clube_goias_esporte_clube a c:Clube ;
+  rdfs:label "Goiás Esporte Clube"@pt ;
+  skos:altLabel "Goiás"@pt ;
+  dct:description "Clube de futebol de Goiânia, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_goiania ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_a ;
+  p:disputa ex:competicao_copa_do_brasil .
+
+ex:clube_atletico_clube_goianiense a c:Clube ;
+  rdfs:label "Atlético Clube Goianiense"@pt ;
+  skos:altLabel "Atlético"@pt ;
+  dct:description "Clube de futebol de Goiânia, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_goiania ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil .
+
+ex:clube_cuiaba_esporte_clube a c:Clube ;
+  rdfs:label "Cuiabá Esporte Clube"@pt ;
+  skos:altLabel "Cuiabá"@pt ;
+  dct:description "Clube de futebol de Cuiabá, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_cuiaba ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil .
+
+ex:clube_clube_do_remo a c:Clube ;
+  rdfs:label "Clube do Remo"@pt ;
+  skos:altLabel "Remo"@pt ;
+  dct:description "Clube de futebol de Belém, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_belem ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_a ;
+  p:disputa ex:competicao_copa_do_brasil .
+
+ex:clube_paysandu_sport_club a c:Clube ;
+  rdfs:label "Paysandu Sport Club"@pt ;
+  skos:altLabel "Paysandu"@pt ;
+  dct:description "Clube de futebol de Belém, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_belem ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil .
+
+ex:clube_america_futebol_clube_rn a c:Clube ;
+  rdfs:label "América Futebol Clube (RN)"@pt ;
+  skos:altLabel "América"@pt ;
+  dct:description "Clube de futebol de Natal, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_natal ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_b ;
+  p:disputa ex:competicao_copa_do_brasil .
+
+ex:clube_club_de_regatas_brasil a c:Clube ;
+  rdfs:label "Club de Regatas Brasil"@pt ;
+  skos:altLabel "CRB"@pt ;
+  dct:description "Clube de futebol de Maceió, com torcida, técnico, elenco e jogos no campeonato."@pt ;
+  p:sediadoEm ex:cidade_maceio ;
+  p:disputa ex:competicao_campeonato_brasileiro_serie_a ;
+  p:disputa ex:competicao_copa_do_brasil .
+
+ex:estadio_estadio_urbano_caldeira a c:Estadio ;
+  rdfs:label "Estádio Urbano Caldeira"@pt ;
+  skos:altLabel "Vila Belmiro"@pt ;
+  dct:description "Estádio de futebol em Santos, com arquibancada e gramado, casa do Santos Futebol Clube."@pt ;
+  p:localizadoEm ex:cidade_santos ;
+  p:estadioDe ex:clube_santos_futebol_clube .
+
+ex:estadio_allianz_parque a c:Estadio ;
+  rdfs:label "Allianz Parque"@pt ;
+  dct:description "Estádio de futebol em São Paulo, com arquibancada e gramado, casa do Palmeiras."@pt ;
+  p:localizadoEm ex:cidade_sao_paulo ;
+  p:estadioDe ex:clube_palmeiras .
+
+ex:estadio_neo_quimica_arena a c:Estadio ;
+  rdfs:label "Neo Química Arena"@pt ;
+  skos:altLabel "Itaquerão"@pt ;
+  dct:description "Estádio de futebol em São Paulo, com arquibancada e gramado, casa do Sport Club Corinthians Paulista."@pt ;
+  p:localizadoEm ex:cidade_sao_paulo ;
+  p:estadioDe ex:clube_sport_club_corinthians_paulista .
+
+ex:estadio_estadio_do_morumbi a c:Estadio ;
+  rdfs:label "Estádio do Morumbi"@pt ;
+  skos:altLabel "Morumbi"@pt ;
+  dct:description "Estádio de futebol em São Paulo, com arquibancada e gramado, casa do São Paulo Futebol Clube."@pt ;
+  p:localizadoEm ex:cidade_sao_paulo ;
+  p:estadioDe ex:clube_sao_paulo_futebol_clube .
+
+ex:estadio_estadio_brinco_de_ouro a c:Estadio ;
+  rdfs:label "Estádio Brinco de Ouro"@pt ;
+  skos:altLabel "Brinco de Ouro"@pt ;
+  dct:description "Estádio de futebol em Campinas, com arquibancada e gramado, casa do Guarani Futebol Clube."@pt ;
+  p:localizadoEm ex:cidade_campinas ;
+  p:estadioDe ex:clube_guarani_futebol_clube .
+
+ex:estadio_estadio_do_maracana a c:Estadio ;
+  rdfs:label "Estádio do Maracanã"@pt ;
+  skos:altLabel "Maracanã"@pt ;
+  dct:description "Estádio de futebol em Rio de Janeiro, com arquibancada e gramado, casa do Clube de Regatas do Flamengo."@pt ;
+  p:localizadoEm ex:cidade_rio_de_janeiro ;
+  p:estadioDe ex:clube_clube_de_regatas_do_flamengo .
+
+ex:estadio_estadio_nilton_santos a c:Estadio ;
+  rdfs:label "Estádio Nilton Santos"@pt ;
+  skos:altLabel "Engenhão"@pt ;
+  dct:description "Estádio de futebol em Rio de Janeiro, com arquibancada e gramado, casa do Botafogo de Futebol e Regatas."@pt ;
+  p:localizadoEm ex:cidade_rio_de_janeiro ;
+  p:estadioDe ex:clube_botafogo_de_futebol_e_regatas .
+
+ex:estadio_mineirao a c:Estadio ;
+  rdfs:label "Mineirão"@pt ;
+  dct:description "Estádio de futebol em Belo Horizonte, com arquibancada e gramado, casa do Cruzeiro Esporte Clube."@pt ;
+  p:localizadoEm ex:cidade_belo_horizonte ;
+  p:estadioDe ex:clube_cruzeiro_esporte_clube .
+
+ex:estadio_arena_do_gremio a c:Estadio ;
+  rdfs:label "Arena do Grêmio"@pt ;
+  dct:description "Estádio de futebol em Porto Alegre, com arquibancada e gramado, casa do Grêmio Foot-Ball Porto Alegrense."@pt ;
+  p:localizadoEm ex:cidade_porto_alegre ;
+  p:estadioDe ex:clube_gremio_foot_ball_porto_alegrense .
+
+ex:estadio_estadio_beira_rio a c:Estadio ;
+  rdfs:label "Estádio Beira-Rio"@pt ;
+  skos:altLabel "Beira-Rio"@pt ;
+  dct:description "Estádio de futebol em Porto Alegre, com arquibancada e gramado, casa do Sport Club Internacional."@pt ;
+  p:localizadoEm ex:cidade_porto_alegre ;
+  p:estadioDe ex:clube_sport_club_internacional .
+
+ex:estadio_ligga_arena a c:Estadio ;
+  rdfs:label "Ligga Arena"@pt ;
+  dct:description "Estádio de futebol em Curitiba, com arquibancada e gramado, casa do Clube Athletico Paranaense."@pt ;
+  p:localizadoEm ex:cidade_curitiba ;
+  p:estadioDe ex:clube_clube_athletico_paranaense .
+
+ex:estadio_arena_fonte_nova a c:Estadio ;
+  rdfs:label "Arena Fonte Nova"@pt ;
+  skos:altLabel "Fonte Nova"@pt ;
+  dct:description "Estádio de futebol em Salvador, com arquibancada e gramado, casa do Esporte Clube Bahia."@pt ;
+  p:localizadoEm ex:cidade_salvador ;
+  p:estadioDe ex:clube_esporte_clube_bahia .
+
+ex:estadio_estadio_castelao a c:Estadio ;
+  rdfs:label "Estádio Castelão"@pt ;
+  skos:altLabel "Castelão"@pt ;
+  dct:description "Estádio de futebol em Fortaleza, com arquibancada e gramado, casa do Fortaleza Esporte Clube."@pt ;
+  p:localizadoEm ex:cidade_fortaleza ;
+  p:estadioDe ex:clube_fortaleza_esporte_clube .
+
+ex:estadio_arena_pantanal a c:Estadio ;
+  rdfs:label "Arena Pantanal"@pt ;
+  dct:description "Estádio de futebol em Cuiabá, com arquibancada e gramado, casa do Cuiabá Esporte Clube."@pt ;
+  p:localizadoEm ex:cidade_cuiaba ;
+  p:estadioDe ex:clube_cuiaba_esporte_clube .
+
+ex:estadio_estadio_heriberto_hulse a c:Estadio ;
+  rdfs:label "Estádio Heriberto Hülse"@pt ;
+  skos:altLabel "Heriberto Hülse"@pt ;
+  dct:description "Estádio de futebol em Criciúma, com arquibancada e gramado, casa do Criciúma Esporte Clube."@pt ;
+  p:localizadoEm ex:cidade_criciuma ;
+  p:estadioDe ex:clube_criciuma_esporte_clube .
+
+ex:estadio_estadio_mangueirao a c:Estadio ;
+  rdfs:label "Estádio Mangueirão"@pt ;
+  skos:altLabel "Mangueirão"@pt ;
+  dct:description "Estádio de futebol em Belém, com arquibancada e gramado, casa do Paysandu Sport Club."@pt ;
+  p:localizadoEm ex:cidade_belem ;
+  p:estadioDe ex:clube_paysandu_sport_club .
+
+ex:atleta_joao_pereira a c:Atleta ;
+  rdfs:label "João Pereira"@pt ;
+  skos:altLabel "Pereira"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Chapecó, joga no Santos Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_santos_futebol_clube ;
+  p:nasceuEm ex:cidade_chapeco .
+
+ex:atleta_lucas_souza a c:Atleta ;
+  rdfs:label "Lucas Souza"@pt ;
+  skos:altLabel "Souza"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Manaus, joga no Palmeiras, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_palmeiras ;
+  p:nasceuEm ex:cidade_manaus .
+
+ex:atleta_pedro_moreira a c:Atleta ;
+  rdfs:label "Pedro Moreira"@pt ;
+  skos:altLabel "Moreira"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Guarulhos, joga no Sport Club Corinthians Paulista, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sport_club_corinthians_paulista ;
+  p:nasceuEm ex:cidade_guarulhos .
+
+ex:atleta_felipe_santos a c:Atleta ;
+  rdfs:label "Felipe Santos"@pt ;
+  skos:altLabel "Santos"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Sorocaba, joga no São Paulo Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sao_paulo_futebol_clube ;
+  p:nasceuEm ex:cidade_sorocaba .
+
+ex:atleta_leandro_souza a c:Atleta ;
+  rdfs:label "Leandro Souza"@pt ;
+  skos:altLabel "Souza"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Uberlândia, joga no Guarani Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_guarani_futebol_clube ;
+  p:nasceuEm ex:cidade_uberlandia .
+
+ex:atleta_marcos_carvalho a c:Atleta ;
+  rdfs:label "Marcos Carvalho"@pt ;
+  skos:altLabel "Carvalho"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Guarulhos, joga no Associação Atlética Ponte Preta, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_associacao_atletica_ponte_preta ;
+  p:nasceuEm ex:cidade_guarulhos .
+
+ex:atleta_mateus_almeida a c:Atleta ;
+  rdfs:label "Mateus Almeida"@pt ;
+  skos:altLabel "Almeida"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Santa Maria, joga no Red Bull Bragantino, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_red_bull_bragantino ;
+  p:nasceuEm ex:cidade_santa_maria .
+
+ex:atleta_paulo_santos a c:Atleta ;
+  rdfs:label "Paulo Santos"@pt ;
+  skos:altLabel "Santos"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Maceió, joga no Santo André Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_santo_andre_esporte_clube ;
+  p:nasceuEm ex:cidade_maceio .
+
+ex:atleta_vinicius_santos a c:Atleta ;
+  rdfs:label "Vinícius Santos"@pt ;
+  skos:altLabel "Santos"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Belo Horizonte, joga no Mirassol Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_mirassol_futebol_clube ;
+  p:nasceuEm ex:cidade_belo_horizonte .
+
+ex:atleta_marcos_pereira a c:Atleta ;
+  rdfs:label "Marcos Pereira"@pt ;
+  skos:altLabel "Pereira"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Caxias do Sul, joga no Grêmio Novorizontino, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_gremio_novorizontino ;
+  p:nasceuEm ex:cidade_caxias_do_sul .
+
+ex:atleta_bruno_dias a c:Atleta ;
+  rdfs:label "Bruno Dias"@pt ;
+  skos:altLabel "Dias"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Santo André, joga no Ituano Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_ituano_futebol_clube ;
+  p:nasceuEm ex:cidade_santo_andre .
+
+ex:atleta_andre_dias a c:Atleta ;
+  rdfs:label "André Dias"@pt ;
+  skos:altLabel "Dias"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Itu, joga no Clube de Regatas do Flamengo, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_de_regatas_do_flamengo ;
+  p:nasceuEm ex:cidade_itu .
+
+ex:atleta_paulo_moreira a c:Atleta ;
+  rdfs:label "Paulo Moreira"@pt ;
+  skos:altLabel "Moreira"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Santa Maria, joga no Fluminense Football Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_fluminense_football_club ;
+  p:nasceuEm ex:cidade_santa_maria .
+
+ex:atleta_pedro_oliveira a c:Atleta ;
+  rdfs:label "Pedro Oliveira"@pt ;
+  skos:altLabel "Oliveira"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Natal, joga no Club de Regatas Vasco da Gama, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_club_de_regatas_vasco_da_gama ;
+  p:nasceuEm ex:cidade_natal .
+
+ex:atleta_gabriel_moreira a c:Atleta ;
+  rdfs:label "Gabriel Moreira"@pt ;
+  skos:altLabel "Moreira"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Guarulhos, joga no Botafogo de Futebol e Regatas, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_botafogo_de_futebol_e_regatas ;
+  p:nasceuEm ex:cidade_guarulhos .
+
+ex:atleta_felipe_barbosa a c:Atleta ;
+  rdfs:label "Felipe Barbosa"@pt ;
+  skos:altLabel "Barbosa"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Manaus, joga no Botafogo Futebol Clube (SP), marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_botafogo_futebol_clube_sp ;
+  p:nasceuEm ex:cidade_manaus .
+
+ex:atleta_joao_martins a c:Atleta ;
+  rdfs:label "João Martins"@pt ;
+  skos:altLabel "Martins"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Campo Grande, joga no Clube Atlético Mineiro, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_atletico_mineiro ;
+  p:nasceuEm ex:cidade_campo_grande .
+
+ex:atleta_pedro_lima a c:Atleta ;
+  rdfs:label "Pedro Lima"@pt ;
+  skos:altLabel "Lima"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Uberlândia, joga no Cruzeiro Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_cruzeiro_esporte_clube ;
+  p:nasceuEm ex:cidade_uberlandia .
+
+ex:atleta_diego_souza a c:Atleta ;
+  rdfs:label "Diego Souza"@pt ;
+  skos:altLabel "Souza"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Maceió, joga no Uberlândia Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_uberlandia_esporte_clube ;
+  p:nasceuEm ex:cidade_maceio .
+
+ex:atleta_henrique_barbosa a c:Atleta ;
+  rdfs:label "Henrique Barbosa"@pt ;
+  skos:altLabel "Barbosa"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Londrina, joga no Grêmio Foot-Ball Porto Alegrense, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_gremio_foot_ball_porto_alegrense ;
+  p:nasceuEm ex:cidade_londrina .
+
+ex:atleta_rodrigo_lima a c:Atleta ;
+  rdfs:label "Rodrigo Lima"@pt ;
+  skos:altLabel "Lima"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Brasília, joga no Sport Club Internacional, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sport_club_internacional ;
+  p:nasceuEm ex:cidade_brasilia .
+
+ex:atleta_mateus_rocha a c:Atleta ;
+  rdfs:label "Mateus Rocha"@pt ;
+  skos:altLabel "Rocha"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Joinville, joga no Esporte Clube Juventude, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_esporte_clube_juventude ;
+  p:nasceuEm ex:cidade_joinville .
+
+ex:atleta_caio_carvalho a c:Atleta ;
+  rdfs:label "Caio Carvalho"@pt ;
+  skos:altLabel "Carvalho"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Campinas, joga no Clube Athletico Paranaense, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_athletico_paranaense ;
+  p:nasceuEm ex:cidade_campinas .
+
+ex:atleta_gabriel_dias a c:Atleta ;
+  rdfs:label "Gabriel Dias"@pt ;
+  skos:altLabel "Dias"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Maceió, joga no Coritiba Foot Ball Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_coritiba_foot_ball_club ;
+  p:nasceuEm ex:cidade_maceio .
+
+ex:atleta_joao_gomes a c:Atleta ;
+  rdfs:label "João Gomes"@pt ;
+  skos:altLabel "Gomes"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Brasília, joga no Londrina Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_londrina_esporte_clube ;
+  p:nasceuEm ex:cidade_brasilia .
+
+ex:atleta_paulo_martins a c:Atleta ;
+  rdfs:label "Paulo Martins"@pt ;
+  skos:altLabel "Martins"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Osasco, joga no Figueirense Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_figueirense_futebol_clube ;
+  p:nasceuEm ex:cidade_osasco .
+
+ex:atleta_carlos_barbosa a c:Atleta ;
+  rdfs:label "Carlos Barbosa"@pt ;
+  skos:altLabel "Barbosa"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Osasco, joga no Criciúma Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_criciuma_esporte_clube ;
+  p:nasceuEm ex:cidade_osasco .
+
+ex:atleta_andre_moreira a c:Atleta ;
+  rdfs:label "André Moreira"@pt ;
+  skos:altLabel "Moreira"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Recife, joga no Associação Chapecoense de Futebol, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_associacao_chapecoense_de_futebol ;
+  p:nasceuEm ex:cidade_recife .
+
+ex:atleta_vinicius_gomes a c:Atleta ;
+  rdfs:label "Vinícius Gomes"@pt ;
+  skos:altLabel "Gomes"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em São Paulo, joga no Esporte Clube Bahia, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_esporte_clube_bahia ;
+  p:nasceuEm ex:cidade_sao_paulo .
+
+ex:atleta_pedro_costa a c:Atleta ;
+  rdfs:label "Pedro Costa"@pt ;
+  skos:altLabel "Costa"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Blumenau, joga no Esporte Clube Vitória, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_esporte_clube_vitoria ;
+  p:nasceuEm ex:cidade_blumenau .
+
+ex:atleta_caio_santos a c:Atleta ;
+  rdfs:label "Caio Santos"@pt ;
+  skos:altLabel "Santos"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Niterói, joga no Sport Club do Recife, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sport_club_do_recife ;
+  p:nasceuEm ex:cidade_niteroi .
+
+ex:atleta_bruno_almeida a c:Atleta ;
+  rdfs:label "Bruno Almeida"@pt ;
+  skos:altLabel "Almeida"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Chapecó, joga no Fortaleza Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_fortaleza_esporte_clube ;
+  p:nasceuEm ex:cidade_chapeco .
+
+ex:atleta_caio_souza a c:Atleta ;
+  rdfs:label "Caio Souza"@pt ;
+  skos:altLabel "Souza"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Novo Horizonte, joga no Ceará Sporting Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_ceara_sporting_club ;
+  p:nasceuEm ex:cidade_novo_horizonte .
+
+ex:atleta_vinicius_dias a c:Atleta ;
+  rdfs:label "Vinícius Dias"@pt ;
+  skos:altLabel "Dias"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Porto Alegre, joga no Goiás Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_goias_esporte_clube ;
+  p:nasceuEm ex:cidade_porto_alegre .
+
+ex:atleta_leandro_dias a c:Atleta ;
+  rdfs:label "Leandro Dias"@pt ;
+  skos:altLabel "Dias"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Porto Alegre, joga no Atlético Clube Goianiense, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_atletico_clube_goianiense ;
+  p:nasceuEm ex:cidade_porto_alegre .
+
+ex:atleta_leandro_gomes a c:Atleta ;
+  rdfs:label "Leandro Gomes"@pt ;
+  skos:altLabel "Gomes"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Criciúma, joga no Cuiabá Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_cuiaba_esporte_clube ;
+  p:nasceuEm ex:cidade_criciuma .
+
+ex:atleta_bruno_souza a c:Atleta ;
+  rdfs:label "Bruno Souza"@pt ;
+  skos:altLabel "Souza"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Itu, joga no Clube do Remo, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_do_remo ;
+  p:nasceuEm ex:cidade_itu .
+
+ex:atleta_diego_almeida a c:Atleta ;
+  rdfs:label "Diego Almeida"@pt ;
+  skos:altLabel "Almeida"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Santos, joga no Paysandu Sport Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_paysandu_sport_club ;
+  p:nasceuEm ex:cidade_santos .
+
+ex:atleta_paulo_costa a c:Atleta ;
+  rdfs:label "Paulo Costa"@pt ;
+  skos:altLabel "Costa"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Juiz de Fora, joga no América Futebol Clube (RN), marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_america_futebol_clube_rn ;
+  p:nasceuEm ex:cidade_juiz_de_fora .
+
+ex:atleta_rafael_pereira a c:Atleta ;
+  rdfs:label "Rafael Pereira"@pt ;
+  skos:altLabel "Pereira"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Joinville, joga no Club de Regatas Brasil, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_club_de_regatas_brasil ;
+  p:nasceuEm ex:cidade_joinville .
+
+ex:atleta_pedro_cardoso a c:Atleta ;
+  rdfs:label "Pedro Cardoso"@pt ;
+  skos:altLabel "Cardoso"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Maceió, joga no Santos Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_santos_futebol_clube ;
+  p:nasceuEm ex:cidade_maceio .
+
+ex:atleta_bruno_rocha a c:Atleta ;
+  rdfs:label "Bruno Rocha"@pt ;
+  skos:altLabel "Rocha"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Blumenau, joga no Palmeiras, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_palmeiras ;
+  p:nasceuEm ex:cidade_blumenau .
+
+ex:atleta_lucas_martins a c:Atleta ;
+  rdfs:label "Lucas Martins"@pt ;
+  skos:altLabel "Martins"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Natal, joga no Sport Club Corinthians Paulista, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sport_club_corinthians_paulista ;
+  p:nasceuEm ex:cidade_natal .
+
+ex:atleta_vinicius_ribeiro a c:Atleta ;
+  rdfs:label "Vinícius Ribeiro"@pt ;
+  skos:altLabel "Ribeiro"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Chapecó, joga no São Paulo Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sao_paulo_futebol_clube ;
+  p:nasceuEm ex:cidade_chapeco .
+
+ex:atleta_caio_ribeiro a c:Atleta ;
+  rdfs:label "Caio Ribeiro"@pt ;
+  skos:altLabel "Ribeiro"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Guarulhos, joga no Guarani Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_guarani_futebol_clube ;
+  p:nasceuEm ex:cidade_guarulhos .
+
+ex:atleta_gabriel_rodrigues a c:Atleta ;
+  rdfs:label "Gabriel Rodrigues"@pt ;
+  skos:altLabel "Rodrigues"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Recife, joga no Associação Atlética Ponte Preta, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_associacao_atletica_ponte_preta ;
+  p:nasceuEm ex:cidade_recife .
+
+ex:atleta_mateus_ferreira a c:Atleta ;
+  rdfs:label "Mateus Ferreira"@pt ;
+  skos:altLabel "Ferreira"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Brasília, joga no Red Bull Bragantino, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_red_bull_bragantino ;
+  p:nasceuEm ex:cidade_brasilia .
+
+ex:atleta_mateus_silva a c:Atleta ;
+  rdfs:label "Mateus Silva"@pt ;
+  skos:altLabel "Silva"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Maceió, joga no Santo André Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_santo_andre_esporte_clube ;
+  p:nasceuEm ex:cidade_maceio .
+
+ex:atleta_marcos_oliveira a c:Atleta ;
+  rdfs:label "Marcos Oliveira"@pt ;
+  skos:altLabel "Oliveira"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Florianópolis, joga no Mirassol Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_mirassol_futebol_clube ;
+  p:nasceuEm ex:cidade_florianopolis .
+
+ex:atleta_rafael_souza a c:Atleta ;
+  rdfs:label "Rafael Souza"@pt ;
+  skos:altLabel "Souza"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Niterói, joga no Grêmio Novorizontino, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_gremio_novorizontino ;
+  p:nasceuEm ex:cidade_niteroi .
+
+ex:atleta_vinicius_pereira a c:Atleta ;
+  rdfs:label "Vinícius Pereira"@pt ;
+  skos:altLabel "Pereira"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Santa Maria, joga no Ituano Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_ituano_futebol_clube ;
+  p:nasceuEm ex:cidade_santa_maria .
+
+ex:atleta_pedro_barbosa a c:Atleta ;
+  rdfs:label "Pedro Barbosa"@pt ;
+  skos:altLabel "Barbosa"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Santo André, joga no Clube de Regatas do Flamengo, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_de_regatas_do_flamengo ;
+  p:nasceuEm ex:cidade_santo_andre .
+
+ex:atleta_caio_martins a c:Atleta ;
+  rdfs:label "Caio Martins"@pt ;
+  skos:altLabel "Martins"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Goiânia, joga no Fluminense Football Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_fluminense_football_club ;
+  p:nasceuEm ex:cidade_goiania .
+
+ex:atleta_andre_souza a c:Atleta ;
+  rdfs:label "André Souza"@pt ;
+  skos:altLabel "Souza"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Mirassol, joga no Club de Regatas Vasco da Gama, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_club_de_regatas_vasco_da_gama ;
+  p:nasceuEm ex:cidade_mirassol .
+
+ex:atleta_joao_nascimento a c:Atleta ;
+  rdfs:label "João Nascimento"@pt ;
+  skos:altLabel "Nascimento"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Goiânia, joga no Botafogo de Futebol e Regatas, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_botafogo_de_futebol_e_regatas ;
+  p:nasceuEm ex:cidade_goiania .
+
+ex:atleta_thiago_rocha a c:Atleta ;
+  rdfs:label "Thiago Rocha"@pt ;
+  skos:altLabel "Rocha"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em São Paulo, joga no Botafogo Futebol Clube (SP), marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_botafogo_futebol_clube_sp ;
+  p:nasceuEm ex:cidade_sao_paulo .
+
+ex:atleta_henrique_gomes a c:Atleta ;
+  rdfs:label "Henrique Gomes"@pt ;
+  skos:altLabel "Gomes"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Mirassol, joga no Clube Atlético Mineiro, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_atletico_mineiro ;
+  p:nasceuEm ex:cidade_mirassol .
+
+ex:atleta_marcos_silva a c:Atleta ;
+  rdfs:label "Marcos Silva"@pt ;
+  skos:altLabel "Silva"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Belém, joga no Cruzeiro Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_cruzeiro_esporte_clube ;
+  p:nasceuEm ex:cidade_belem .
+
+ex:atleta_gabriel_nascimento a c:Atleta ;
+  rdfs:label "Gabriel Nascimento"@pt ;
+  skos:altLabel "Nascimento"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Belém, joga no Uberlândia Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_uberlandia_esporte_clube ;
+  p:nasceuEm ex:cidade_belem .
+
+ex:atleta_thiago_gomes a c:Atleta ;
+  rdfs:label "Thiago Gomes"@pt ;
+  skos:altLabel "Gomes"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Belo Horizonte, joga no Grêmio Foot-Ball Porto Alegrense, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_gremio_foot_ball_porto_alegrense ;
+  p:nasceuEm ex:cidade_belo_horizonte .
+
+ex:atleta_marcos_rocha a c:Atleta ;
+  rdfs:label "Marcos Rocha"@pt ;
+  skos:altLabel "Rocha"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Londrina, joga no Sport Club Internacional, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sport_club_internacional ;
+  p:nasceuEm ex:cidade_londrina .
+
+ex:atleta_diego_cardoso a c:Atleta ;
+  rdfs:label "Diego Cardoso"@pt ;
+  skos:altLabel "Cardoso"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Rio de Janeiro, joga no Esporte Clube Juventude, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_esporte_clube_juventude ;
+  p:nasceuEm ex:cidade_rio_de_janeiro .
+
+ex:atleta_vinicius_almeida a c:Atleta ;
+  rdfs:label "Vinícius Almeida"@pt ;
+  skos:altLabel "Almeida"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Rio de Janeiro, joga no Clube Athletico Paranaense, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_athletico_paranaense ;
+  p:nasceuEm ex:cidade_rio_de_janeiro .
+
+ex:atleta_caio_gomes a c:Atleta ;
+  rdfs:label "Caio Gomes"@pt ;
+  skos:altLabel "Gomes"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em São Paulo, joga no Coritiba Foot Ball Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_coritiba_foot_ball_club ;
+  p:nasceuEm ex:cidade_sao_paulo .
+
+ex:atleta_carlos_rodrigues a c:Atleta ;
+  rdfs:label "Carlos Rodrigues"@pt ;
+  skos:altLabel "Rodrigues"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Brasília, joga no Londrina Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_londrina_esporte_clube ;
+  p:nasceuEm ex:cidade_brasilia .
+
+ex:atleta_rodrigo_gomes a c:Atleta ;
+  rdfs:label "Rodrigo Gomes"@pt ;
+  skos:altLabel "Gomes"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Florianópolis, joga no Figueirense Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_figueirense_futebol_clube ;
+  p:nasceuEm ex:cidade_florianopolis .
+
+ex:atleta_diego_oliveira a c:Atleta ;
+  rdfs:label "Diego Oliveira"@pt ;
+  skos:altLabel "Oliveira"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Belo Horizonte, joga no Criciúma Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_criciuma_esporte_clube ;
+  p:nasceuEm ex:cidade_belo_horizonte .
+
+ex:atleta_felipe_ferreira a c:Atleta ;
+  rdfs:label "Felipe Ferreira"@pt ;
+  skos:altLabel "Ferreira"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Niterói, joga no Associação Chapecoense de Futebol, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_associacao_chapecoense_de_futebol ;
+  p:nasceuEm ex:cidade_niteroi .
+
+ex:atleta_gustavo_cardoso a c:Atleta ;
+  rdfs:label "Gustavo Cardoso"@pt ;
+  skos:altLabel "Cardoso"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Santos, joga no Esporte Clube Bahia, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_esporte_clube_bahia ;
+  p:nasceuEm ex:cidade_santos .
+
+ex:atleta_pedro_souza a c:Atleta ;
+  rdfs:label "Pedro Souza"@pt ;
+  skos:altLabel "Souza"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Santo André, joga no Esporte Clube Vitória, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_esporte_clube_vitoria ;
+  p:nasceuEm ex:cidade_santo_andre .
+
+ex:atleta_thiago_carvalho a c:Atleta ;
+  rdfs:label "Thiago Carvalho"@pt ;
+  skos:altLabel "Carvalho"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Santa Maria, joga no Sport Club do Recife, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sport_club_do_recife ;
+  p:nasceuEm ex:cidade_santa_maria .
+
+ex:atleta_gabriel_ribeiro a c:Atleta ;
+  rdfs:label "Gabriel Ribeiro"@pt ;
+  skos:altLabel "Ribeiro"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Fortaleza, joga no Fortaleza Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_fortaleza_esporte_clube ;
+  p:nasceuEm ex:cidade_fortaleza .
+
+ex:atleta_gabriel_costa a c:Atleta ;
+  rdfs:label "Gabriel Costa"@pt ;
+  skos:altLabel "Costa"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Novo Horizonte, joga no Ceará Sporting Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_ceara_sporting_club ;
+  p:nasceuEm ex:cidade_novo_horizonte .
+
+ex:atleta_bruno_cardoso a c:Atleta ;
+  rdfs:label "Bruno Cardoso"@pt ;
+  skos:altLabel "Cardoso"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Brasília, joga no Goiás Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_goias_esporte_clube ;
+  p:nasceuEm ex:cidade_brasilia .
+
+ex:atleta_pedro_pereira a c:Atleta ;
+  rdfs:label "Pedro Pereira"@pt ;
+  skos:altLabel "Pereira"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Natal, joga no Atlético Clube Goianiense, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_atletico_clube_goianiense ;
+  p:nasceuEm ex:cidade_natal .
+
+ex:atleta_bruno_silva a c:Atleta ;
+  rdfs:label "Bruno Silva"@pt ;
+  skos:altLabel "Silva"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Santos, joga no Cuiabá Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_cuiaba_esporte_clube ;
+  p:nasceuEm ex:cidade_santos .
+
+ex:atleta_bruno_carvalho a c:Atleta ;
+  rdfs:label "Bruno Carvalho"@pt ;
+  skos:altLabel "Carvalho"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Rio de Janeiro, joga no Clube do Remo, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_do_remo ;
+  p:nasceuEm ex:cidade_rio_de_janeiro .
+
+ex:atleta_rafael_nascimento a c:Atleta ;
+  rdfs:label "Rafael Nascimento"@pt ;
+  skos:altLabel "Nascimento"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Niterói, joga no Paysandu Sport Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_paysandu_sport_club ;
+  p:nasceuEm ex:cidade_niteroi .
+
+ex:atleta_henrique_almeida a c:Atleta ;
+  rdfs:label "Henrique Almeida"@pt ;
+  skos:altLabel "Almeida"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Campo Grande, joga no América Futebol Clube (RN), marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_america_futebol_clube_rn ;
+  p:nasceuEm ex:cidade_campo_grande .
+
+ex:atleta_carlos_dias a c:Atleta ;
+  rdfs:label "Carlos Dias"@pt ;
+  skos:altLabel "Dias"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Joinville, joga no Club de Regatas Brasil, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_club_de_regatas_brasil ;
+  p:nasceuEm ex:cidade_joinville .
+
+ex:atleta_lucas_gomes a c:Atleta ;
+  rdfs:label "Lucas Gomes"@pt ;
+  skos:altLabel "Gomes"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Fortaleza, joga no Santos Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_santos_futebol_clube ;
+  p:nasceuEm ex:cidade_fortaleza .
+
+ex:atleta_paulo_rocha a c:Atleta ;
+  rdfs:label "Paulo Rocha"@pt ;
+  skos:altLabel "Rocha"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Joinville, joga no Palmeiras, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_palmeiras ;
+  p:nasceuEm ex:cidade_joinville .
+
+ex:atleta_henrique_silva a c:Atleta ;
+  rdfs:label "Henrique Silva"@pt ;
+  skos:altLabel "Silva"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Recife, joga no Sport Club Corinthians Paulista, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sport_club_corinthians_paulista ;
+  p:nasceuEm ex:cidade_recife .
+
+ex:atleta_gustavo_silva a c:Atleta ;
+  rdfs:label "Gustavo Silva"@pt ;
+  skos:altLabel "Silva"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Mirassol, joga no São Paulo Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sao_paulo_futebol_clube ;
+  p:nasceuEm ex:cidade_mirassol .
+
+ex:atleta_bruno_barbosa a c:Atleta ;
+  rdfs:label "Bruno Barbosa"@pt ;
+  skos:altLabel "Barbosa"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Blumenau, joga no Guarani Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_guarani_futebol_clube ;
+  p:nasceuEm ex:cidade_blumenau .
+
+ex:atleta_mateus_dias a c:Atleta ;
+  rdfs:label "Mateus Dias"@pt ;
+  skos:altLabel "Dias"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Guarulhos, joga no Associação Atlética Ponte Preta, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_associacao_atletica_ponte_preta ;
+  p:nasceuEm ex:cidade_guarulhos .
+
+ex:atleta_henrique_rocha a c:Atleta ;
+  rdfs:label "Henrique Rocha"@pt ;
+  skos:altLabel "Rocha"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Natal, joga no Red Bull Bragantino, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_red_bull_bragantino ;
+  p:nasceuEm ex:cidade_natal .
+
+ex:atleta_lucas_almeida a c:Atleta ;
+  rdfs:label "Lucas Almeida"@pt ;
+  skos:altLabel "Almeida"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Rio de Janeiro, joga no Santo André Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_santo_andre_esporte_clube ;
+  p:nasceuEm ex:cidade_rio_de_janeiro .
+
+ex:atleta_lucas_oliveira a c:Atleta ;
+  rdfs:label "Lucas Oliveira"@pt ;
+  skos:altLabel "Oliveira"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Cuiabá, joga no Mirassol Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_mirassol_futebol_clube ;
+  p:nasceuEm ex:cidade_cuiaba .
+
+ex:atleta_gabriel_martins a c:Atleta ;
+  rdfs:label "Gabriel Martins"@pt ;
+  skos:altLabel "Martins"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Curitiba, joga no Grêmio Novorizontino, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_gremio_novorizontino ;
+  p:nasceuEm ex:cidade_curitiba .
+
+ex:atleta_henrique_cardoso a c:Atleta ;
+  rdfs:label "Henrique Cardoso"@pt ;
+  skos:altLabel "Cardoso"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Cuiabá, joga no Ituano Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_ituano_futebol_clube ;
+  p:nasceuEm ex:cidade_cuiaba .
+
+ex:atleta_carlos_martins a c:Atleta ;
+  rdfs:label "Carlos Martins"@pt ;
+  skos:altLabel "Martins"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Cuiabá, joga no Clube de Regatas do Flamengo, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_de_regatas_do_flamengo ;
+  p:nasceuEm ex:cidade_cuiaba .
+
+ex:atleta_caio_rocha a c:Atleta ;
+  rdfs:label "Caio Rocha"@pt ;
+  skos:altLabel "Rocha"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Uberlândia, joga no Fluminense Football Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_fluminense_football_club ;
+  p:nasceuEm ex:cidade_uberlandia .
+
+ex:atleta_henrique_nascimento a c:Atleta ;
+  rdfs:label "Henrique Nascimento"@pt ;
+  skos:altLabel "Nascimento"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Natal, joga no Club de Regatas Vasco da Gama, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_club_de_regatas_vasco_da_gama ;
+  p:nasceuEm ex:cidade_natal .
+
+ex:atleta_rodrigo_pereira a c:Atleta ;
+  rdfs:label "Rodrigo Pereira"@pt ;
+  skos:altLabel "Pereira"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Joinville, joga no Botafogo de Futebol e Regatas, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_botafogo_de_futebol_e_regatas ;
+  p:nasceuEm ex:cidade_joinville .
+
+ex:atleta_vinicius_martins a c:Atleta ;
+  rdfs:label "Vinícius Martins"@pt ;
+  skos:altLabel "Martins"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Curitiba, joga no Botafogo Futebol Clube (SP), marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_botafogo_futebol_clube_sp ;
+  p:nasceuEm ex:cidade_curitiba .
+
+ex:atleta_diego_carvalho a c:Atleta ;
+  rdfs:label "Diego Carvalho"@pt ;
+  skos:altLabel "Carvalho"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Osasco, joga no Clube Atlético Mineiro, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_atletico_mineiro ;
+  p:nasceuEm ex:cidade_osasco .
+
+ex:atleta_andre_oliveira a c:Atleta ;
+  rdfs:label "André Oliveira"@pt ;
+  skos:altLabel "Oliveira"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Mirassol, joga no Cruzeiro Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_cruzeiro_esporte_clube ;
+  p:nasceuEm ex:cidade_mirassol .
+
+ex:atleta_carlos_pereira a c:Atleta ;
+  rdfs:label "Carlos Pereira"@pt ;
+  skos:altLabel "Pereira"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Fortaleza, joga no Uberlândia Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_uberlandia_esporte_clube ;
+  p:nasceuEm ex:cidade_fortaleza .
+
+ex:atleta_mateus_ribeiro a c:Atleta ;
+  rdfs:label "Mateus Ribeiro"@pt ;
+  skos:altLabel "Ribeiro"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Vitória, joga no Grêmio Foot-Ball Porto Alegrense, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_gremio_foot_ball_porto_alegrense ;
+  p:nasceuEm ex:cidade_vitoria .
+
+ex:atleta_diego_costa a c:Atleta ;
+  rdfs:label "Diego Costa"@pt ;
+  skos:altLabel "Costa"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Salvador, joga no Sport Club Internacional, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sport_club_internacional ;
+  p:nasceuEm ex:cidade_salvador .
+
+ex:atleta_vinicius_ferreira a c:Atleta ;
+  rdfs:label "Vinícius Ferreira"@pt ;
+  skos:altLabel "Ferreira"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Joinville, joga no Esporte Clube Juventude, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_esporte_clube_juventude ;
+  p:nasceuEm ex:cidade_joinville .
+
+ex:atleta_pedro_ferreira a c:Atleta ;
+  rdfs:label "Pedro Ferreira"@pt ;
+  skos:altLabel "Ferreira"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Sorocaba, joga no Clube Athletico Paranaense, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_athletico_paranaense ;
+  p:nasceuEm ex:cidade_sorocaba .
+
+ex:atleta_pedro_silva a c:Atleta ;
+  rdfs:label "Pedro Silva"@pt ;
+  skos:altLabel "Silva"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Londrina, joga no Coritiba Foot Ball Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_coritiba_foot_ball_club ;
+  p:nasceuEm ex:cidade_londrina .
+
+ex:atleta_rodrigo_martins a c:Atleta ;
+  rdfs:label "Rodrigo Martins"@pt ;
+  skos:altLabel "Martins"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em São Paulo, joga no Londrina Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_londrina_esporte_clube ;
+  p:nasceuEm ex:cidade_sao_paulo .
+
+ex:atleta_joao_rocha a c:Atleta ;
+  rdfs:label "João Rocha"@pt ;
+  skos:altLabel "Rocha"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Blumenau, joga no Figueirense Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_figueirense_futebol_clube ;
+  p:nasceuEm ex:cidade_blumenau .
+
+ex:atleta_henrique_souza a c:Atleta ;
+  rdfs:label "Henrique Souza"@pt ;
+  skos:altLabel "Souza"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Santo André, joga no Criciúma Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_criciuma_esporte_clube ;
+  p:nasceuEm ex:cidade_santo_andre .
+
+ex:atleta_mateus_souza a c:Atleta ;
+  rdfs:label "Mateus Souza"@pt ;
+  skos:altLabel "Souza"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Juiz de Fora, joga no Associação Chapecoense de Futebol, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_associacao_chapecoense_de_futebol ;
+  p:nasceuEm ex:cidade_juiz_de_fora .
+
+ex:atleta_lucas_costa a c:Atleta ;
+  rdfs:label "Lucas Costa"@pt ;
+  skos:altLabel "Costa"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Porto Alegre, joga no Esporte Clube Bahia, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_esporte_clube_bahia ;
+  p:nasceuEm ex:cidade_porto_alegre .
+
+ex:atleta_leandro_nascimento a c:Atleta ;
+  rdfs:label "Leandro Nascimento"@pt ;
+  skos:altLabel "Nascimento"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Chapecó, joga no Esporte Clube Vitória, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_esporte_clube_vitoria ;
+  p:nasceuEm ex:cidade_chapeco .
+
+ex:atleta_paulo_barbosa a c:Atleta ;
+  rdfs:label "Paulo Barbosa"@pt ;
+  skos:altLabel "Barbosa"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Curitiba, joga no Sport Club do Recife, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sport_club_do_recife ;
+  p:nasceuEm ex:cidade_curitiba .
+
+ex:atleta_carlos_santos a c:Atleta ;
+  rdfs:label "Carlos Santos"@pt ;
+  skos:altLabel "Santos"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Itu, joga no Fortaleza Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_fortaleza_esporte_clube ;
+  p:nasceuEm ex:cidade_itu .
+
+ex:atleta_carlos_souza a c:Atleta ;
+  rdfs:label "Carlos Souza"@pt ;
+  skos:altLabel "Souza"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Brasília, joga no Ceará Sporting Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_ceara_sporting_club ;
+  p:nasceuEm ex:cidade_brasilia .
+
+ex:atleta_mateus_martins a c:Atleta ;
+  rdfs:label "Mateus Martins"@pt ;
+  skos:altLabel "Martins"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Santos, joga no Goiás Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_goias_esporte_clube ;
+  p:nasceuEm ex:cidade_santos .
+
+ex:atleta_carlos_cardoso a c:Atleta ;
+  rdfs:label "Carlos Cardoso"@pt ;
+  skos:altLabel "Cardoso"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Bragança Paulista, joga no Atlético Clube Goianiense, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_atletico_clube_goianiense ;
+  p:nasceuEm ex:cidade_braganca_paulista .
+
+ex:atleta_mateus_costa a c:Atleta ;
+  rdfs:label "Mateus Costa"@pt ;
+  skos:altLabel "Costa"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Juiz de Fora, joga no Cuiabá Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_cuiaba_esporte_clube ;
+  p:nasceuEm ex:cidade_juiz_de_fora .
+
+ex:atleta_thiago_rodrigues a c:Atleta ;
+  rdfs:label "Thiago Rodrigues"@pt ;
+  skos:altLabel "Rodrigues"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Pelotas, joga no Clube do Remo, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_do_remo ;
+  p:nasceuEm ex:cidade_pelotas .
+
+ex:atleta_andre_rocha a c:Atleta ;
+  rdfs:label "André Rocha"@pt ;
+  skos:altLabel "Rocha"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Niterói, joga no Paysandu Sport Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_paysandu_sport_club ;
+  p:nasceuEm ex:cidade_niteroi .
+
+ex:atleta_rodrigo_rocha a c:Atleta ;
+  rdfs:label "Rodrigo Rocha"@pt ;
+  skos:altLabel "Rocha"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Itu, joga no América Futebol Clube (RN), marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_america_futebol_clube_rn ;
+  p:nasceuEm ex:cidade_itu .
+
+ex:atleta_rafael_silva a c:Atleta ;
+  rdfs:label "Rafael Silva"@pt ;
+  skos:altLabel "Silva"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Cuiabá, joga no Club de Regatas Brasil, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_club_de_regatas_brasil ;
+  p:nasceuEm ex:cidade_cuiaba .
+
+ex:atleta_felipe_rocha a c:Atleta ;
+  rdfs:label "Felipe Rocha"@pt ;
+  skos:altLabel "Rocha"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Uberlândia, joga no Sport Club do Recife, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sport_club_do_recife ;
+  p:nasceuEm ex:cidade_uberlandia .
+
+ex:atleta_mateus_carvalho a c:Atleta ;
+  rdfs:label "Mateus Carvalho"@pt ;
+  skos:altLabel "Carvalho"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Manaus, joga no Fortaleza Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_fortaleza_esporte_clube ;
+  p:nasceuEm ex:cidade_manaus .
+
+ex:atleta_henrique_lima a c:Atleta ;
+  rdfs:label "Henrique Lima"@pt ;
+  skos:altLabel "Lima"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Belo Horizonte, joga no Club de Regatas Vasco da Gama, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_club_de_regatas_vasco_da_gama ;
+  p:nasceuEm ex:cidade_belo_horizonte .
+
+ex:atleta_felipe_pereira a c:Atleta ;
+  rdfs:label "Felipe Pereira"@pt ;
+  skos:altLabel "Pereira"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Maringá, joga no Figueirense Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_figueirense_futebol_clube ;
+  p:nasceuEm ex:cidade_maringa .
+
+ex:atleta_leandro_costa a c:Atleta ;
+  rdfs:label "Leandro Costa"@pt ;
+  skos:altLabel "Costa"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Sorocaba, joga no São Paulo Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sao_paulo_futebol_clube ;
+  p:nasceuEm ex:cidade_sorocaba .
+
+ex:atleta_vinicius_rocha a c:Atleta ;
+  rdfs:label "Vinícius Rocha"@pt ;
+  skos:altLabel "Rocha"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Brasília, joga no Uberlândia Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_uberlandia_esporte_clube ;
+  p:nasceuEm ex:cidade_brasilia .
+
+ex:atleta_andre_santos a c:Atleta ;
+  rdfs:label "André Santos"@pt ;
+  skos:altLabel "Santos"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Itu, joga no Esporte Clube Vitória, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_esporte_clube_vitoria ;
+  p:nasceuEm ex:cidade_itu .
+
+ex:atleta_marcos_ferreira a c:Atleta ;
+  rdfs:label "Marcos Ferreira"@pt ;
+  skos:altLabel "Ferreira"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Campinas, joga no Botafogo Futebol Clube (SP), marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_botafogo_futebol_clube_sp ;
+  p:nasceuEm ex:cidade_campinas .
+
+ex:atleta_felipe_gomes a c:Atleta ;
+  rdfs:label "Felipe Gomes"@pt ;
+  skos:altLabel "Gomes"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Santos, joga no Clube de Regatas do Flamengo, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_de_regatas_do_flamengo ;
+  p:nasceuEm ex:cidade_santos .
+
+ex:atleta_vinicius_souza a c:Atleta ;
+  rdfs:label "Vinícius Souza"@pt ;
+  skos:altLabel "Souza"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Porto Alegre, joga no Sport Club do Recife, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sport_club_do_recife ;
+  p:nasceuEm ex:cidade_porto_alegre .
+
+ex:atleta_felipe_almeida a c:Atleta ;
+  rdfs:label "Felipe Almeida"@pt ;
+  skos:altLabel "Almeida"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Santos, joga no Ceará Sporting Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_ceara_sporting_club ;
+  p:nasceuEm ex:cidade_santos .
+
+ex:atleta_bruno_ribeiro a c:Atleta ;
+  rdfs:label "Bruno Ribeiro"@pt ;
+  skos:altLabel "Ribeiro"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Campinas, joga no Paysandu Sport Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_paysandu_sport_club ;
+  p:nasceuEm ex:cidade_campinas .
+
+ex:atleta_rafael_lima a c:Atleta ;
+  rdfs:label "Rafael Lima"@pt ;
+  skos:altLabel "Lima"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Santa Maria, joga no Grêmio Foot-Ball Porto Alegrense, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_gremio_foot_ball_porto_alegrense ;
+  p:nasceuEm ex:cidade_santa_maria .
+
+ex:atleta_henrique_pereira a c:Atleta ;
+  rdfs:label "Henrique Pereira"@pt ;
+  skos:altLabel "Pereira"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Criciúma, joga no América Futebol Clube (RN), marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_america_futebol_clube_rn ;
+  p:nasceuEm ex:cidade_criciuma .
+
+ex:atleta_caio_pereira a c:Atleta ;
+  rdfs:label "Caio Pereira"@pt ;
+  skos:altLabel "Pereira"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Blumenau, joga no Uberlândia Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_uberlandia_esporte_clube ;
+  p:nasceuEm ex:cidade_blumenau .
+
+ex:atleta_bruno_santos a c:Atleta ;
+  rdfs:label "Bruno Santos"@pt ;
+  skos:altLabel "Santos"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Santa Maria, joga no Ceará Sporting Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_ceara_sporting_club ;
+  p:nasceuEm ex:cidade_santa_maria .
+
+ex:atleta_paulo_silva a c:Atleta ;
+  rdfs:label "Paulo Silva"@pt ;
+  skos:altLabel "Silva"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Guarani, joga no Paysandu Sport Club, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_paysandu_sport_club ;
+  p:nasceuEm ex:cidade_guarani .
+
+ex:atleta_gabriel_silva a c:Atleta ;
+  rdfs:label "Gabriel Silva"@pt ;
+  skos:altLabel "Silva"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Bragança Paulista, joga no Sport Club Corinthians Paulista, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_sport_club_corinthians_paulista ;
+  p:nasceuEm ex:cidade_braganca_paulista .
+
+ex:atleta_marcos_santos a c:Atleta ;
+  rdfs:label "Marcos Santos"@pt ;
+  skos:altLabel "Santos"@pt ;
+  dct:description "Jogador de futebol, meia, nascido em Santa Maria, joga no Palmeiras, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_palmeiras ;
+  p:nasceuEm ex:cidade_santa_maria .
+
+ex:atleta_diego_barbosa a c:Atleta ;
+  rdfs:label "Diego Barbosa"@pt ;
+  skos:altLabel "Barbosa"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Santos, joga no Clube Atlético Mineiro, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_atletico_mineiro ;
+  p:nasceuEm ex:cidade_santos .
+
+ex:atleta_gabriel_rocha a c:Atleta ;
+  rdfs:label "Gabriel Rocha"@pt ;
+  skos:altLabel "Rocha"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Sorocaba, joga no Atlético Clube Goianiense, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_atletico_clube_goianiense ;
+  p:nasceuEm ex:cidade_sorocaba .
+
+ex:atleta_caio_nascimento a c:Atleta ;
+  rdfs:label "Caio Nascimento"@pt ;
+  skos:altLabel "Nascimento"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Juiz de Fora, joga no Guarani Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_guarani_futebol_clube ;
+  p:nasceuEm ex:cidade_juiz_de_fora .
+
+ex:atleta_rodrigo_barbosa a c:Atleta ;
+  rdfs:label "Rodrigo Barbosa"@pt ;
+  skos:altLabel "Barbosa"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Osasco, joga no Londrina Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_londrina_esporte_clube ;
+  p:nasceuEm ex:cidade_osasco .
+
+ex:atleta_gustavo_rodrigues a c:Atleta ;
+  rdfs:label "Gustavo Rodrigues"@pt ;
+  skos:altLabel "Rodrigues"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Brasília, joga no Guarani Futebol Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_guarani_futebol_clube ;
+  p:nasceuEm ex:cidade_brasilia .
+
+ex:atleta_andre_cardoso a c:Atleta ;
+  rdfs:label "André Cardoso"@pt ;
+  skos:altLabel "Cardoso"@pt ;
+  dct:description "Jogador de futebol, goleiro, nascido em Bragança Paulista, joga no Clube do Remo, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_clube_do_remo ;
+  p:nasceuEm ex:cidade_braganca_paulista .
+
+ex:atleta_mateus_rodrigues a c:Atleta ;
+  rdfs:label "Mateus Rodrigues"@pt ;
+  skos:altLabel "Rodrigues"@pt ;
+  dct:description "Jogador de futebol, atacante, nascido em Caxias do Sul, joga no Fortaleza Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_fortaleza_esporte_clube ;
+  p:nasceuEm ex:cidade_caxias_do_sul .
+
+ex:atleta_rodrigo_oliveira a c:Atleta ;
+  rdfs:label "Rodrigo Oliveira"@pt ;
+  skos:altLabel "Oliveira"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Rio de Janeiro, joga no Cuiabá Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_cuiaba_esporte_clube ;
+  p:nasceuEm ex:cidade_rio_de_janeiro .
+
+ex:atleta_gabriel_barbosa a c:Atleta ;
+  rdfs:label "Gabriel Barbosa"@pt ;
+  skos:altLabel "Barbosa"@pt ;
+  dct:description "Jogador de futebol, volante, nascido em Caxias do Sul, joga no Palmeiras, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_palmeiras ;
+  p:nasceuEm ex:cidade_caxias_do_sul .
+
+ex:atleta_rodrigo_nascimento a c:Atleta ;
+  rdfs:label "Rodrigo Nascimento"@pt ;
+  skos:altLabel "Nascimento"@pt ;
+  dct:description "Jogador de futebol, zagueiro, nascido em Niterói, joga no Londrina Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_londrina_esporte_clube ;
+  p:nasceuEm ex:cidade_niteroi .
+
+ex:atleta_gabriel_pereira a c:Atleta ;
+  rdfs:label "Gabriel Pereira"@pt ;
+  skos:altLabel "Pereira"@pt ;
+  dct:description "Jogador de futebol, lateral, nascido em Juiz de Fora, joga no Goiás Esporte Clube, marca gols e dá assistências."@pt ;
+  p:atuaPor ex:clube_goias_esporte_clube ;
+  p:nasceuEm ex:cidade_juiz_de_fora .

@@ -1,0 +1,14 @@
+#!/bin/sh
+# usage: smoke.sh "<agdistis-ng launcher>" <project dir> <port>
+set -e
+CLI=$1; P=$2; PORT=$3
+$CLI serve --project "$P" --profile fast --port "$PORT" >/dev/null 2>&1 &
+PID=$!
+trap 'kill $PID 2>/dev/null' EXIT
+for _ in $(seq 1 60); do
+  curl -sf "http://127.0.0.1:$PORT/kb/stats" >/dev/null 2>&1 && break
+  sleep 0.5
+done
+curl -sf -X POST "http://127.0.0.1:$PORT/disambiguate" -H 'content-type: application/json' \
+  -d '{"text": "O <entity>Fortaleza</entity> venceu o <entity>Corinthians</entity> e o técnico elogiou o time."}'
+echo

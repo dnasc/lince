@@ -5,19 +5,11 @@ import sys
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from agdistis_ng.build import truncate_description
+
 SRC = sys.argv[1] if len(sys.argv) > 1 else "data/raw/wd5m_text/wikidata5m_text.txt.gz"
 OUT = sys.argv[2] if len(sys.argv) > 2 else "data/kb/descriptions.parquet"
-MAXC = 400
-
-def trunc(t):
-    if len(t) <= MAXC:
-        return t
-    cut = t[:MAXC]
-    if t[MAXC] != " ":
-        i = cut.rfind(" ")
-        if i > MAXC // 2:
-            cut = cut[:i]
-    return cut.rstrip()
+trunc = truncate_description
 
 schema = pa.schema([("qid", pa.string()), ("text", pa.string())])
 with pq.ParquetWriter(OUT, schema, compression="zstd") as w, gzip.open(SRC, "rt", encoding="utf-8") as f:

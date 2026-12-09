@@ -479,14 +479,17 @@ class KnowledgeBase:
         return out
 
     # ----- mention prior p(e|m) -----------------------------------------------------------------
-    def load_pem(self, parquet: str | Path, min_count: float = 0) -> dict:
+    def load_pem(self, parquet: str | Path, min_count: float = 0, prefix: str | None = None) -> dict:
         """Load anchor statistics (mention, qid, count[, p]) as p(e|m) over normalised keys.
 
         Mentions are grouped by ``label_key`` (case, accents and punctuation folded); per key
         only the raw anchor with most entities is kept, since summing rare variants
         ("bill.", "a-p-p-l-e") distorts the distribution. Only entities in the KB are kept.
         Replaces any previous prior; the in-memory index must be reloaded afterwards.
+        ``prefix`` is prepended to the ``qid`` column (default: ``config.node_type``; ``""`` when
+        the column already holds full URIs).
         """
+        prefix = self.config.node_type if prefix is None else prefix
         t0 = time.time()
         c = self.con
         cols = {r[0] for r in c.execute(f"DESCRIBE SELECT * FROM read_parquet('{Path(parquet).as_posix()}')").fetchall()}
@@ -494,7 +497,7 @@ class KnowledgeBase:
         c.execute(f"""
             CREATE OR REPLACE TABLE pem AS
             WITH raw AS (
-              SELECT mention, {_KEY_SQL.format(col='mention')} AS key, '{self.config.node_type}' || qid AS uri,
+              SELECT mention, {_KEY_SQL.format(col='mention')} AS key, '{prefix}' || qid AS uri,
                      CAST({weight} AS DOUBLE) AS w
               FROM read_parquet('{Path(parquet).as_posix()}') WHERE qid IS NOT NULL
             ), canon AS (  -- per key, the raw anchor with most entities (rare variants dilute p)
@@ -535,14 +538,15 @@ class KnowledgeBase:
 
     COARSE = ("NONE", "PER", "LOC", "ORG", "MISC")
 
-    def load_coarse_types(self, parquet: str | Path) -> dict:
+    def load_coarse_types(self, parquet: str | Path, prefix: str | None = None) -> dict:
         """Load (qid, coarse) with coarse in PER/LOC/ORG/MISC into table ``coarse``."""
         c = self.con
+        prefix = self.config.node_type if prefix is None else prefix
         c.execute(f"""
             CREATE OR REPLACE TABLE coarse AS
             SELECT e.id AS entity, any_value(t.coarse) AS coarse
             FROM read_parquet('{Path(parquet).as_posix()}') t
-            JOIN entities e ON e.uri = '{self.config.node_type}' || t.qid
+            JOIN entities e ON e.uri = '{prefix}' || t.qid
             WHERE t.coarse IN ('PER', 'LOC', 'ORG', 'MISC') GROUP BY e.id""")
         self._coarse = None
         return dict(c.execute("SELECT coarse, count(*) FROM coarse GROUP BY ALL").fetchall())

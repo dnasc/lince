@@ -24,10 +24,13 @@ class DeltaIn(BaseModel):
 
 
 def create_app(kb: KnowledgeBase, settings: Settings | None = None, writable: bool = True,
-               serialize: bool = False) -> FastAPI:
-    """``serialize=True`` restores one-request-at-a-time processing (baseline for load tests)."""
+               serialize: bool = False, disambiguator=None) -> FastAPI:
+    """``serialize=True`` restores one-request-at-a-time processing (baseline for load tests).
+
+    ``disambiguator``: any object with ``run(doc)`` and ``warm()`` (e.g. ``Project.disambiguator``),
+    used instead of one built from ``settings``."""
     app = FastAPI(title="agdistis-ng")
-    dis = Disambiguator(kb, settings or Settings())
+    dis = disambiguator or Disambiguator(kb, settings or Settings())
     dis.warm()  # load lazy resources before the thread pool serves requests concurrently
     # Reads need no lock: they use immutable snapshots (CSR graph, in-memory index) and
     # thread-local scratch state. Writes, and stats (which queries DuckDB on the shared
@@ -101,10 +104,22 @@ def prewarm_mapped(kb: KnowledgeBase, settings: Settings) -> float:
 def app_from_env() -> FastAPI:
     """Factory for ``uvicorn --workers N --factory agdistis_ng.api:app_from_env``.
 
-    Reads AGDISTIS_KB, AGDISTIS_WIKIDATA (1/0) and AGDISTIS_SETTINGS (JSON of Settings fields).
+    Reads AGDISTIS_KB, AGDISTIS_WIKIDATA (1/0) and AGDISTIS_SETTINGS (JSON of Settings fields), or
+    AGDISTIS_PROJECT + AGDISTIS_PROFILE (+ AGDISTIS_SETTINGS as overrides on top of the profile).
     Each worker process opens the KB read-only and loads its own index.
     """
     import json
+
+    if os.environ.get("AGDISTIS_PROJECT"):
+        from .project import Project
+        proj = Project.open(os.environ["AGDISTIS_PROJECT"])
+        mmap = os.environ.get("AGDISTIS_MMAP") == "1"
+        kb = proj.kb(read_only=True, mmap=mmap)
+        over = json.loads(os.environ.get("AGDISTIS_SETTINGS", "{}"))
+        dis = proj.disambiguator(kb, os.environ.get("AGDISTIS_PROFILE", "fast"), **over)
+        if mmap:
+            prewarm_mapped(kb, dis.s)
+        return create_app(kb, writable=False, disambiguator=dis)
 
     from .adapters import WIKIDATA
     from .kb import Config

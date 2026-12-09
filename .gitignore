@@ -14,3 +14,4 @@ catboost_info/
 
 rust/**/target/
 .claude/worktrees/
+examples/toy_kg/build/
