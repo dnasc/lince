@@ -13,8 +13,8 @@ FUNCTION_LIMIT = 60
 RS_FILE_LIMIT = 800
 
 PY_FILE_EXCEPTIONS = {
-    "src/lince/experiments/runner.py": 788,
-    "src/lince/project/project.py": 1117,
+    "src/lince/experiments/runner.py": 724,
+    "src/lince/project/project.py": 970,
 }
 
 RS_FILE_EXCEPTIONS = {
@@ -27,18 +27,16 @@ FUNCTION_EXCEPTIONS = {
     "src/lince/features/columns.py:Columns._extra_graph_columns": 68,
     "src/lince/features/columns.py:Columns.cheap_columns": 105,
     "src/lince/ranking/disambiguate.py:Disambiguator.run": 107,
-    "src/lince/experiments/runner.py:fit_second_stage": 64,
-    "src/lince/experiments/runner.py:parse_experiment": 65,
     "src/lince/experiments/runner.py:render_markdown": 86,
-    "src/lince/experiments/runner.py:run_experiment": 128,
-    "src/lince/experiments/runner.py:summarise": 70,
+    "src/lince/experiments/runner.py:run_experiment": 123,
+    "src/lince/experiments/runner.py:summarise": 69,
     "src/lince/features/registry.py:_leaf": 88,
     "src/lince/index/memindex.py:MemIndex.merged": 82,
-    "src/lince/project/project.py:Builder._kb": 86,
+    "src/lince/project/project.py:Builder._kb": 82,
     "src/lince/project/project.py:Project.refresh": 85,
     "src/lince/engines/rust.py:make_engine": 97,
     "src/lince/project/training.py:evaluate_project": 64,
-    "src/lince/project/training.py:train_project": 216,
+    "src/lince/project/training.py:train_project": 215,
 }
 
 

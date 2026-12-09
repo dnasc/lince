@@ -20,10 +20,10 @@ from __future__ import annotations
 
 import dataclasses
 import glob
-import hashlib
 import json
 import shutil
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,161 +31,20 @@ from lince.artefacts.refresh import stale_fraction
 from lince.core.text import sql_str
 from lince.kb.schema import ALT, DISAMB, RDF_TYPE, RDFS_LABEL, REDIRECT, SKOS_ALT, Config
 from lince.kb.store import KnowledgeBase
+from lince.project.config import (
+    ARTEFACTS,
+    ConfigError,
+    ProjectConfig,
+    QualityProfile,
+    config_hash,
+    load_config,
+)
 
 SCHEMA_VERSION = 1
-
-PREFIXES = {
-    "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
-    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
-    "skos": "http://www.w3.org/2004/02/skos/core#",
-    "owl": "http://www.w3.org/2002/07/owl#",
-    "dct": "http://purl.org/dc/terms/",
-    "dc": "http://purl.org/dc/elements/1.1/",
-    "schema": "http://schema.org/",
-    "foaf": "http://xmlns.com/foaf/0.1/",
-    "xsd": "http://www.w3.org/2001/XMLSchema#",
-}
-
-ARTEFACTS = ("descriptions", "dense", "coarse_types", "fine_types", "fastrp", "graph_aux")
-
-DEFAULTS: dict = {
-    "name": "project",
-    "output": "project",  # relative to the config file
-    "language": None,  # keep labels / descriptions tagged with this language (or untagged); None = all
-    "prefixes": {},
-    "kb": {
-        "source": "ntriples",  # "ntriples" (also .ttl and friends via rdflib) or "sql"
-        "files": [],  # paths or globs, relative to the config file
-        "sql": None,  # SELECT s, p, o, is_lit [, lang]: runs in DuckDB (see ``setup``)
-        "setup": [],  # DuckDB statements run first (INSTALL/ATTACH ...) for source "sql"
-        "entity_namespace": "http://dbpedia.org/resource/",
-        "relation_namespace": "http://dbpedia.org/ontology/",
-    },
-    "predicates": {
-        "label": [RDFS_LABEL],  # main name: exact match
-        "alias": [SKOS_ALT],  # alternative names: fuzzy match
-        "description": [],  # free text for dense vectors; not part of the graph
-        "type": [RDF_TYPE],  # instance-of: rdf:type, P31, ...
-        "subclass": [],  # subclass-of: rdfs:subClassOf, P279, ... (stored as type facts, not graph edges)
-        "redirect": [],
-        "disambiguation": [],
-        "exclude": [],  # dropped entirely
-    },
-    "encoder": {"model": "minishlab/potion-base-8M", "max_seq": 128},
-    "artefacts": dict.fromkeys(ARTEFACTS, True),
-    "coarse_types": {},  # PER / ORG / LOC / MISC -> [class URIs]
-    "fine_types": {"size": 1500, "min_count": 2, "max_frac": 0.6, "hops": 4},
-    "fastrp": {"dim": 128, "weights": [1, 1, 0.5], "seed": 0},
-    "prior": {"alias_weight": 0.1},
-    "train": {
-        "prior_k": 30,
-        "max_out_degree": 200,
-        "prune_k": 10,
-        "prune": "auto",
-        "iterations": 500,
-        "loss": "YetiRank",
-        "depth": 6,
-        "learning_rate": 0.05,
-        "tag_dropout": 0.3,
-        "dense_k": 0,
-        "use": ["dense", "kge"],
-        "prior_folds": 3,
-        "threads": 4,
-        "seed": 0,
-    },
-    "profiles": {
-        "quality": {"cross_encoder": None, "threshold": 0.0, "weight": 1.0, "k": 5, "window": 300}
-    },
-}
-
-
-class ConfigError(ValueError):
-    pass
 
 
 class ProjectError(RuntimeError):
     """A project is missing an artefact a profile needs (the message says what to run)."""
-
-
-# ----- config ---------------------------------------------------------------------------------
-def _merge(base: dict, over: dict, path: str = "") -> dict:
-    out = dict(base)
-    for k, v in over.items():
-        if k not in base:
-            raise ConfigError(f"unknown config key {path}{k!r}; known: {sorted(base)}")
-        if (
-            isinstance(base[k], dict)
-            and isinstance(v, dict)
-            and k not in ("prefixes", "coarse_types", "profiles")
-        ):
-            out[k] = _merge(base[k], v, f"{path}{k}.")
-        else:
-            out[k] = v
-    return out
-
-
-def _expand(term: str, prefixes: dict[str, str]) -> str:
-    if "://" in term or term.startswith("urn:"):
-        return term
-    pre, sep, local = term.partition(":")
-    if sep and pre in prefixes:
-        return prefixes[pre] + local
-    raise ConfigError(
-        f"cannot expand {term!r}: use a full IRI or a prefix declared in `prefixes` "
-        f"(built in: {', '.join(sorted(PREFIXES))})"
-    )
-
-
-def resolve_config(raw: dict) -> dict:
-    """Defaults + validation + prefix expansion. Returns a plain JSON-able dict."""
-    cfg = _merge(DEFAULTS, raw or {})
-    prefixes = {**PREFIXES, **cfg["prefixes"]}
-    cfg["prefixes"] = prefixes
-    for k, v in cfg["predicates"].items():
-        cfg["predicates"][k] = [_expand(t, prefixes) for t in ([v] if isinstance(v, str) else v)]
-    cfg["coarse_types"] = {
-        t: [_expand(c, prefixes) for c in cs] for t, cs in cfg["coarse_types"].items()
-    }
-    kb = cfg["kb"]
-    if kb["source"] not in ("ntriples", "sql"):
-        raise ConfigError("kb.source must be 'ntriples' or 'sql'")
-    if kb["source"] == "ntriples" and not kb["files"]:
-        raise ConfigError("kb.files is empty")
-    if kb["source"] == "sql" and not kb["sql"]:
-        raise ConfigError("kb.sql is empty")
-    if isinstance(cfg["encoder"], str):
-        cfg["encoder"] = {"model": cfg["encoder"], "max_seq": 128}
-    if not cfg["predicates"]["label"]:
-        raise ConfigError("predicates.label needs at least one predicate")
-    if cfg["train"]["prune"] not in (True, False, "auto"):
-        raise ConfigError("train.prune must be true, false or auto")
-    return cfg
-
-
-def load_config(path: str | Path) -> tuple[dict, Path]:
-    """Read a YAML (or JSON) config; returns (resolved config, directory it lives in)."""
-    path = Path(path)
-    text = path.read_text(encoding="utf-8")
-    if path.suffix == ".json":
-        raw = json.loads(text)
-    else:
-        try:
-            import yaml
-        except ImportError as exc:  # pragma: no cover
-            raise ConfigError(
-                "YAML configs need PyYAML (`pip install pyyaml`); or use a .json config"
-            ) from exc
-        raw = yaml.safe_load(text)
-    return resolve_config(raw), path.resolve().parent
-
-
-def config_hash(cfg: dict) -> str:
-    c = {k: v for k, v in cfg.items() if k not in ("output", "name")}
-    return hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()
-
-
-def _hash(obj) -> str:
-    return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 def _file_id(path: Path) -> dict:
@@ -237,7 +96,10 @@ class Project:
                 f"{self.root} has no manifest.json: run `lince build <config.yaml>` first"
             )
         self.manifest: dict = json.loads(mf.read_text())
-        self.config: dict = self.manifest["config"]
+        try:
+            self.config = ProjectConfig.model_validate(self.manifest["config"])
+        except ValueError as exc:
+            raise ProjectError(f"{mf}: the stored config does not validate: {exc}") from exc
 
     @classmethod
     def open(cls, root: str | Path) -> Project:
@@ -268,11 +130,11 @@ class Project:
 
     # KB access
     def kb_config(self) -> Config:
-        kb = self.config["kb"]
+        kb = self.config.kb
         return Config(
-            node_type=kb["entity_namespace"],
-            edge_type=kb["relation_namespace"],
-            description_predicates=tuple(self.config["predicates"]["description"]),
+            node_type=kb.entity_namespace,
+            edge_type=kb.relation_namespace,
+            description_predicates=self.config.predicates.description,
         )
 
     def kb(
@@ -378,9 +240,11 @@ class Project:
         self.check_static(kb, settings)
         dis = Disambiguator(kb, settings)
         if profile == "quality":
-            q = self.config["profiles"].get("quality", {})
-            if scorer is not None or q.get("cross_encoder"):
-                return RerankingDisambiguator(dis, self, scorer or _load_cross_encoder(q), q)
+            q = self.config.profiles.quality
+            if scorer is None and q.cross_encoder:
+                scorer = _load_cross_encoder(q.cross_encoder)
+            if scorer is not None:
+                return RerankingDisambiguator(dis, self, scorer, q)
             import warnings
 
             warnings.warn(
@@ -532,24 +396,22 @@ class Project:
         if desc.exists() or kb.con.execute("SELECT count(*) FROM descriptions").fetchall()[0][0]:
             info["descriptions"] = fold_descriptions(kb, desc)
         if self.path("dense").joinpath("vectors.npy").exists() and desc.exists():
-            enc = self.config["encoder"]
-            card = build_dense(
-                kb, desc, self.path("dense"), enc["model"], "uri", max_seq=enc["max_seq"]
-            )
+            enc = self.config.encoder
+            card = build_dense(kb, desc, self.path("dense"), enc.model, "uri", max_seq=enc.max_seq)
             info["dense"] = card["with_description"]
         if self.path("kge").joinpath("vectors.npy").exists():
-            fr = self.config["fastrp"]
-            info["kge"] = build_fastrp(
-                kb, self.path("kge"), fr["dim"], fr["weights"], seed=fr["seed"]
-            )["with_edges"]
+            fr = self.config.fastrp
+            info["kge"] = build_fastrp(kb, self.path("kge"), fr.dim, fr.weights, seed=fr.seed)[
+                "with_edges"
+            ]
         if self.path("graph").joinpath("pagerank.npy").exists():
             build_graph_aux(kb.path, self.path("graph"))
             info["pagerank"] = "recomputed"
-        if self.manifest.get("artefacts", {}).get("coarse_types") and self.config["coarse_types"]:
-            info["coarse_types"] = build_coarse_types(kb, self.config["coarse_types"])
+        if self.manifest.get("artefacts", {}).get("coarse_types") and self.config.coarse_types:
+            info["coarse_types"] = build_coarse_types(kb, self.config.coarse_types)
         if self.path("types").joinpath("vocab.json").exists():
             info["fine_types"] = build_type_index(
-                kb, self.path("types"), **self.config["fine_types"]
+                kb, self.path("types"), **self.config.fine_types.model_dump()
             )["vocab"]
         if self.path("gnn").joinpath("vectors.npy").exists():
             info["gnn"] = "kept: retrain with scripts/train_gnn.py (needs the SIGN inputs)"
@@ -605,7 +467,7 @@ class Project:
         """Manifest summary and readiness of every profile (``lince info``)."""
         return {
             "root": str(self.root),
-            "name": self.config["name"],
+            "name": self.config.name,
             "config_hash": self.manifest["config_hash"],
             "created": self.manifest.get("created"),
             "kb": self.manifest.get("kb", {}).get("stats"),
@@ -628,10 +490,10 @@ PROFILE_NAMES = ("classic", "fast", "quality")
 
 
 # ----- cross-encoder reranking (profile "quality") ----------------------------------------------
-def _load_cross_encoder(q: dict):
+def _load_cross_encoder(name: str):
     from lince.ranking.rerank import CrossEncoder
 
-    return CrossEncoder(q["cross_encoder"])
+    return CrossEncoder(name)
 
 
 class RerankingDisambiguator:
@@ -642,12 +504,10 @@ class RerankingDisambiguator:
     ``argmax(ranker + weight * ce)`` (``rerank.rerank_choice``). ``scorer.score(pairs)`` returns logits.
     """
 
-    def __init__(self, dis, project: Project, scorer, params: dict):
+    def __init__(self, dis, project: Project, scorer, params: QualityProfile):
         self.dis, self.project, self.scorer = dis, project, scorer
-        self.threshold = float(params.get("threshold", 0.0))
-        self.weight = float(params.get("weight", 1.0))
-        self.k = int(params.get("k", 5))
-        self.window = int(params.get("window", 300))
+        self.threshold, self.weight = params.threshold, params.weight
+        self.k, self.window = params.k, params.window
         self.s = dis.s
         self.kb = dis.kb
 
@@ -701,7 +561,7 @@ class RerankingDisambiguator:
 
 
 # ----- build -----------------------------------------------------------------------------------
-def _expand_files(patterns: list[str], base: Path) -> list[Path]:
+def _expand_files(patterns: Sequence[str], base: Path) -> list[Path]:
     out: list[Path] = []
     for pat in patterns:
         p = pat if Path(pat).is_absolute() else str(base / pat)
@@ -744,30 +604,30 @@ def _to_ntriples(files: list[Path], work: Path) -> list[Path]:
     return out
 
 
-def _mapping_sql(cfg: dict, triples: Path) -> str:
+def _mapping_sql(cfg: ProjectConfig, triples: Path) -> str:
     """Source triples -> the (s, p, o, is_lit) relation the KB ingests: predicates renamed to the
     KB's canonical ones, excluded predicates and other-language labels dropped."""
-    pr = cfg["predicates"]
-    lang = cfg["language"]
-    textual = pr["label"] + pr["alias"] + pr["description"]
+    pr = cfg.predicates
+    lang = cfg.language
+    textual = pr.label + pr.alias + pr.description
     lang_ok = _lang_ok(lang)
     case = (
-        f"CASE WHEN p IN ({_q(pr['label'])}) THEN '{RDFS_LABEL}' WHEN p IN ({_q(pr['alias'])}) THEN '{SKOS_ALT}' "
-        f"WHEN p IN ({_q(pr['type'] + pr['subclass'])}) THEN '{RDF_TYPE}' "
-        f"WHEN p IN ({_q(pr['redirect'])}) THEN '{REDIRECT}' WHEN p IN ({_q(pr['disambiguation'])}) THEN '{DISAMB}' "
+        f"CASE WHEN p IN ({_q(pr.label)}) THEN '{RDFS_LABEL}' WHEN p IN ({_q(pr.alias)}) THEN '{SKOS_ALT}' "
+        f"WHEN p IN ({_q(pr.type + pr.subclass)}) THEN '{RDF_TYPE}' "
+        f"WHEN p IN ({_q(pr.redirect)}) THEN '{REDIRECT}' WHEN p IN ({_q(pr.disambiguation)}) THEN '{DISAMB}' "
         f"ELSE p END"
     )
     return f"""
         SELECT s, {case} AS p, o, is_lit FROM read_parquet({sql_str(triples.as_posix())})
-        WHERE p NOT IN ({_q(pr["exclude"] + pr["description"])})
+        WHERE p NOT IN ({_q(pr.exclude + pr.description)})
           AND (NOT is_lit OR p NOT IN ({_q(textual)}) OR {lang_ok})
           AND NOT (is_lit AND p NOT IN ({_q(textual)}))   -- other literals (dates, numbers) are not used
-          AND NOT (NOT is_lit AND p IN ({_q(pr["label"] + pr["alias"])}))
+          AND NOT (NOT is_lit AND p IN ({_q(pr.label + pr.alias)}))
     """  # noqa: S608 (constants and sql_str literals)
 
 
 class Builder:
-    def __init__(self, cfg: dict, base_dir: Path, root: Path, log=print):
+    def __init__(self, cfg: ProjectConfig, base_dir: Path, root: Path, log=print):
         self.cfg, self.base, self.root, self.log = cfg, base_dir, root, log
         self.steps: list[Step] = []
         root.mkdir(parents=True, exist_ok=True)
@@ -777,12 +637,14 @@ class Builder:
     # -- manifest helpers
     def _save(self) -> None:
         self.manifest.update(
-            schema=SCHEMA_VERSION, config=self.cfg, config_hash=config_hash(self.cfg)
+            schema=SCHEMA_VERSION, config=self.cfg.as_json(), config_hash=config_hash(self.cfg)
         )
         tmp = self.root / "manifest.json.tmp"
         tmp.write_text(json.dumps(self.manifest, indent=1, ensure_ascii=False))
         tmp.replace(self.root / "manifest.json")
-        (self.root / "config.json").write_text(json.dumps(self.cfg, indent=1, ensure_ascii=False))
+        (self.root / "config.json").write_text(
+            json.dumps(self.cfg.as_json(), indent=1, ensure_ascii=False)
+        )
 
     def _fresh(self, name: str, params: dict, kb_fp: dict | None) -> bool:
         a = self.manifest.get("artefacts", {}).get(name)
@@ -812,7 +674,7 @@ class Builder:
         try:
             fp = core_fingerprint(kb)
             for name in ARTEFACTS:
-                wanted = self.cfg["artefacts"].get(name, True) and (
+                wanted = getattr(self.cfg.artefacts, name) and (
                     only is None or name in only or (name == "descriptions" and "dense" in only)
                 )
                 if not wanted:
@@ -833,14 +695,14 @@ class Builder:
         return self.steps
 
     def _kb(self, force: bool) -> KnowledgeBase:
-        cfg = self.cfg
+        cfg, src = self.cfg, self.cfg.kb
         files: list[Path] = []
-        if cfg["kb"]["source"] == "ntriples":
-            files = _expand_files(cfg["kb"]["files"], self.base)
+        if src.source == "ntriples":
+            files = _expand_files(src.files, self.base)
         params = {
-            "kb": cfg["kb"],
-            "predicates": cfg["predicates"],
-            "language": cfg["language"],
+            "kb": src.model_dump(mode="json"),
+            "predicates": cfg.predicates.model_dump(mode="json"),
+            "language": cfg.language,
             "sources": [_file_id(f) for f in files],
         }
         kb_path = self.root / "kb" / "kb.duckdb"
@@ -848,9 +710,7 @@ class Builder:
         if prev and prev.get("params") == params and kb_path.exists() and not force:
             self.log("[kb] skipped: sources and config unchanged")
             self.steps.append(Step("kb", "skipped"))
-            return KnowledgeBase(
-                kb_path, Config(cfg["kb"]["entity_namespace"], cfg["kb"]["relation_namespace"])
-            )
+            return KnowledgeBase(kb_path, Config(src.entity_namespace, src.relation_namespace))
         t0 = time.time()
         if prev:  # everything derived from the old entity ids is stale
             self.log(
@@ -871,7 +731,7 @@ class Builder:
 
         triples = self.root / "work" / "triples.parquet"
         con = duckdb.connect()
-        if cfg["kb"]["source"] == "ntriples":
+        if src.source == "ntriples":
             from lince.kb.adapters import ntriples_with_lang
 
             nts = _to_ntriples(files, self.root / "work")
@@ -879,9 +739,9 @@ class Builder:
                 f"COPY ({ntriples_with_lang(nts)}) TO {sql_str(triples.as_posix())} (FORMAT parquet)"
             )
         else:
-            for stmt in cfg["kb"]["setup"]:
+            for stmt in src.setup:
                 con.execute(stmt)
-            cols = {r[0].lower() for r in con.execute(f"DESCRIBE {cfg['kb']['sql']}").fetchall()}
+            cols = {r[0].lower() for r in con.execute(f"DESCRIBE {src.sql}").fetchall()}
             missing = {"s", "p", "o", "is_lit"} - cols
             if missing:
                 raise ConfigError(
@@ -889,17 +749,15 @@ class Builder:
                 )
             lang = "lang" if "lang" in cols else "NULL::VARCHAR AS lang"
             con.execute(
-                f"COPY (SELECT s, p, o, CAST(is_lit AS BOOLEAN) AS is_lit, {lang} FROM ({cfg['kb']['sql']})) "  # noqa: S608 (the project's own ingest SQL)
+                f"COPY (SELECT s, p, o, CAST(is_lit AS BOOLEAN) AS is_lit, {lang} FROM ({src.sql})) "  # noqa: S608 (the project's own ingest SQL)
                 f"TO {sql_str(triples.as_posix())} (FORMAT parquet)"
             )
         n_src = con.execute(
             f"SELECT count(*) FROM read_parquet({sql_str(triples.as_posix())})"  # noqa: S608 (constants and sql_str literals)
         ).fetchone()[0]
         con.close()
-        kb = KnowledgeBase(
-            kb_path, Config(cfg["kb"]["entity_namespace"], cfg["kb"]["relation_namespace"])
-        )
-        stats = kb.ingest_query(_mapping_sql(cfg, triples), note=f"project build {cfg['name']}")
+        kb = KnowledgeBase(kb_path, Config(src.entity_namespace, src.relation_namespace))
+        stats = kb.ingest_query(_mapping_sql(cfg, triples), note=f"project build {cfg.name}")
         kb.load_index()
         stats["source_triples"] = n_src
         if stats["entities"] == 0 or stats.get("labels", 0) == 0:
@@ -920,10 +778,10 @@ class Builder:
         return kb
 
     def _descriptions(self, kb, fp, force):
-        pr = self.cfg["predicates"]
-        if not pr["description"]:
+        desc_preds, lang = self.cfg.predicates.description, self.cfg.language
+        if not desc_preds:
             raise _UnavailableError("predicates.description is empty: no text for dense vectors")
-        params = {"pred": pr["description"], "language": self.cfg["language"]}
+        params = {"pred": list(desc_preds), "language": lang}
         if not force and self._fresh("descriptions", params, None):
             return "skipped", ""
         import duckdb
@@ -933,14 +791,13 @@ class Builder:
         from lince.core.text import truncate_description
 
         triples = (self.root / "work" / "triples.parquet").as_posix()
-        lang = self.cfg["language"]
         lang_ok = _lang_ok(lang)
-        order = " ".join(f"WHEN p = {sql_str(p)} THEN {i}" for i, p in enumerate(pr["description"]))
+        order = " ".join(f"WHEN p = {sql_str(p)} THEN {i}" for i, p in enumerate(desc_preds))
         rows = (
             duckdb.connect()
             .execute(f"""
             SELECT s, o FROM (SELECT s, o, row_number() OVER (PARTITION BY s ORDER BY CASE {order} END, length(o) DESC) r
-                              FROM read_parquet({sql_str(triples)}) WHERE is_lit AND p IN ({_q(pr["description"])}) AND {lang_ok}
+                              FROM read_parquet({sql_str(triples)}) WHERE is_lit AND p IN ({_q(desc_preds)}) AND {lang_ok}
                                     AND length(trim(o)) > 0) WHERE r = 1""")  # noqa: S608 (constants and sql_str literals)
             .fetchall()
         )
@@ -975,10 +832,10 @@ class Builder:
             "artefacts", {}
         ).get("descriptions", {}).get("rows"):
             raise _UnavailableError("needs descriptions")
-        enc = self.cfg["encoder"]
+        enc = self.cfg.encoder
         params = {
-            "model": enc["model"],
-            "max_seq": enc["max_seq"],
+            "model": enc.model,
+            "max_seq": enc.max_seq,
             "descriptions": self.manifest["artefacts"]["descriptions"]["built"],
         }
         if not force and self._fresh("dense", params, fp):
@@ -989,9 +846,9 @@ class Builder:
             kb,
             self.path("descriptions"),
             self.path("dense"),
-            enc["model"],
+            enc.model,
             "uri",
-            max_seq=enc["max_seq"],
+            max_seq=enc.max_seq,
             log=lambda m: self.log("  " + m),
         )
         self._record(
@@ -1006,12 +863,12 @@ class Builder:
         return "built", f"{card['with_description']} vectors ({card['model']})"
 
     def _coarse_types(self, kb, fp, force):
-        ct = self.cfg["coarse_types"]
+        ct = self.cfg.coarse_types
         if not ct:
             raise _UnavailableError(
                 "coarse_types is empty (map PER/ORG/LOC/MISC to class URIs to enable)"
             )
-        params = {"classes": ct}
+        params = {"classes": {t: list(cs) for t, cs in ct.items()}}
         if not force and self._fresh("coarse_types", params, fp):
             return "skipped", ""
         from lince.artefacts.build import build_coarse_types
@@ -1023,7 +880,7 @@ class Builder:
         return "built", json.dumps(counts)
 
     def _fine_types(self, kb, fp, force):
-        params = self.cfg["fine_types"]
+        params = self.cfg.fine_types.model_dump(mode="json")
         if not force and self._fresh("fine_types", params, fp):
             return "skipped", ""
         n_types = kb.con.execute("SELECT count(*) FROM types").fetchone()[0]
@@ -1043,14 +900,13 @@ class Builder:
         return "built", f"{card['vocab']} classes"
 
     def _fastrp(self, kb, fp, force):
-        params = self.cfg["fastrp"]
+        fr = self.cfg.fastrp
+        params = fr.model_dump(mode="json")
         if not force and self._fresh("fastrp", params, fp):
             return "skipped", ""
         from lince.artefacts.build import build_fastrp
 
-        card = build_fastrp(
-            kb, self.path("kge"), params["dim"], params["weights"], seed=params["seed"]
-        )
+        card = build_fastrp(kb, self.path("kge"), fr.dim, fr.weights, seed=fr.seed)
         self._record(
             "fastrp", "kge", params, fp, f"dim {card['dim']}, {card['with_edges']} connected"
         )
@@ -1075,12 +931,11 @@ class Builder:
     def _alias_prior(self, kb) -> None:
         from lince.project.prior import load_prior
 
-        out = load_prior(
-            kb, [], self.path("prior") / "prior.parquet", self.cfg["prior"]["alias_weight"]
-        )
+        aw = self.cfg.prior.alias_weight
+        out = load_prior(kb, [], self.path("prior") / "prior.parquet", aw)
         self.manifest["prior"] = {
             "sources": [],
-            "alias_weight": self.cfg["prior"]["alias_weight"],
+            "alias_weight": aw,
             "stats": out,
             "summary": f"aliases only: {out['pairs']} pairs",
             "corpus_sha256": None,
@@ -1102,7 +957,7 @@ def build_project(
 ) -> tuple[Project, list[Step]]:
     """Build every artefact the config asks for; reruns skip what is unchanged."""
     cfg, base = load_config(config_path)
-    root = Path(out) if out else base / cfg["output"]
+    root = Path(out) if out else base / cfg.output
     b = Builder(cfg, base, root.resolve(), log)
     b.manifest.setdefault("created", time.strftime("%Y-%m-%dT%H:%M:%S%z"))
     try:

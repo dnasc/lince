@@ -1,4 +1,4 @@
-"""Pipeline settings and per-document outputs.
+"""Pipeline settings.
 
 ``Settings`` field names and defaults are the feature-cache key (``features.cache.key_parts``) and are
 bound by model cards: renaming one invalidates both.
@@ -6,10 +6,10 @@ bound by model cards: renaming one invalidates both.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from lince.corpus.nif import Mention
-from lince.kb.store import ALT
+# kb.schema.ALT, written out so this bottom layer imports nothing from lince (tests/test_settings.py)
+_ALT = 1
 
 
 @dataclass(frozen=True)
@@ -22,7 +22,7 @@ class Settings:
     common_entities: bool = False  # True skips the type whitelist
     max_out_degree: int | None = None  # hub cap in BFS; None = Java behaviour
     search_limit: int = 100
-    fuzzy_kind: int = ALT  # label kind read by the fuzzy pass (LABEL for alias-only KBs)
+    fuzzy_kind: int = _ALT  # label kind read by the fuzzy pass (LABEL for alias-only KBs)
     # IMPROVEMENT (off = Java): also add the k most linked entities whose label contains every
     # mention token ("Steve" -> "Steve Jobs") and let graph coherence choose.
     partial_names_k: int = 0
@@ -87,22 +87,3 @@ class Settings:
     # ablation: columns or feature groups ("graph", "-gnn"; see features/registry.py) removed from the ranker input
     # (the model then has fewer columns)
     drop_features: tuple[str, ...] = ()
-
-
-@dataclass
-class Result:
-    mention: Mention
-    uri: str | None
-    score: float
-    candidates: list[tuple[str, float]] = field(default_factory=list)
-
-
-@dataclass
-class Trace:
-    kb_version: int
-    n_candidates: int
-    subgraph_nodes: int
-    subgraph_edges: int
-    ms_candidates: float
-    ms_graph: float
-    ms_rank: float

@@ -8,13 +8,8 @@ import pytest
 
 from lince.corpus.format import CorpusError, parse_document, read_jsonl, write_jsonl
 from lince.corpus.nif import Document
-from lince.project.project import (
-    ConfigError,
-    Project,
-    ProjectError,
-    build_project,
-    resolve_config,
-)
+from lince.project.config import Profiles, QualityProfile
+from lince.project.project import Project, ProjectError, build_project
 from lince.project.training import build_prior, evaluate_project, train_project
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
@@ -167,7 +162,8 @@ def test_quality_profile_reranks_with_a_cross_encoder(trained):
                 100.0 if "Santos Futebol" in c or "clube_santos" in c else 0.0 for _, c in pairs
             ]
 
-    trained.config["profiles"]["quality"].update(threshold=1e9, weight=1.0, k=5)
+    quality = QualityProfile(threshold=1e9, weight=1.0, k=5)
+    trained.config = trained.config.model_copy(update={"profiles": Profiles(quality=quality)})
     kb = trained.kb()
     dis = trained.disambiguator(kb, "quality", scorer=Prefer())
     res, _ = dis.run(
@@ -225,20 +221,6 @@ def test_corpus_roundtrip_and_validation(tmp_path):
         parse_document({**ok, "mentions": [{"start": 0, "end": 99}]})
     with pytest.raises(CorpusError, match="missing"):
         parse_document({"text": "x"})
-
-
-def test_config_validation():
-    with pytest.raises(ConfigError, match="unknown config key"):
-        resolve_config({"kb": {"files": ["a.nt"]}, "lenguage": "pt"})
-    with pytest.raises(ConfigError, match="cannot expand"):
-        resolve_config({"kb": {"files": ["a.nt"]}, "predicates": {"label": ["nope:label"]}})
-    with pytest.raises(ConfigError, match="kb.files"):
-        resolve_config({})
-    cfg = resolve_config(
-        {"kb": {"files": ["a.nt"]}, "predicates": {"description": "dct:description"}}
-    )
-    assert cfg["predicates"]["description"] == ["http://purl.org/dc/terms/description"]
-    assert cfg["encoder"]["model"] == "minishlab/potion-base-8M"
 
 
 def test_legacy_kb_flags_still_work(tmp_path, capsys):

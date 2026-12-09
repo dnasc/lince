@@ -49,7 +49,10 @@ your editors' tags in front.
 
 ## 3. Config reference (`config.yaml`)
 
-Every key is optional except `kb`. Unknown keys are an error. Paths are relative to the config file.
+Every key is optional except `kb`. Paths are relative to the config file. The file is validated at load
+by the models in `src/lince/project/config.py`: an unknown key at any level, a value of the wrong type,
+or a closed choice outside its values (`kb.source`, `train.prune`, `train.use`, the `coarse_types`
+tags) fails with the file and the dotted key (`config.yaml: train.iteratons: unknown key`).
 CURIEs (`rdfs:label`) expand with the built-in prefixes (rdf, rdfs, skos, owl, dct, dc, schema, foaf,
 xsd) and your `prefixes:` map; full IRIs always work.
 

@@ -1,129 +1,11 @@
 {
     "files": {
-        "./src/lince/engines/annotate.py": [
-            {
-                "code": "reportReturnType",
-                "range": {
-                    "startColumn": 15,
-                    "endColumn": 86,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/lince/artefacts/build.py": [
             {
                 "code": "reportOptionalSubscript",
                 "range": {
                     "startColumn": 8,
                     "endColumn": 15,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./src/lince/features/columns.py": [
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 36,
-                    "endColumn": 53,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 36,
-                    "endColumn": 53,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./src/lince/corpus/format.py": [
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 43,
-                    "endColumn": 46,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 20,
-                    "endColumn": 71,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./src/lince/index/dense.py": [
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 25,
-                    "endColumn": 31,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 19,
-                    "endColumn": 53,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 19,
-                    "endColumn": 53,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 28,
-                    "endColumn": 51,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./src/lince/graph/fastcoh.py": [
-            {
-                "code": "reportOptionalSubscript",
-                "range": {
-                    "startColumn": 43,
-                    "endColumn": 55,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./src/lince/features/cache.py": [
-            {
-                "code": "reportReturnType",
-                "range": {
-                    "startColumn": 15,
-                    "endColumn": 23,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./src/lince/features/registry.py": [
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 48,
-                    "endColumn": 60,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 61,
-                    "endColumn": 66,
                     "lineCount": 1
                 }
             }
@@ -190,6 +72,90 @@
                 "range": {
                     "startColumn": 8,
                     "endColumn": 15,
+                    "lineCount": 1
+                }
+            }
+        ],
+        "./src/lince/corpus/format.py": [
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 43,
+                    "endColumn": 46,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 20,
+                    "endColumn": 71,
+                    "lineCount": 1
+                }
+            }
+        ],
+        "./src/lince/engines/annotate.py": [
+            {
+                "code": "reportReturnType",
+                "range": {
+                    "startColumn": 15,
+                    "endColumn": 86,
+                    "lineCount": 1
+                }
+            }
+        ],
+        "./src/lince/engines/rust.py": [
+            {
+                "code": "reportAttributeAccessIssue",
+                "range": {
+                    "startColumn": 22,
+                    "endColumn": 28,
+                    "lineCount": 1
+                }
+            }
+        ],
+        "./src/lince/features/cache.py": [
+            {
+                "code": "reportReturnType",
+                "range": {
+                    "startColumn": 15,
+                    "endColumn": 23,
+                    "lineCount": 1
+                }
+            }
+        ],
+        "./src/lince/features/columns.py": [
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 36,
+                    "endColumn": 53,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 36,
+                    "endColumn": 53,
+                    "lineCount": 1
+                }
+            }
+        ],
+        "./src/lince/features/registry.py": [
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 48,
+                    "endColumn": 60,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 61,
+                    "endColumn": 66,
                     "lineCount": 1
                 }
             }
@@ -276,6 +242,16 @@
                 }
             }
         ],
+        "./src/lince/graph/fastcoh.py": [
+            {
+                "code": "reportOptionalSubscript",
+                "range": {
+                    "startColumn": 43,
+                    "endColumn": 55,
+                    "lineCount": 1
+                }
+            }
+        ],
         "./src/lince/graph/signals.py": [
             {
                 "code": "reportOptionalSubscript",
@@ -290,6 +266,50 @@
                 "range": {
                     "startColumn": 45,
                     "endColumn": 47,
+                    "lineCount": 1
+                }
+            }
+        ],
+        "./src/lince/index/dense.py": [
+            {
+                "code": "reportOptionalMemberAccess",
+                "range": {
+                    "startColumn": 25,
+                    "endColumn": 31,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 19,
+                    "endColumn": 53,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 19,
+                    "endColumn": 53,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportOptionalMemberAccess",
+                "range": {
+                    "startColumn": 28,
+                    "endColumn": 51,
+                    "lineCount": 1
+                }
+            }
+        ],
+        "./src/lince/index/memindex.py": [
+            {
+                "code": "reportOperatorIssue",
+                "range": {
+                    "startColumn": 42,
+                    "endColumn": 50,
                     "lineCount": 1
                 }
             }
@@ -346,30 +366,12 @@
                 }
             }
         ],
-        "./src/lince/index/memindex.py": [
+        "./src/lince/kb/versions.py": [
             {
-                "code": "reportOperatorIssue",
+                "code": "reportOptionalSubscript",
                 "range": {
-                    "startColumn": 42,
-                    "endColumn": 50,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./src/lince/ranking/modelcard.py": [
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 30,
-                    "endColumn": 49,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 30,
-                    "endColumn": 49,
+                    "startColumn": 14,
+                    "endColumn": 62,
                     "lineCount": 1
                 }
             }
@@ -407,34 +409,6 @@
                     "startColumn": 16,
                     "endColumn": 20,
                     "lineCount": 3
-                }
-            }
-        ],
-        "./src/lince/ranking/prune.py": [
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 8,
-                    "endColumn": 33,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 25,
-                    "endColumn": 50,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./src/lince/engines/rust.py": [
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
-                    "startColumn": 22,
-                    "endColumn": 28,
-                    "lineCount": 1
                 }
             }
         ],
@@ -496,12 +470,38 @@
                 }
             }
         ],
-        "./src/lince/kb/versions.py": [
+        "./src/lince/ranking/modelcard.py": [
             {
-                "code": "reportOptionalSubscript",
+                "code": "reportArgumentType",
                 "range": {
-                    "startColumn": 14,
-                    "endColumn": 62,
+                    "startColumn": 30,
+                    "endColumn": 49,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 30,
+                    "endColumn": 49,
+                    "lineCount": 1
+                }
+            }
+        ],
+        "./src/lince/ranking/prune.py": [
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 8,
+                    "endColumn": 33,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 25,
+                    "endColumn": 50,
                     "lineCount": 1
                 }
             }
@@ -520,14 +520,6 @@
                 "range": {
                     "startColumn": 17,
                     "endColumn": 23,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
-                    "startColumn": 20,
-                    "endColumn": 31,
                     "lineCount": 1
                 }
             }

@@ -132,7 +132,7 @@ def make_rust_engine(proj: Project, kb, settings, model_dir: str | None):
         if not model_dir or not Path(model_dir).is_dir():
             raise ValueError(
                 "the dense stage needs a local model2vec directory (--model-dir); "
-                f"encoder {proj.config['encoder']['model']!r} runs in Python only"
+                f"encoder {proj.config.encoder.model!r} runs in Python only"
             )
         over.update(
             dense_k=s.dense_k,

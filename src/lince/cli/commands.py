@@ -13,7 +13,8 @@ from pathlib import Path
 from lince.corpus.nif import Document
 from lince.kb.adapters import WIKIDATA, wikidata5m
 from lince.kb.store import ALT, LABEL, Config, KnowledgeBase
-from lince.project.project import ARTEFACTS, ConfigError, Project, ProjectError
+from lince.project.config import ARTEFACTS, ConfigError
+from lince.project.project import Project, ProjectError
 from lince.ranking.disambiguate import Disambiguator, Settings
 
 # defaults of the ranking flags; the flags themselves default to "not given" so that a project
@@ -199,9 +200,10 @@ def features(args) -> None:
 
     s = None
     if args.card:
+        from lince.experiments.config import BaseSpec
         from lince.experiments.runner import base_settings
 
-        s = base_settings({"card": args.card})
+        s = base_settings(BaseSpec(card=args.card))
     print(registry.write_json(args.out, s))
 
 

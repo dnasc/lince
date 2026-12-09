@@ -5,22 +5,23 @@ with the default configuration (popularity, context and acronym search off,
 commonEntities off, algorithm=hits, maxDepth=2, threshholdTrigram=0.87,
 heuristicExpansionOn=true).
 
-The stages live in ``candidates``, ``prune``, ``columns`` and ``modelcard``; ``Settings``,
-``Result`` and ``Trace`` in ``settings``. Their public names stay importable from here.
+The stages live in ``candidates``, ``prune``, ``columns`` and ``modelcard``; ``Settings`` in
+``core.settings``. Their public names stay importable from here.
 """
 
 from __future__ import annotations
 
-import os
 import threading
 import time
+from dataclasses import dataclass, field
 
 import numpy as np
 import scipy.sparse as sp
 
 from lince.artefacts.gnn import GNN_FEATURES, GnnIndex
 from lince.artefacts.types import TYPE_FEATURES
-from lince.core.settings import Result, Settings, Trace
+from lince.core.env import env
+from lince.core.settings import Settings
 from lince.corpus.nif import Document, Mention
 from lince.features.columns import TAGS, ColumnResources, Columns, mention_groups
 from lince.features.registry import (
@@ -55,7 +56,26 @@ __all__ = [
     "model_card_path",
 ]
 
-_PREDICT_THREADS = int(os.environ.get("LINCE_PREDICT_THREADS", "-1"))  # -1 = all cores
+_PREDICT_THREADS = env().predict_threads
+
+
+@dataclass
+class Result:
+    mention: Mention
+    uri: str | None
+    score: float
+    candidates: list[tuple[str, float]] = field(default_factory=list)
+
+
+@dataclass
+class Trace:
+    kb_version: int
+    n_candidates: int
+    subgraph_nodes: int
+    subgraph_edges: int
+    ms_candidates: float
+    ms_graph: float
+    ms_rank: float
 
 
 class Disambiguator:

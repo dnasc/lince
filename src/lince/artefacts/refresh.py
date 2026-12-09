@@ -186,7 +186,7 @@ def _refresh_fine_types(project, kb, touched: list[int], n: int) -> tuple[dict, 
     t = project.path("types")
     vocab = json.loads((t / "vocab.json").read_text())
     indptr, indices = np.load(t / "indptr.npy"), np.load(t / "indices.npy")
-    fresh = fine_type_rows(kb, vocab, project.config["fine_types"]["hops"], touched)
+    fresh = fine_type_rows(kb, vocab, project.config.fine_types.hops, touched)
     cand = set(touched) | set(fresh) | set(np.flatnonzero(np.diff(indptr)).tolist())
     changed = {}
     for e in cand:
@@ -210,7 +210,7 @@ def _refresh_coarse(project, kb) -> tuple[dict, dict]:
     from lince.artefacts.build import build_coarse_types
 
     old = np.array(kb.coarse_types())
-    counts = build_coarse_types(kb, project.config["coarse_types"])
+    counts = build_coarse_types(kb, project.config.coarse_types)
     new = np.array(kb.coarse_types())
     m = max(len(old), len(new))
     old = np.r_[old, np.zeros(m - len(old), old.dtype)]
@@ -248,7 +248,7 @@ def refresh_rows(project, kb, version: int, n: int, touched: list[int]) -> tuple
     if touched and (project.path("graph") / "pagerank.npy").exists():
         p, info["pagerank"] = _refresh_pagerank(project, kb, touched, n)
         patch.setdefault("pagerank", {})[str(project.path("graph"))] = p
-    if project.manifest.get("artefacts", {}).get("coarse_types") and project.config["coarse_types"]:
+    if project.manifest.get("artefacts", {}).get("coarse_types") and project.config.coarse_types:
         patch["coarse"], info["coarse_types"] = _refresh_coarse(project, kb)
     if touched and (project.path("types") / "vocab.json").exists():
         p, info["fine_types"] = _refresh_fine_types(project, kb, touched, n)
