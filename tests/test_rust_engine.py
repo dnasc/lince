@@ -484,3 +484,98 @@ def test_candidates_match_python_through_deltas(tmp_path):
     d = Disambiguator(kb, SETTINGS)
     for doc in docs:
         check(ve.get(), d, doc)
+
+
+REFRESH_R = "http://example.org/kg/resource/"
+REFRESH_CLUB = REFRESH_R + "clube_novo_esporte"
+REFRESH_ATHLETE = REFRESH_R + "atleta_caio_novo"
+REFRESH_TEXTS = (
+    "O <entity>Novo Esporte</entity> venceu com gol de <entity>Caio Novo</entity>.",
+    "<entity>Caio Novo</entity> marcou pelo <entity>Novo Esporte Clube</entity> em "
+    "<entity>Santos</entity>.",
+)
+REFRESH_WRITER = """
+import sys
+from lince.project import Project
+
+proj = Project.open(sys.argv[1])
+kb = proj.kb(read_only=False, load_index=False, lock_timeout=30)
+res = kb.apply_delta([sys.argv[2]], refresher=proj.refresher())
+assert res["refresh"]["mode"] == "incremental", res
+kb.close()
+"""
+
+
+def _toy_rust(tmp_path, read_only):
+    from lince.annotate import make_rust_engine
+    from lince.rust_engine import VersionedEngine
+    from tests.test_annotate import toy_project
+
+    proj = toy_project(tmp_path / "toy", no_dense=True)
+    settings = proj.settings("fast")
+    assert settings.kge_path and settings.model_path
+    kb = proj.kb(read_only=read_only)
+    dis = proj.disambiguator(kb, "fast")
+    dis.warm()
+    ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, settings, None))
+    from tests.test_incremental_refresh import DELTA
+
+    (tmp_path / "delta.nt").write_text(DELTA, encoding="utf-8")
+    return proj, kb, dis, ve
+
+
+def _same_as_python(eng, dis):
+    from lince.rust_engine import annotate_args
+
+    docs = [Document.from_annotated(t) for t in REFRESH_TEXTS]
+    rust = [
+        [(eng.uri(e) if e >= 0 else None, round(s, 6)) for e, s in r]
+        for r in eng.annotate_batch([annotate_args(d) for d in docs], 1)
+    ]
+    py = [[(r.uri, round(float(r.score), 6)) for r in dis.run(d)[0]] for d in docs]
+    assert rust == py
+    assert {REFRESH_CLUB, REFRESH_ATHLETE} <= {u for r in rust for u, _ in r}
+
+
+def test_rust_matches_python_through_a_refresh(tmp_path):
+    """A follower's rebuilt engine scores new entities with the rows a `refresh` delta published."""
+    import subprocess
+    import sys
+
+    proj, kb, dis, ve = _toy_rust(tmp_path, read_only=True)
+    before = ve.get()
+    kb.follow()
+    # the writer is another process: its in-process overlay does not reach this one
+    subprocess.run(  # noqa: S603
+        [sys.executable, "-c", REFRESH_WRITER, str(proj.root), str(tmp_path / "delta.nt")],
+        check=True,
+        timeout=120,
+    )
+    eng = ve.get()
+    assert eng is not before and kb.version == 1
+    _same_as_python(eng, dis)
+    # the overlay was folded once and Python now reads the buffer the engine holds
+    from lince.artefacts import PatchedRows
+    from lince.dense import DenseIndex
+
+    assert not isinstance(DenseIndex.load(proj.path("kge")).vectors, PatchedRows)
+    assert ve.get() is eng
+    kb.close()
+
+
+def test_rust_picks_up_rows_refreshed_after_a_rebuild(tmp_path):
+    """A request served while the writer's refresh runs must not pin an engine without the rows."""
+    proj, kb, dis, ve = _toy_rust(tmp_path, read_only=False)
+    refresher = proj.refresher()
+    seen = []
+
+    def during(*a):
+        seen.append(ve.get())  # the new graph and index are visible, the rows are not yet
+        return refresher(*a)
+
+    res = kb.apply_delta([tmp_path / "delta.nt"], refresher=during)
+    assert res["refresh"]["mode"] == "incremental" and kb.version == 1
+    eng = ve.get()
+    assert eng is not seen[0]
+    _same_as_python(eng, dis)
+    kb.close()

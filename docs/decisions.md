@@ -274,6 +274,49 @@ Reopen if: the rebuild at Wikidata5M scale (about 13 M labels, 21 M edges, not m
 linearly) is too slow for the delta rate, or two engine snapshots at once do not fit in memory (the merged
 arrays are copies, about the size of the key, posting and text arrays while the old engine is in use).
 
+## 2026-12-09: The Rust engine reads refreshed rows from the folded overlay, rebuilt on each patch
+
+Status: active
+
+Question (issue 18): after a `refresh` delta, does the engine that `VersionedEngine` rebuilds score new
+entities with the rows Python overlays (`artefacts.PatchedRows`)? Mostly it already did: `make_engine`
+re-reads `DenseIndex.load` (the patched cache entry) and `kb.coarse_types()` at every rebuild. Two gaps
+remained:
+
+- The rebuild key was `(graph, index)`. The writer publishes them before its refresher computes the rows,
+  so an engine built in that window (a request during the refresh) was kept for the whole version with
+  zero rows for the new entities. `tests/test_rust_engine.py::test_rust_picks_up_rows_refreshed_after_a_rebuild`
+  failed on main with `assert <Engine 0x77b47e3100> is not <Engine 0x77b47e3100>`; without that assert,
+  Python scored the new club 0.761777 and Rust 0.002253.
+- Each rebuild after a patch gathered the whole array row by row (`PatchedRows.__array__`) into a copy owned
+  by that engine, beside the overlay's base that Python kept.
+
+Chosen, on the Python side (the constructor and `engine.rs` are unchanged):
+
+- `apply_patch` and `reset` bump `artefacts.generation()`; `VersionedEngine` rebuilds when it changes, so
+  an engine built before the rows arrived is replaced on the next `get()`.
+- `artefacts.solid_dense` folds a dense or FastRP overlay with a block copy (`PatchedRows.materialize`)
+  and puts the plain arrays back in the cache: Python reads the buffer the engine holds, the base is freed
+  with the previous engine, and the fold happens once per patch, not once per engine.
+- What the engine reads after a refresh: dense vectors and `has`, FastRP (`kge_vectors`), coarse types
+  (rewritten whole by `apply_patch`), in-degree (from the graph). GNN z, fine types and global PageRank are
+  not engine inputs: `rust_blockers` refuses `gnn_path`, `type_path` and `graph_extra` with or without a
+  refresh, so the caller runs Python. Team flags are not refreshed by issue 12 for either engine.
+
+Evidence: `uv run python bench/rust_deltas.py`. Toy pickup of a refresh delta 1.2 ms (1.6 ms for a plain
+delta). Fold at Wikidata5M size (4 818 000 rows, FastRP float16 x 64 = 588 MiB): 1 000 refreshed rows
+245 ms and 1 254 MiB peak extra with the gather, 40 ms and 588 MiB with the block copy; 20 000 rows 203 ms
+/ 1 256 MiB against 31 ms / 589 MiB (tracemalloc). The potion dense index (x 256, 2.4 GB) folds in about
+410 ms (block copy only; the gather was not run there, it would peak near 5 GB extra). Parity:
+`test_rust_matches_python_through_a_refresh` (a follower process; the writer is a separate process with
+`refresher`) and the test above give equal URIs and scores (6 decimals) for the new club and athlete.
+Rejected: passing base and patch rows to Rust (a row lookup through the overlay in every dense and FastRP
+read, a second code path to keep equal to Python, to save one copy per refresh delta).
+
+Reopen if: the fold of the dense index (about 0.4 s and one extra copy while the previous engine lives)
+shows up in latency or memory at the delta rate, or `mmap` serving (`LINCE_MMAP=1`) is used with Rust and
+`refresh` deltas: the folded arrays are private RAM, not the shared page cache.
+
 ## 2026-12-09: The `classic` profile departs from the Java AGDISTIS code in six places
 
 Status: active

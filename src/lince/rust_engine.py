@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 import pyarrow as pa
 
+from . import artefacts
+from .artefacts import solid_dense
 from .kb import KnowledgeBase
 
 
@@ -60,7 +62,11 @@ def make_engine(
 
     A delta (index overlay, CSR additions and tombstones) is folded into flat arrays first
     (``MemIndex.merged``, ``GraphVersion.csr_arrays``): the engine reads the same buffers with or
-    without one. ``VersionedEngine`` rebuilds it when the KB version changes.
+    without one. Rows a ``refresh`` delta published (``artefacts.apply_patch``) reach the engine
+    the same way: dense and FastRP overlays are folded by ``solid_dense``, coarse types and
+    in-degree are read from ``kb``. GNN, fine types and PageRank are not engine inputs (the caller
+    refuses ``gnn_path``, ``type_path`` and ``graph_extra``). ``VersionedEngine`` rebuilds it when
+    the KB version or the overlay changes.
 
     Keyword settings go to the engine (prior_k, common_entities, heuristic_expansion,
     threshold_trigram, search_limit, fuzzy_kind, and with the dense stage dense_k, dense_pool,
@@ -105,9 +111,7 @@ def make_engine(
     if dense_path is not None:
         if model_dir is None:
             raise ValueError("model_dir (local model2vec directory) is required with dense_path")
-        from .dense import DenseIndex
-
-        dense = DenseIndex.load(dense_path)
+        dense = solid_dense(dense_path)
         arrays["dense_vectors"] = np.ascontiguousarray(dense.vectors, dtype=np.float16)
         arrays["dense_has"] = np.ascontiguousarray(dense.has, dtype=np.bool_)
         settings["model_dir"] = str(model_dir)
@@ -133,10 +137,8 @@ def make_engine(
         arrays["indptr"], arrays["indices"] = g.csr_arrays()
         arrays["coarse_types"] = np.ascontiguousarray(kb.coarse_types(), dtype=np.int8)
         if kge_path is not None:
-            from .dense import DenseIndex
-
             arrays["kge_vectors"] = np.ascontiguousarray(
-                DenseIndex.load(kge_path).vectors, dtype=np.float16
+                solid_dense(kge_path).vectors, dtype=np.float16
             )
         settings["ranker_json"] = model_json(model_path)
         if prune_model_path is not None:
@@ -152,10 +154,12 @@ def annotate_args(doc) -> tuple[str, list[tuple[int, int, str | None]]]:
 class VersionedEngine:
     """One engine snapshot per KB version, swapped by reference when ``kb`` publishes a new one.
 
-    ``get()`` costs two attribute reads and an identity comparison while nothing changed; a changed
-    graph or index object triggers one rebuild (the old engine stays valid for requests that
-    already hold it). Concurrent callers may both rebuild; the last swap wins and both results are
-    correct for the version they saw.
+    ``get()`` costs a few attribute reads and comparisons while nothing changed; a changed graph or
+    index object, or refreshed artefact rows (``artefacts.generation()``), trigger one rebuild (the
+    old engine stays valid for requests that already hold it). The writer publishes the graph
+    before its refresh computes the rows, so an engine built in between is replaced on the next
+    call. Concurrent callers may both rebuild; the last swap wins and both results are correct for
+    the version they saw.
     """
 
     def __init__(self, kb: KnowledgeBase, build=None):
@@ -164,13 +168,13 @@ class VersionedEngine:
         self._state = self._make()
 
     def _make(self):
-        g, idx = self.kb.graph, self.kb.index
-        return (g, idx, self._build())
+        g, idx, gen = self.kb.graph, self.kb.index, artefacts.generation()
+        return (g, idx, gen, self._build())
 
     def get(self):
         kb = self.kb
         kb.refresh()
-        g, idx, eng = self._state
-        if g is not kb.graph or idx is not kb.index:
-            self._state = (g, idx, eng) = self._make()
+        g, idx, gen, eng = self._state
+        if g is not kb.graph or idx is not kb.index or gen != artefacts.generation():
+            self._state = (g, idx, gen, eng) = self._make()
         return eng
