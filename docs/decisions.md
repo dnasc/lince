@@ -5,6 +5,20 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-09: main is guarded locally; PRs merge only after ci-local passes
+
+Status: active
+
+GitHub Actions is unavailable (billing) and rulesets or branch protection on a private repo
+return 403 without GitHub Pro (tried on 2026-12-09). The guard is therefore local: the
+`pre-push` hook refuses `main`, the `commit-msg` hook runs `scripts/process_policy.py`, and a PR
+is squash-merged only after `ci-local` runs `make check` on the PR head and passes, as a separate
+step (PR #22 was merged after a failed run because the merge was chained after a pipe).
+`hooks-installed` accepts the main checkout's absolute `.githooks`, which agent worktree tools
+write into the shared git config (#29).
+
+Reopen if: Actions becomes available, or the repo moves to GitHub Pro or becomes public.
+
 ## 2026-12-09: The second pass (first-pass decisions as features) is not adopted
 
 Status: active
