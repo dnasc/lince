@@ -756,8 +756,8 @@ def render_markdown(exp: Experiment, res: dict) -> str:
     if second:
         lines += ["", "Second-stage variants (trained on out-of-fold first-stage scores):", ""]
         lines += [
-            "| variant | second columns | first stage only, "
-            + ", ".join(res["corpora"])
+            "| variant | second columns | "
+            + " | ".join(f"first stage {c}" for c in res["corpora"])
             + " | p50 ms/doc first | p50 ms/doc added | p90 ms/doc added |",
             "|---|---|" + "---|" * (len(res["corpora"]) + 3),
         ]

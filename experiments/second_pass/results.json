@@ -1,0 +1,571 @@
+{
+ "experiment": "second_pass",
+ "description": "Issue #5: feed first-pass top-1 decisions back as features (SECOND_FEATURES). Base D vs D + a second model trained on out-of-fold (5 document folds) first-stage scores; \"cheap\" keeps only the columns that need no graph lookup (first-pass score, gap, softmax, coarse type and team agreement with the others' top-1).\n",
+ "corpora": [
+  "testa",
+  "testb",
+  "kore50",
+  "reuters128"
+ ],
+ "ood": [
+  "kore50",
+  "reuters128"
+ ],
+ "catboost": {
+  "iterations": 1500,
+  "depth": 6,
+  "learning_rate": 0.05,
+  "loss": "YetiRank",
+  "od_wait": 100,
+  "threads": 8
+ },
+ "tag_dropout": 0.3,
+ "base_settings_changed_by_variant": {
+  "+second_pass": {},
+  "+second_cheap": {}
+ },
+ "variants": [
+  {
+   "name": "base",
+   "ops": [],
+   "n_features": 52,
+   "removed": [],
+   "added": [],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "base",
+     "seed": 0,
+     "n_features": 52,
+     "best_iteration": 314,
+     "early_stop_acc_given_gold": 0.9289,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4313,
+       "acc": 0.9186368477103302
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3972,
+       "acc": 0.8986425339366516
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 83,
+       "acc": 0.5886524822695035
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 493,
+       "acc": 0.7964458804523424
+      }
+     },
+     "seconds": 11.1
+    },
+    {
+     "variant": "base",
+     "seed": 1,
+     "n_features": 52,
+     "best_iteration": 652,
+     "early_stop_acc_given_gold": 0.933,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4332,
+       "acc": 0.9226837060702875
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3994,
+       "acc": 0.9036199095022625
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 80,
+       "acc": 0.5673758865248227
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 497,
+       "acc": 0.802907915993538
+      }
+     },
+     "seconds": 26.3
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 92.06602768903089,
+     "sd": 0.2861560988827297,
+     "delta": 0.0
+    },
+    "testb": {
+     "mean": 90.1131221719457,
+     "sd": 0.3519536014955654,
+     "delta": 0.0
+    },
+    "kore50": {
+     "mean": 57.801418439716315,
+     "sd": 1.5044825131628614,
+     "delta": 0.0
+    },
+    "reuters128": {
+     "mean": 79.96768982229402,
+     "sd": 0.4569349151447827,
+     "delta": 0.0
+    },
+    "ood_pooled": {
+     "mean": 75.85526315789474,
+     "sd": 0.09304036594559473,
+     "delta": 0.0
+    }
+   },
+   "best_iteration_mean": 483.0
+  },
+  {
+   "name": "+second_pass",
+   "ops": [],
+   "n_features": 61,
+   "removed": [],
+   "added": [
+    "s1",
+    "s1_gap",
+    "p1",
+    "coh2",
+    "coh2_gap",
+    "kge2",
+    "kge2_gap",
+    "type_agree",
+    "team_agree"
+   ],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "+second_pass",
+     "seed": 0,
+     "n_features": 61,
+     "best_iteration": 528,
+     "early_stop_acc_given_gold": 0.9406,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4369,
+       "acc": 0.9305644302449414
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3981,
+       "acc": 0.9006787330316742
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 81,
+       "acc": 0.574468085106383
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 489,
+       "acc": 0.789983844911147
+      }
+     },
+     "seconds": 154.5,
+     "acc_first": {
+      "testa": {
+       "n": 4695,
+       "correct": 4313,
+       "acc": 0.9186368477103302
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3972,
+       "acc": 0.8986425339366516
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 83,
+       "acc": 0.5886524822695035
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 493,
+       "acc": 0.7964458804523424
+      }
+     },
+     "best_iteration_first": 314,
+     "oof_first_acc_train": 0.9305,
+     "first_train_acc": 0.9522,
+     "latency": {
+      "split": "testb",
+      "docs": 230,
+      "first_p50_ms": 0.2887914888560772,
+      "second_p50_ms": 0.9307290019933134,
+      "second_p90_ms": 2.00151632016059
+     }
+    },
+    {
+     "variant": "+second_pass",
+     "seed": 1,
+     "n_features": 61,
+     "best_iteration": 163,
+     "early_stop_acc_given_gold": 0.9393,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4358,
+       "acc": 0.9282215122470714
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3996,
+       "acc": 0.9040723981900453
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 80,
+       "acc": 0.5673758865248227
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 502,
+       "acc": 0.8109854604200323
+      }
+     },
+     "seconds": 117.2,
+     "acc_first": {
+      "testa": {
+       "n": 4695,
+       "correct": 4332,
+       "acc": 0.9226837060702875
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3994,
+       "acc": 0.9036199095022625
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 80,
+       "acc": 0.5673758865248227
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 497,
+       "acc": 0.802907915993538
+      }
+     },
+     "best_iteration_first": 652,
+     "oof_first_acc_train": 0.9312,
+     "first_train_acc": 0.9729,
+     "latency": {
+      "split": "testb",
+      "docs": 230,
+      "first_p50_ms": 0.3095210122410208,
+      "second_p50_ms": 0.8406874840147793,
+      "second_p90_ms": 1.823004215839319
+     }
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 92.93929712460064,
+     "sd": 0.16566932040578922,
+     "delta": 0.8732694355697532
+    },
+    "testb": {
+     "mean": 90.23755656108598,
+     "sd": 0.23996836465606733,
+     "delta": 0.12443438914027638
+    },
+    "kore50": {
+     "mean": 57.0921985815603,
+     "sd": 0.5014941710542897,
+     "delta": -0.7092198581560183
+    },
+    "reuters128": {
+     "mean": 80.04846526655896,
+     "sd": 1.485038474220532,
+     "delta": 0.08077544426494399
+    },
+    "ood_pooled": {
+     "mean": 75.78947368421053,
+     "sd": 1.1164843913471838,
+     "delta": -0.06578947368420529
+    }
+   },
+   "best_iteration_mean": 345.5,
+   "second": [
+    "s1",
+    "s1_gap",
+    "p1",
+    "coh2",
+    "coh2_gap",
+    "kge2",
+    "kge2_gap",
+    "type_agree",
+    "team_agree"
+   ],
+   "first_stage_acc": {
+    "testa": {
+     "mean": 92.06602768903089,
+     "sd": 0.2861560988827297
+    },
+    "testb": {
+     "mean": 90.1131221719457,
+     "sd": 0.3519536014955654
+    },
+    "kore50": {
+     "mean": 57.801418439716315,
+     "sd": 1.5044825131628614
+    },
+    "reuters128": {
+     "mean": 79.96768982229402,
+     "sd": 0.4569349151447827
+    }
+   },
+   "latency": {
+    "split": "testb",
+    "docs": 230,
+    "first_p50_ms": 0.299,
+    "second_p50_ms": 0.886,
+    "second_p90_ms": 1.912
+   }
+  },
+  {
+   "name": "+second_cheap",
+   "ops": [],
+   "n_features": 57,
+   "removed": [],
+   "added": [
+    "s1",
+    "s1_gap",
+    "p1",
+    "type_agree",
+    "team_agree"
+   ],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "+second_cheap",
+     "seed": 0,
+     "n_features": 57,
+     "best_iteration": 237,
+     "early_stop_acc_given_gold": 0.9367,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4348,
+       "acc": 0.9260915867944622
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3983,
+       "acc": 0.901131221719457
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 79,
+       "acc": 0.5602836879432624
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 491,
+       "acc": 0.7932148626817448
+      }
+     },
+     "seconds": 96.5,
+     "acc_first": {
+      "testa": {
+       "n": 4695,
+       "correct": 4313,
+       "acc": 0.9186368477103302
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3972,
+       "acc": 0.8986425339366516
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 83,
+       "acc": 0.5886524822695035
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 493,
+       "acc": 0.7964458804523424
+      }
+     },
+     "best_iteration_first": 314,
+     "oof_first_acc_train": 0.9305,
+     "first_train_acc": 0.9522,
+     "latency": {
+      "split": "testb",
+      "docs": 230,
+      "first_p50_ms": 0.3586664970498532,
+      "second_p50_ms": 1.0744585015345365,
+      "second_p90_ms": 2.1087414002977307
+     }
+    },
+    {
+     "variant": "+second_cheap",
+     "seed": 1,
+     "n_features": 57,
+     "best_iteration": 90,
+     "early_stop_acc_given_gold": 0.9382,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4354,
+       "acc": 0.9273695420660277
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3998,
+       "acc": 0.9045248868778281
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 81,
+       "acc": 0.574468085106383
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 492,
+       "acc": 0.7948303715670436
+      }
+     },
+     "seconds": 96.3,
+     "acc_first": {
+      "testa": {
+       "n": 4695,
+       "correct": 4332,
+       "acc": 0.9226837060702875
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3994,
+       "acc": 0.9036199095022625
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 80,
+       "acc": 0.5673758865248227
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 497,
+       "acc": 0.802907915993538
+      }
+     },
+     "best_iteration_first": 652,
+     "oof_first_acc_train": 0.9312,
+     "first_train_acc": 0.9729,
+     "latency": {
+      "split": "testb",
+      "docs": 230,
+      "first_p50_ms": 0.30100000731181353,
+      "second_p50_ms": 0.7620830001542345,
+      "second_p90_ms": 1.5419541043229401
+     }
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 92.6730564430245,
+     "sd": 0.09036508385770536,
+     "delta": 0.6070287539936174
+    },
+    "testb": {
+     "mean": 90.28280542986425,
+     "sd": 0.23996836465606733,
+     "delta": 0.16968325791854966
+    },
+    "kore50": {
+     "mean": 56.73758865248227,
+     "sd": 1.0029883421085795,
+     "delta": -1.0638297872340416
+    },
+    "reuters128": {
+     "mean": 79.40226171243943,
+     "sd": 0.11423372878619174,
+     "delta": -0.5654281098545937
+    },
+    "ood_pooled": {
+     "mean": 75.19736842105263,
+     "sd": 0.279121097836792,
+     "delta": -0.6578947368421098
+    }
+   },
+   "best_iteration_mean": 163.5,
+   "second": [
+    "s1",
+    "s1_gap",
+    "p1",
+    "type_agree",
+    "team_agree"
+   ],
+   "first_stage_acc": {
+    "testa": {
+     "mean": 92.06602768903089,
+     "sd": 0.2861560988827297
+    },
+    "testb": {
+     "mean": 90.1131221719457,
+     "sd": 0.3519536014955654
+    },
+    "kore50": {
+     "mean": 57.801418439716315,
+     "sd": 1.5044825131628614
+    },
+    "reuters128": {
+     "mean": 79.96768982229402,
+     "sd": 0.4569349151447827
+    }
+   },
+   "latency": {
+    "split": "testb",
+    "docs": 230,
+    "first_p50_ms": 0.33,
+    "second_p50_ms": 0.918,
+    "second_p90_ms": 1.825
+   }
+  }
+ ],
+ "meta": {
+  "commit": "b90d0f0",
+  "dirty": true,
+  "config_hash": "b8eedebf205b3a53",
+  "created": "2026-12-09T14:30:34-0300",
+  "seconds": 0.2,
+  "seeds": [
+   0,
+   1
+  ],
+  "kb": {
+   "version": 0,
+   "entities": 4818311,
+   "labels": 24014973,
+   "edges": 16686993,
+   "types": 3937582,
+   "redirects": 0,
+   "label_chars": 479820872,
+   "pem": 16081769
+  },
+  "cache": {
+   "hit": 6,
+   "extract": 0,
+   "sliced": 0
+  },
+  "select_only": false,
+  "splits": {
+   "train": "train",
+   "select": "testa",
+   "report": [
+    "testb",
+    "kore50",
+    "reuters128"
+   ]
+  }
+ }
+}
