@@ -99,7 +99,9 @@ tag_dropout: 0.3                       # train and early-stopping tables; scorin
 * Metadata: git commit and dirty flag (src, bench, experiments), config hash, timestamp, KB fingerprint, cache
   statistics (`extract` > 0 means a feature extraction happened).
 * Accuracy is computed from the cached feature tables (argmax of the model score per mention among the
-  candidates, mentions without candidates count as wrong); it reproduces `bench/combo_eval.py` on the same model.
+  candidates, mentions without candidates count as wrong); it reproduces `bench/combo_eval.py` on the same model
+  (checked: config D seed 0 gives the same correct/total counts on testa, testb, KORE50 and Reuters128 as
+  `bench/results/combo/eval.json`).
   Models are not written to disk by the experiment runner; to keep one, use `bench/train_ranker.py`.
 
 ## Limits
