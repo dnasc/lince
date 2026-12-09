@@ -124,6 +124,10 @@ def test_delta_equals_rebuild(seed):
         ref = build_csr(ref_s, ref_d, n_now)
         assert (g.to_csr() != ref).nnz == 0
         assert g.n_edges() == len(truth)
+        indptr, indices = g.csr_arrays()
+        assert indptr.dtype == indices.dtype == np.int32 and len(indptr) == n_now + 1
+        np.testing.assert_array_equal(indptr, ref.indptr)
+        np.testing.assert_array_equal(indices, ref.indices)
 
         x = rng.random(n_now)
         np.testing.assert_allclose(g.matvec_operator().matvec(x), ref @ x)

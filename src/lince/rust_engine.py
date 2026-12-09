@@ -56,18 +56,20 @@ def make_engine(
     doc_context: bool | None = None,
     **settings,
 ):
-    """Build an ``lince_core.Engine`` over the base snapshot of ``kb.index``.
+    """Build an ``lince_core.Engine`` over the current snapshot of ``kb.index`` and ``kb.graph``.
+
+    A delta (index overlay, CSR additions and tombstones) is folded into flat arrays first
+    (``MemIndex.merged``, ``GraphVersion.csr_arrays``): the engine reads the same buffers with or
+    without one. ``VersionedEngine`` rebuilds it when the KB version changes.
 
     Keyword settings go to the engine (prior_k, common_entities, heuristic_expansion,
     threshold_trigram, search_limit, fuzzy_kind, and with the dense stage dense_k, dense_pool,
     dense_pop, dense_gate, context_chars). The dense stage is on when ``dense_path`` (a
     ``DenseIndex`` directory) and ``model_dir`` (the local model2vec directory, e.g.
-    ``data/raw/models/potion-base-8M``) are given. Raises ``ValueError`` when the index has an
-    overlay (deltas): callers must then fall back to the Python path.
-
+    ``data/raw/models/potion-base-8M``) are given.
     With ``model_path`` (the stage-2 ranker .cbm; JSON export made on demand) the engine also runs
     ``annotate`` (ranker, graph_mode="fast"): it then needs ``prune_k`` / ``max_out_degree`` settings,
-    optionally ``prune_model_path`` (stage 1) and ``kge_path`` (FastRP directory), and a graph without deltas.
+    optionally ``prune_model_path`` (stage 1) and ``kge_path`` (FastRP directory), and
     ``team_path`` (directory with ``flags.npy``) and ``doc_context`` default to the ranker card's settings; the
     feature order of both models is the card's ``features`` list.
     """
@@ -76,11 +78,8 @@ def make_engine(
     idx = kb.index
     if idx is None:
         raise ValueError("load the index first (kb.load_index())")
-    ov = idx.overlay
-    if ov.labels or ov.removed or ov.facts or ov.uris:
-        raise ValueError(
-            "MemIndex overlay is not empty: the Rust engine handles the base snapshot only"
-        )
+    g = kb.graph
+    idx = idx.merged()
     dtypes = {
         "key_hash": np.uint64,
         "key_lid": np.int32,
@@ -131,11 +130,7 @@ def make_engine(
             if arrays["team_flags"].dtype != np.uint8 or arrays["team_flags"].ndim != 1:
                 raise ValueError("team flags must be a 1-d uint8 array")
         settings["doc_context"] = bool(doc_context)
-        g = kb.graph
-        if g.add or g.deleted or g.base.shape[0] < g.n:
-            raise ValueError("the graph has deltas: the Rust engine handles the base CSR only")
-        arrays["indptr"] = np.ascontiguousarray(g.base.indptr, dtype=np.int32)
-        arrays["indices"] = np.ascontiguousarray(g.base.indices, dtype=np.int32)
+        arrays["indptr"], arrays["indices"] = g.csr_arrays()
         arrays["coarse_types"] = np.ascontiguousarray(kb.coarse_types(), dtype=np.int8)
         if kge_path is not None:
             from .dense import DenseIndex
@@ -152,3 +147,30 @@ def make_engine(
 def annotate_args(doc) -> tuple[str, list[tuple[int, int, str | None]]]:
     """Arguments of ``Engine.annotate`` for a ``Document``."""
     return doc.text, [(m.start, m.end, m.tag) for m in doc.mentions]
+
+
+class VersionedEngine:
+    """One engine snapshot per KB version, swapped by reference when ``kb`` publishes a new one.
+
+    ``get()`` costs two attribute reads and an identity comparison while nothing changed; a changed
+    graph or index object triggers one rebuild (the old engine stays valid for requests that
+    already hold it). Concurrent callers may both rebuild; the last swap wins and both results are
+    correct for the version they saw.
+    """
+
+    def __init__(self, kb: KnowledgeBase, build=None):
+        self.kb = kb
+        self._build = build or (lambda: make_engine(kb))
+        self._state = self._make()
+
+    def _make(self):
+        g, idx = self.kb.graph, self.kb.index
+        return (g, idx, self._build())
+
+    def get(self):
+        kb = self.kb
+        kb.refresh()
+        g, idx, eng = self._state
+        if g is not kb.graph or idx is not kb.index:
+            self._state = (g, idx, eng) = self._make()
+        return eng

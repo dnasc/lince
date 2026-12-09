@@ -74,6 +74,12 @@ def test_memindex_matches_sql_through_deltas(tmp_path):
         kb.apply_delta(added=[tmp_path / "add.nt"], removed=[tmp_path / "rem.nt"])
         triples = [t for t in triples if t not in rem] + add
         compare(kb, queries + [f"N{step}_0"], kb.n_entities())
+        overlaid = kb.index
+        assert overlaid is not None
+        kb._index = overlaid.merged()  # folded into flat arrays: same answers
+        assert not kb._index.overlay.labels  # type: ignore[union-attr]
+        compare(kb, queries + [f"N{step}_0"], kb.n_entities())
+        kb._index = overlaid
     kb.compact()  # rebuilds the snapshot; overlay empty again
     assert not kb.index.overlay.labels
     compare(kb, queries, kb.n_entities())

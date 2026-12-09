@@ -226,6 +226,104 @@ class MemIndex:
             ),
         )
 
+    def merged(self) -> MemIndex:
+        """The snapshot with the overlay folded in (same answers, no overlay), for flat-array readers.
+
+        Base label ids stay stable: removed rows only leave the key and posting arrays, new rows
+        take the next ids. Cost is a few copies of the key/posting arrays and the label text.
+        """
+        ov = self.overlay
+        if not (ov.labels or ov.removed or ov.facts or ov.uris):
+            return self
+        n_lab = len(self.l_entity)
+        key_hash, key_lid = self.key_hash, self.key_lid
+        tok_hash, tok_ptr, tok_lid = self.tok_hash, self.tok_ptr, self.tok_lid
+        dead = self._dead_lids()
+        if len(dead):
+            keep = ~np.isin(key_lid, dead)
+            key_hash, key_lid = key_hash[keep], key_lid[keep]
+            keep = ~np.isin(tok_lid, dead)
+            owner = np.repeat(np.arange(len(tok_hash)), np.diff(tok_ptr))[keep]
+            tok_lid = tok_lid[keep]
+            tok_ptr = np.zeros(len(tok_hash) + 1, dtype=np.int64)
+            np.cumsum(np.bincount(owner, minlength=len(tok_hash)), out=tok_ptr[1:])
+        l_entity, l_kind, l_len, l_text = self.l_entity, self.l_kind, self.l_len, self.l_text
+        if ov.labels:
+            rows = ov.labels
+            lids = np.arange(n_lab, n_lab + len(rows), dtype=np.int32)
+            l_entity = np.concatenate([l_entity, np.array([r[0] for r in rows], dtype=np.int32)])
+            l_kind = np.concatenate([l_kind, np.array([r[1] for r in rows], dtype=np.int8)])
+            l_len = np.concatenate([l_len, np.array([len(r[2]) for r in rows], dtype=np.int32)])
+            l_text = pa.concat_arrays(
+                [self.l_text, pa.array([r[2] for r in rows], type=self.l_text.type)]
+            )
+            kh = duck_hash([r[3] for r in rows])
+            o = np.argsort(kh, kind="stable")
+            at = np.searchsorted(key_hash, kh[o], "right")
+            key_hash = np.insert(key_hash, at, kh[o])
+            key_lid = np.insert(key_lid, at, lids[o])
+            pairs = {(t, int(lid)) for r, lid in zip(rows, lids) for t in set(sql_tokens(r[2]))}
+            toks = sorted({t for t, _ in pairs})
+            th = dict(zip(toks, duck_hash(toks).tolist()))
+            add_h = np.array([th[t] for t, _ in pairs], dtype=np.uint64)
+            add_l = np.array([lid for _, lid in pairs], dtype=np.int32)
+            o = np.lexsort((add_l, add_h))
+            add_h, add_l = add_h[o], add_l[o]
+            # new tokens first (empty lists), then every new label id goes to the end of its list
+            new_tok = np.unique(add_h[~np.isin(add_h, tok_hash)])
+            if len(new_tok):
+                at = np.searchsorted(tok_hash, new_tok)
+                tok_ptr = np.insert(tok_ptr, at, tok_ptr[at])
+                tok_hash = np.insert(tok_hash, at, new_tok)
+            slot = np.searchsorted(tok_hash, add_h)
+            tok_lid = np.insert(tok_lid, tok_ptr[slot + 1], add_l)
+            counts = np.bincount(slot, minlength=len(tok_hash))
+            tok_ptr = tok_ptr + np.concatenate([[0], np.cumsum(counts)])
+        n = len(self.redirect_to)
+        n_all = max([n, *(i + 1 for i in ov.facts), *(i + 1 for i in ov.uris)])
+        redirect_to = np.concatenate([self.redirect_to, np.full(n_all - n, -1, dtype=np.int32)])
+        is_disamb = np.concatenate([self.is_disamb, np.zeros(n_all - n, dtype=bool)])
+        type_flag = np.concatenate([self.type_flag, np.zeros(n_all - n, dtype=np.int8)])
+        for i, (target, disamb, flag) in ov.facts.items():
+            redirect_to[i] = target if target != i else -1
+            is_disamb[i], type_flag[i] = disamb, flag
+        uri = self.uri
+        if len(self.uri) < n_all:
+            extra = [ov.uris.get(i, "") for i in range(len(self.uri), n_all)]
+            uri = pa.concat_arrays([self.uri, pa.array(extra, type=self.uri.type)])
+        return replace(
+            self,
+            key_hash=key_hash,
+            key_lid=key_lid,
+            l_entity=l_entity,
+            l_kind=l_kind,
+            l_len=l_len,
+            l_text=l_text,
+            tok_hash=tok_hash,
+            tok_ptr=tok_ptr,
+            tok_lid=tok_lid,
+            redirect_to=redirect_to,
+            is_disamb=is_disamb,
+            type_flag=type_flag,
+            uri=uri,
+            overlay=Overlay(),
+        )
+
+    def _dead_lids(self) -> np.ndarray:
+        """Base label ids of the removed rows (entity, kind, text)."""
+        out = []
+        removed = self.overlay.removed
+        keys = duck_hash([sql_key(t) for _, _, t in removed])
+        for (e, k, t), h in zip(removed, keys.tolist()):
+            lo = np.searchsorted(self.key_hash, np.uint64(h), "left")
+            hi = np.searchsorted(self.key_hash, np.uint64(h), "right")
+            lids = self.key_lid[lo:hi]
+            lids = lids[(self.l_entity[lids] == e) & (self.l_kind[lids] == k)]
+            if len(lids):
+                texts = self.l_text.take(pa.array(lids)).to_pylist()
+                out += [int(x) for x, tx in zip(lids, texts) if tx == t]
+        return np.array(sorted(set(out)), dtype=np.int32)
+
     # ----- lookups ------------------------------------------------------------------------------
     def _alive(self, lids: np.ndarray) -> list[tuple[int, str, int]]:
         """(entity, label, length) for label ids, minus removed rows."""

@@ -70,14 +70,15 @@ class _PythonEngine:
 class _RustEngine:
     name = "rust"
 
-    def __init__(self, eng, threads: int):
-        self.eng, self.threads = eng, threads
+    def __init__(self, versioned, threads: int):
+        self.versioned, self.threads = versioned, threads
 
     def predict(self, docs: list[Document]) -> list[list[tuple[str | None, float, int | None]]]:
         from .rust_engine import annotate_args
 
-        out = self.eng.annotate_batch([annotate_args(d) for d in docs], self.threads)
-        return [[(self.eng.uri(e) if e >= 0 else None, float(s), None) for e, s in r] for r in out]
+        eng = self.versioned.get()
+        out = eng.annotate_batch([annotate_args(d) for d in docs], self.threads)
+        return [[(eng.uri(e) if e >= 0 else None, float(s), None) for e, s in r] for r in out]
 
     def close(self) -> None:
         pass
@@ -162,7 +163,10 @@ def open_engine(
     settings = proj.settings(profile)  # ProjectError with what to build when artefacts are missing
     if engine != "python" and profile != "quality":
         try:
-            return _RustEngine(make_rust_engine(proj, kb, settings, model_dir), threads)
+            from .rust_engine import VersionedEngine
+
+            build = lambda: make_rust_engine(proj, kb, settings, model_dir)  # noqa: E731
+            return _RustEngine(VersionedEngine(kb, build), threads)
         except ValueError as exc:
             if engine == "rust":
                 raise ProjectError(f"--engine rust is not possible: {exc}") from exc

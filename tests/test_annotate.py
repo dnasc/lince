@@ -183,7 +183,7 @@ def test_rust_engine_matches_python(tmp_path_factory):
     rust, py = predictions(out["rust"]), predictions(out["python"])
     assert flat(rust) == flat(py)
     assert all(m["n_candidates"] is None for r in rust for m in r["mentions"])
-    # a KB delta overlay in the loaded index makes the engine refuse: auto falls back to Python
+    # the engine serves a KB with a delta: auto stays on Rust and matches Python on the new version
     kb = proj.kb(read_only=False)
     kb.apply_delta([str(TOY / "kg" / "delta.nt")], [], "test")
     proj.refresh(
@@ -191,7 +191,36 @@ def test_rust_engine_matches_python(tmp_path_factory):
     )  # static artefacts cover the new entities (else the Python path refuses too)
     logs = []
     eng = open_engine(proj, kb, "fast", 2, "auto", log=logs.append)
-    assert eng.name == "python" and any("overlay" in m for m in logs)
-    with pytest.raises(ProjectError, match="not possible"):
-        open_engine(proj, kb, "fast", 2, "rust")
+    assert eng.name == "rust" and not logs
+    assert open_engine(proj, kb, "fast", 2, "rust").name == "rust"
     kb.close()
+    new = [
+        Document(
+            "n1",
+            "Igor Limeira defendeu o Inter de Limeira.",
+            [Mention(0, 12, "Igor Limeira"), Mention(24, 40, "Inter de Limeira")],
+        ),
+        Document(
+            "n2",
+            "Igor Limeira jogou pelo Corinthians.",
+            [Mention(0, 12, "Igor Limeira"), Mention(24, 35, "Corinthians")],
+        ),
+    ]
+    src = tmp_path_factory.mktemp("src") / "t.jsonl"
+    write_corpus([*read_corpus(TEST), *new], src)
+    after = {}
+    for engine in ("rust", "python"):
+        res = annotate_corpus(
+            proj,
+            src,
+            tmp_path_factory.mktemp(engine + "_delta"),
+            engine=engine,
+            batch_size=16,
+            threads=2,
+            log=quiet,
+        )
+        assert res["engine"] == engine
+        after[engine] = predictions(res["output"])
+    assert flat(after["rust"]) == flat(after["python"])
+    uris = {m["uri"] for r in after["rust"] if r["id"] in ("n1", "n2") for m in r["mentions"]}
+    assert any(u and u.endswith(("atleta_igor_limeira", "clube_inter_de_limeira")) for u in uris)

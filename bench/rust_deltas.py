@@ -1,0 +1,114 @@
+"""Rust engine before/after a KB delta: docs/s and the cost of picking up a new version.
+
+Toy KG (examples/toy_kg) with the repo's delta file, then a synthetic KB of --entities entities to
+time the rebuild parts (index merge, CSR patch, in-degree, Engine construction) at a size where
+they are visible. Run: uv run python bench/rust_deltas.py [--entities 200000]
+"""
+
+import argparse
+import random
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent
+sys.path.insert(0, str(ROOT))
+
+
+def t(fn, *a, n=1):
+    best = 1e9
+    for _ in range(n):
+        t0 = time.perf_counter()
+        out = fn(*a)
+        best = min(best, time.perf_counter() - t0)
+    return out, best
+
+
+def toy(tmp: Path):
+    from tests.test_annotate import TEST, TOY, quiet, toy_project
+
+    from lince.annotate import make_rust_engine
+    from lince.corpus import read_corpus
+    from lince.rust_engine import VersionedEngine, annotate_args
+
+    proj = toy_project(tmp / "toy", no_dense=True)
+    kb = proj.kb(read_only=False)
+    settings = proj.settings("fast")
+    docs = read_corpus(TEST) * 20
+    args = [annotate_args(d) for d in docs]
+    ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, settings, None))
+
+    def rate():
+        eng = ve.get()
+        eng.annotate_batch(args[:50], 1)
+        _, dt = t(eng.annotate_batch, args, 1, n=3)
+        return len(args) / dt
+
+    print(f"toy before delta: {rate():.0f} docs/s (1 thread, {len(args)} docs)")
+    _, dt = t(ve.get, n=200)
+    print(f"toy get() with nothing changed: {dt * 1e6:.1f} us")
+    kb.apply_delta([str(TOY / "kg" / "delta.nt")], [], "bench")
+    proj.refresh(kb, log=quiet)
+    _, dt = t(ve.get)
+    print(f"toy pickup of the new version (full engine rebuild): {dt * 1e3:.1f} ms")
+    print(f"toy after delta: {rate():.0f} docs/s")
+    kb.close()
+
+
+def synthetic(tmp: Path, n: int):
+    from tests.test_kb import ALT as ALT_P
+    from tests.test_kb import LABEL as LABEL_P
+    from tests.test_kb import O, R, nt
+
+    from lince.kb import KnowledgeBase
+    from lince.rust_engine import make_engine
+
+    rng = random.Random(0)
+    words = [f"w{i}" for i in range(5000)]
+    tr = []
+    for i in range(n):
+        e = R + f"E{i}"
+        tr.append((e, LABEL_P, "@" + " ".join(rng.choices(words, k=rng.randint(1, 3)))))
+        tr.append((e, ALT_P, "@" + rng.choice(words)))
+        for _ in range(4):
+            tr.append((e, O + "rel", R + f"E{rng.randrange(n)}"))
+    (tmp / "b.nt").write_text(nt(tr), encoding="utf-8")
+    kb = KnowledgeBase(tmp / "kb.duckdb")
+    kb.ingest([tmp / "b.nt"])
+    kb.load_index(cache=None)
+    _, dt = t(make_engine, kb)
+    print(
+        f"synthetic {n} entities, {len(kb.index.l_entity)} labels: base make_engine {dt * 1e3:.0f} ms"
+    )
+    for size in (10, 1000, 20000):
+        add = [
+            (R + f"N{size}_{i}", LABEL_P, "@" + " ".join(rng.choices(words, k=2)))
+            for i in range(size)
+        ]
+        add += [(R + f"N{size}_{i}", O + "rel", R + f"E{rng.randrange(n)}") for i in range(size)]
+        rem = rng.sample([x for x in tr if x[1] == O + "rel"], size)
+        (tmp / "a.nt").write_text(nt(add), encoding="utf-8")
+        (tmp / "r.nt").write_text(nt(rem), encoding="utf-8")
+        kb.apply_delta([tmp / "a.nt"], [tmp / "r.nt"], "bench")
+        _, dm = t(kb.index.merged)
+        _, dg = t(kb.graph.csr_arrays)
+        kb._deg_version = None
+        _, dd = t(kb.in_degree)
+        _, de = t(make_engine, kb)
+        print(
+            f"  delta of {size} entities (v{kb.version}): merge index {dm * 1e3:.0f} ms, "
+            f"patch CSR {dg * 1e3:.0f} ms, in-degree {dd * 1e3:.0f} ms, whole make_engine {de * 1e3:.0f} ms"
+        )
+    kb.close()
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--entities", type=int, default=200_000)
+    ap.add_argument("--skip-toy", action="store_true")
+    a = ap.parse_args()
+    with tempfile.TemporaryDirectory(dir=ROOT / ".tmp") as d:
+        if not a.skip_toy:
+            toy(Path(d))
+        synthetic(Path(d), a.entities)

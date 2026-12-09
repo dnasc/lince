@@ -166,6 +166,41 @@ class GraphVersion:
             n_add=sum(len(a) for a in frozen.values()),
         )
 
+    def csr_arrays(self) -> tuple[np.ndarray, np.ndarray]:
+        """``(indptr, indices)`` int32 of A_eff, patching only the rows the delta touches."""
+        base = self.base
+        nb = len(base.indptr) - 1
+        if not self.add and not self.deleted and nb == self.n:
+            return base.indptr.astype(np.int32, copy=False), base.indices.astype(
+                np.int32, copy=False
+            )
+        dead: dict[int, set[int]] = {}
+        for k in self.deleted:
+            dead.setdefault(k >> 32, set()).add(k & 0xFFFFFFFF)
+        rows = sorted(set(dead) | set(self.add))
+        indptr = np.empty(self.n + 1, dtype=np.int64)
+        indptr[: nb + 1] = base.indptr
+        indptr[nb + 1 :] = base.indptr[-1]
+        pieces, prev = [], 0  # base rows [prev, r) are copied whole
+        sizes = np.diff(indptr)
+        for r in (r for r in rows if r < nb):
+            pieces.append(base.indices[base.indptr[prev] : base.indptr[r]])
+            row = base.indices[base.indptr[r] : base.indptr[r + 1]]
+            if r in dead:
+                row = row[~np.isin(row, np.fromiter(dead[r], dtype=row.dtype))]
+            if r in self.add:
+                row = np.union1d(row, self.add[r].astype(row.dtype))
+            pieces.append(row)
+            sizes[r] = len(row)
+            prev = r + 1
+        pieces.append(base.indices[base.indptr[prev] : base.indptr[nb]])
+        for r in (r for r in rows if r >= nb):  # new entities, ascending
+            new_row = self.add[r].astype(base.indices.dtype)
+            pieces.append(new_row)
+            sizes[r] = len(new_row)
+        np.cumsum(sizes, out=indptr[1:])
+        return indptr.astype(np.int32), np.concatenate(pieces).astype(np.int32)
+
     def compact(self) -> GraphVersion:
         """Fold the delta into a fresh base. Same version number: same logical graph."""
         return GraphVersion(self.to_csr(), self.n, self.version)
