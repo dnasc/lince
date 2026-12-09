@@ -59,6 +59,17 @@ class ColumnResources:
             self._team[team_path] = np.load(Path(team_path) / "flags.npy")
         return self._team[team_path]
 
+    def team_at(self, team_path, ent: np.ndarray) -> np.ndarray:
+        """Team flags of ``ent``; ids past the end of the file (added by a delta) read as no flag.
+
+        ``refresh`` does not rebuild the flags (a script output outside the project); the Rust
+        engine reads the same zero."""
+        flags = self.team_flags(team_path)
+        out = np.zeros(len(ent), dtype=flags.dtype)
+        inb = ent < len(flags)
+        out[inb] = flags[ent[inb]]
+        return out
+
     def graph_aux(self, graph_dir: str, kb: KnowledgeBase) -> GraphAux:
         if self._graph_aux is None:
             with self._lock:
@@ -202,7 +213,7 @@ class Columns:
         self, doc: Document, cm: np.ndarray, ent: np.ndarray, pv: np.ndarray, groups
     ) -> dict[str, np.ndarray]:
         m = len(ent)
-        team = self.res.team_flags(self.s.team_path)[ent].astype(np.float64)
+        team = self.res.team_at(self.s.team_path, ent).astype(np.float64)
         share = np.zeros(m)
         top_team = []  # per mention: is its best-prior candidate a team?
         for lo, hi in groups:
@@ -445,7 +456,7 @@ class Columns:
             1
         ) / den  # share of the others' predictions of my coarse type
         if self.s.team_path:
-            team = self.res.team_flags(self.s.team_path)[ent]
+            team = self.res.team_at(self.s.team_path, ent)
             out[:, 5] = ((team[:, None] == team[top][None, :]) * other).sum(1) / den
         for lo, hi in groups:
             out[lo:hi, 1] = out[lo:hi, 0].max() - out[lo:hi, 0]

@@ -5,6 +5,24 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-09: Team flags are not refreshed by a delta; ids past the file read as no flag
+
+Status: active
+
+`team_path/flags.npy` is the output of `scripts/build_team_flags.py` (a regex over the base
+descriptions parquet), not a project artefact: `Project` and `refresh_rows` never know its path,
+and the rule lives in a script, so the incremental refresh cannot rewrite it. After a delta that
+adds entities, Python raised `IndexError: index 287 is out of bounds for axis 0 with size 286`
+(`Columns._team_columns`) while the Rust engine read `flags.get(e).unwrap_or(0)`. Python now
+reads ids past the end of the file as no flag (`ColumnResources.team_at`, also used by the
+second-pass `team_agree`), the Rust behaviour, so both engines agree
+(`test_team_flags_agree_for_entities_added_by_a_delta`). The cost: a new club, or an entity whose
+description changed in a delta, keeps no flag (or its old one) until the script is rerun.
+
+Reopen if: team flags become a project artefact (built by `lince build`, path in the manifest),
+or the team group ships in a served profile: then refresh the rows in `refresh_rows` and patch
+them like the other per-entity artefacts.
+
 ## 2026-12-09: Changed lines need 90% coverage; tests run in random order with a timeout
 
 Status: active
