@@ -1,3 +1,5 @@
+mod gbdt;
+mod text;
 use half::f16;
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;
@@ -186,5 +188,7 @@ fn agdistis_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(bfs_subgraph, m)?)?;
     m.add_function(wrap_pyfunction!(postings_and, m)?)?;
     m.add_function(wrap_pyfunction!(dense_topk, m)?)?;
+    text::register(m)?;
+    gbdt::register(m)?;
     Ok(())
 }
