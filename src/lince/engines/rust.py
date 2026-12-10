@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import weakref
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +49,26 @@ def model_json(model_path: str) -> str:
     return str(out)
 
 
+_INDEX_DTYPES = {
+    "key_hash": np.uint64,
+    "key_lid": np.int32,
+    "l_entity": np.int32,
+    "l_kind": np.int8,
+    "l_len": np.int32,
+    "tok_hash": np.uint64,
+    "tok_ptr": np.int64,
+    "tok_lid": np.int32,
+    "redirect_to": np.int32,
+    "is_disamb": np.bool_,
+    "type_flag": np.int8,
+    "pem_hash": np.uint64,
+    "pem_entity": np.int32,
+    "pem_p": np.float64,
+}
+# GnnIndex users fall back to this encoder when the card names none (features/columns.py)
+GNN_DEFAULT_ENCODER = "minishlab/potion-base-8M"
+
+
 def make_engine(
     kb: KnowledgeBase,
     dense_path: str | None = None,
@@ -62,6 +83,7 @@ def make_engine(
     graph_extra: tuple[str, ...] | None = None,
     graph_dir: str | None = None,
     mention_model_dir: str | None = None,
+    mention_encoder: str | None = None,
     **settings,
 ):
     """Build an ``lince_core.Engine`` over the current snapshot of ``kb.index`` and ``kb.graph``.
@@ -82,7 +104,9 @@ def make_engine(
     optionally ``prune_model_path`` (stage 1) and ``kge_path`` (FastRP directory), and
     ``team_path`` (directory with ``flags.npy``) and ``doc_context`` default to the ranker card's settings; the
     feature order of both models is the card's ``features`` list. So do ``gnn_path``, ``type_path``,
-    ``graph_extra`` and ``graph_dir``; the GNN tower and the typer encode with ``mention_model_dir``.
+    ``graph_extra`` and ``graph_dir``. The GNN tower and the typer encode with ``mention_model_dir``
+    (default ``model_dir``), the model named ``mention_encoder`` (default: the dense card's model);
+    their cards must name the same encoder.
     """
     import lince_core
 
@@ -91,24 +115,9 @@ def make_engine(
         raise ValueError("load the index first (kb.load_index())")
     g = kb.graph
     idx = idx.merged()
-    dtypes = {
-        "key_hash": np.uint64,
-        "key_lid": np.int32,
-        "l_entity": np.int32,
-        "l_kind": np.int8,
-        "l_len": np.int32,
-        "tok_hash": np.uint64,
-        "tok_ptr": np.int64,
-        "tok_lid": np.int32,
-        "redirect_to": np.int32,
-        "is_disamb": np.bool_,
-        "type_flag": np.int8,
-        "pem_hash": np.uint64,
-        "pem_entity": np.int32,
-        "pem_p": np.float64,
-    }
     arrays = {
-        name: np.ascontiguousarray(getattr(idx, name), dtype=dt) for name, dt in dtypes.items()
+        name: np.ascontiguousarray(getattr(idx, name), dtype=dt)
+        for name, dt in _INDEX_DTYPES.items()
     }
     for name in ("l_text", "uri"):
         arrays[f"{name}_offsets"], arrays[f"{name}_data"] = _arrow_utf8(getattr(idx, name))
@@ -134,7 +143,8 @@ def make_engine(
         settings["doc_context"] = bool(dc)
         given = {"team_path": team_path, "gnn_path": gnn_path, "type_path": type_path}
         given |= {"graph_extra": graph_extra, "graph_dir": graph_dir}
-        _add_extras(kb, arrays, settings, card_set, given, model_dir, mention_model_dir, dense_path)
+        mention = (mention_model_dir or model_dir, mention_encoder, model_dir, dense_path)
+        _add_extras(kb, arrays, settings, card_set, given, mention)
         arrays["indptr"], arrays["indices"] = g.csr_arrays()
         arrays["coarse_types"] = np.ascontiguousarray(kb.coarse_types(), dtype=np.int8)
         if kge_path is not None:
@@ -153,11 +163,11 @@ def _add_extras(
     settings: dict,
     card_set: dict,
     given: dict,
-    model_dir: str | None,
-    mention_model_dir: str | None,
-    dense_path: str | None,
+    mention: tuple[str | None, str | None, str | None, str | None],
 ) -> None:
-    """Arrays and settings of the optional groups; a setting not ``given`` comes from the ranker card."""
+    """Arrays and settings of the optional groups; a setting not ``given`` comes from the ranker card.
+
+    ``mention`` is (mention_model_dir, mention_encoder, model_dir, dense_path)."""
     extra: dict[str, Any] = {k: v if v is not None else card_set.get(k) for k, v in given.items()}
     extra["graph_extra"] = tuple(extra["graph_extra"] or ())
     team_path = extra.pop("team_path")
@@ -165,18 +175,23 @@ def _add_extras(
         arrays["team_flags"] = np.load(Path(team_path) / "flags.npy", mmap_mode="r")
         if arrays["team_flags"].dtype != np.uint8 or arrays["team_flags"].ndim != 1:
             raise ValueError("team flags must be a 1-d uint8 array")
-    mention_model_dir = mention_model_dir if mention_model_dir is not None else model_dir
-    dense_model = solid_dense(dense_path).card.get("model") if dense_path else None
-    check = dense_model if mention_model_dir == model_dir else None
-    arrays.update(_extra_arrays(kb, **extra, check_encoder=check))
-    if mention_model_dir is not None:
-        settings["mention_model_dir"] = str(mention_model_dir)
+    for group, path in (("gnn", extra["gnn_path"]), ("types", extra["type_path"])):
+        if path and not Path(path).is_dir():
+            raise ValueError(f"the ranker card's {group} artefact {path} is missing")
+    mention_dir, name, model_dir, dense_path = mention
+    if name is None and dense_path and mention_dir == model_dir:
+        name = solid_dense(dense_path).card.get("model")
+    for key, art in (("gnn_window", "gnn_path"), ("type_window", "type_path")):
+        if extra[art]:
+            card = _encoder_card(key, extra[art])
+            _check_encoder(extra[art], key, card, name)
+            settings[key] = card.get("window", 150)
+    arrays.update(_extra_arrays(kb, **extra))
+    if mention_dir is not None:
+        settings["mention_model_dir"] = str(mention_dir)
     for key in ("ppr_iters", "ppr_alpha"):
         if key in card_set and key not in settings:
             settings[key] = card_set[key]
-    for key, art in (("gnn_window", "gnn_path"), ("type_window", "type_path")):
-        if extra[art]:
-            settings[key] = _encoder_card(key, extra[art]).get("window", 150)
 
 
 def _encoder_card(kind: str, path: str) -> dict:
@@ -185,16 +200,63 @@ def _encoder_card(kind: str, path: str) -> dict:
     return json.loads((root / "card.json").read_text())
 
 
-def _types_csr(index) -> tuple[np.ndarray, np.ndarray]:
-    """``TypeIndex`` CSR with the rows a refresh patched (``overrides``) folded in."""
-    indptr, indices = np.asarray(index.indptr, dtype=np.int64), index.indices
-    if index.overrides:
-        n = max(len(indptr) - 1, max(index.overrides) + 1)
-        rows = [index.types(e) for e in range(n)]
-        indptr = np.zeros(n + 1, dtype=np.int64)
-        np.cumsum([len(r) for r in rows], out=indptr[1:])
-        indices = np.concatenate([np.asarray(r) for r in rows])
-    return indptr, np.ascontiguousarray(indices, dtype=np.int16)
+def _check_encoder(path: str, kind: str, card: dict, name: str | None) -> None:
+    """The artefact's mention encoder (as Python resolves it) must be the engine's mention model."""
+    if kind == "type_window":
+        if "encoder" not in card:
+            raise ValueError(f"{path}/typer/card.json names no encoder")
+        enc = card["encoder"]
+    else:
+        enc = card.get("encoder", GNN_DEFAULT_ENCODER)
+    if name is None:
+        raise ValueError(f"{path} needs the mention model's name (mention_encoder) to check {enc}")
+    if enc != name:
+        raise ValueError(f"{path} encodes mentions with {enc}, the engine's model is {name}")
+
+
+_TYPES_FOLD: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def _check_type_ids(ids: np.ndarray, k: int, where: str) -> None:
+    if len(ids) and (int(ids.min()) < 0 or int(ids.max()) >= k):
+        raise ValueError(f"{where}: type ids outside the typer's {k} types")
+
+
+def _types_csr(index, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """``TypeIndex`` CSR with the rows a refresh patched spliced in, ids checked against ``k``.
+
+    Folded once per ``overrides`` dict (``TypeIndex.patch`` replaces it): only the patched rows are
+    visited; the base is copied in blocks between them."""
+    over = index.overrides
+    got = _TYPES_FOLD.get(index)
+    if got is not None and got[0] is over and got[1] == k:
+        return got[2]
+    if k > np.iinfo(np.int16).max:
+        raise ValueError(f"the engine reads type ids as int16; the typer has {k} types")
+    indptr, indices = np.asarray(index.indptr, dtype=np.int64), np.asarray(index.indices)
+    _check_type_ids(indices, k, "type index")
+    if over:
+        ids = np.array(sorted(over), dtype=np.int64)
+        rows = [np.asarray(over[int(i)], dtype=np.int64) for i in ids]
+        for i, r in zip(ids, rows, strict=True):
+            _check_type_ids(r, k, f"patched type row {int(i)}")
+        n_old = len(indptr) - 1
+        n = max(n_old, int(ids[-1]) + 1)
+        lens = np.zeros(n, dtype=np.int64)
+        lens[:n_old] = np.diff(indptr)
+        lens[ids] = [len(r) for r in rows]
+        new_ptr = np.zeros(n + 1, dtype=np.int64)
+        np.cumsum(lens, out=new_ptr[1:])
+        pieces, prev = [], 0
+        for i, r in zip(ids, rows, strict=True):
+            lo, hi = min(prev, n_old), min(int(i), n_old)
+            pieces += [indices[indptr[lo] : indptr[hi]], r.astype(indices.dtype)]
+            prev = int(i) + 1
+        pieces.append(indices[indptr[min(prev, n_old)] : indptr[n_old]])
+        indptr, indices = new_ptr, np.concatenate(pieces)
+    out = (indptr, np.ascontiguousarray(indices, dtype=np.int16))
+    _TYPES_FOLD[index] = (over, k, out)
+    return out
 
 
 def _extra_arrays(
@@ -203,7 +265,6 @@ def _extra_arrays(
     type_path: str | None,
     graph_extra: tuple[str, ...],
     graph_dir: str | None,
-    check_encoder: str | None,
 ) -> dict[str, np.ndarray]:
     """Engine arrays of the ``pagerank``, ``ppr``, ``gnn`` and ``types`` groups, overlays folded."""
     out: dict[str, np.ndarray] = {}
@@ -211,39 +272,34 @@ def _extra_arrays(
     if unknown:
         raise ValueError(f"graph_extra {sorted(unknown)} is not computed by the engine")
     if graph_extra:
-        if not graph_dir:
-            raise ValueError("graph_extra needs graph_dir")
-        from lince.artefacts.patches import overlay_pagerank
+        if not graph_dir or not Path(graph_dir).is_dir():
+            raise ValueError(f"graph_extra needs graph_dir (got {graph_dir!r})")
+        from lince.artefacts.patches import solid_pagerank
         from lince.graph.signals import GraphAux
 
         aux = GraphAux.load(graph_dir, kb.fingerprint())
         out["rev_indptr"] = np.ascontiguousarray(aux.rev_indptr, dtype=np.int64)
         if "pr" in graph_extra:
-            pr = overlay_pagerank(aux.pagerank, graph_dir)
-            out["pagerank"] = np.ascontiguousarray(np.asarray(pr), dtype=np.float32)
+            pr = solid_pagerank(aux.pagerank, graph_dir)
+            out["pagerank"] = np.ascontiguousarray(pr, dtype=np.float32)
         if "ppr" in graph_extra:
             out["rev_indices"] = np.ascontiguousarray(aux.rev_indices, dtype=np.int32)
-    for kind, path in (("gnn_window", gnn_path), ("type_window", type_path)):
-        enc = _encoder_card(kind, path).get("encoder") if path else None
-        if enc is not None and check_encoder is not None and enc != check_encoder:
-            raise ValueError(
-                f"{path} encodes mentions with {enc}, the engine's model is {check_encoder}"
-            )
     if gnn_path:
-        from lince.artefacts.gnn import GnnIndex
+        from lince.artefacts.patches import solid_gnn
 
-        gi = GnnIndex.load(gnn_path)
-        out["gnn_vectors"] = np.ascontiguousarray(np.asarray(gi.vectors), dtype=np.float16)
-        out["gnn_has"] = np.ascontiguousarray(np.asarray(gi.has), dtype=np.bool_)
+        gi = solid_gnn(gnn_path)
+        out["gnn_vectors"] = np.ascontiguousarray(gi.vectors, dtype=np.float16)
+        out["gnn_has"] = np.ascontiguousarray(gi.has, dtype=np.bool_)
         for k in ("w1", "b1", "w2", "b2"):
             out[f"gnn_{k}"] = np.ascontiguousarray(gi.tower[k], dtype=np.float32)
     if type_path:
         from lince.artefacts.types import MentionTyper, TypeIndex
 
-        out["type_indptr"], out["type_indices"] = _types_csr(TypeIndex.shared(type_path))
         typer = MentionTyper.load(Path(type_path) / "typer")
         for k in ("w1", "b1", "w2", "b2"):
             out[f"typer_{k}"] = np.ascontiguousarray(getattr(typer, k), dtype=np.float32)
+        k = typer.w2.shape[1]
+        out["type_indptr"], out["type_indices"] = _types_csr(TypeIndex.shared(type_path), k)
     return out
 
 

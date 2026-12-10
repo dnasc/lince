@@ -158,6 +158,7 @@ def make_rust_engine(proj: Project, kb, settings, model_dir: str | None):
             type_path=s.type_path,
             graph_extra=s.graph_extra,
             graph_dir=s.graph_dir,
+            mention_encoder=proj.config.encoder.model,
             ppr_iters=s.ppr_iters,
             ppr_alpha=s.ppr_alpha,
             **over,

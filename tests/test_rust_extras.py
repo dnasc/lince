@@ -104,15 +104,19 @@ def setup(tmp_path_factory):
         graph_extra=("pr", "ppr"),
         graph_dir=graph,
     )
+    yield kb, ranker(s, tmp / "ranker.cbm"), str(model_dir)
+    dense._ENCODERS.pop(f"{ENC}@128", None)
+    kb.close()
+
+
+def ranker(s, path):
+    """``s`` with a tiny ranker fitted on random rows over its feature columns, and its card."""
     feats = feature_columns(s)
-    model = _fit(tmp / "ranker.cbm", len(feats), 0)
+    model = _fit(path, len(feats), 0)
     card = {"features": list(feats), "settings": dataclasses.asdict(s), "kge": True}
     card |= {"gnn": {"tower_sha256": "t"}, "dense_model": ENC}
     Path(model + ".json").write_text(json.dumps(card))
-    s = dataclasses.replace(s, model_path=model)
-    yield kb, s, str(model_dir)
-    dense._ENCODERS.pop(f"{ENC}@128", None)
-    kb.close()
+    return dataclasses.replace(s, model_path=model)
 
 
 def engine(kb, s, model_dir, **kw):
@@ -134,12 +138,12 @@ def engine(kb, s, model_dir, **kw):
     )
 
 
-def test_d_groups_match_python(setup):
-    kb, s, model_dir = setup
+def compare(kb, s, eng):
+    """Feature columns over TEXTS, asserting Rust == Python (pairs, winners, values within TOL)."""
     d = Disambiguator(kb, s)
-    eng = engine(kb, s, model_dir)  # gnn, types and graph_extra come from the card
     feats = feature_columns(s)
     mx = np.zeros(len(feats))
+    xs = []
     for t in TEXTS:
         doc = Document.from_annotated(t)
         text, ments = annotate_args(doc)
@@ -150,40 +154,154 @@ def test_d_groups_match_python(setup):
         pairs, x = d._features(doc, kept, priors, None, {})
         assert dbg["pairs2"] == pairs and len(pairs) > 1
         mx = np.maximum(mx, np.abs(x - dbg["x2"]).max(0))
+        xs.append(x)
         assert [u for u, _ in eng.annotate_uris(text, ments)] == [r.uri for r in d.run(doc)[0]]
     bad = {f: v for f, v in zip(feats, mx, strict=True) if v > TOL.get(f, 1e-9)}
     assert not bad, bad
+    return dict(zip(feats, np.concatenate(xs).T, strict=True))
 
 
-def test_refusals(setup):
+def test_d_groups_match_python(setup):
+    kb, s, model_dir = setup
+    compare(kb, s, engine(kb, s, model_dir))  # gnn, types and graph_extra come from the card
+
+
+def test_ppr_without_iterations_is_the_restart_mass(setup, tmp_path):
+    kb, s, model_dir = setup
+    s0 = ranker(dataclasses.replace(s, ppr_iters=0), tmp_path / "r0.cbm")
+    cols = compare(kb, s0, engine(kb, s0, model_dir))
+    assert np.isfinite(cols["ppr"]).all()
+
+
+def test_rebuilt_engine_serves_refreshed_rows(setup):
+    """A refresh patch (GNN rows, PageRank, type rows) reaches the rebuilt engine as it reaches Python."""
+    from lince.artefacts import patches
+    from lince.engines.rust import VersionedEngine
+
+    kb, s, model_dir = setup
+    ve = VersionedEngine(kb, lambda: engine(kb, s, model_dir))
+    eng0 = ve.get()
+    before = compare(kb, s, eng0)
+    n = kb.graph.n
+    ids = np.arange(n)
+    z = np.random.default_rng(7).normal(size=(n, 4))
+    z /= np.linalg.norm(z, axis=1, keepdims=True)
+    patch = {
+        "n": n,
+        "rows": {s.gnn_path: patches.pack_rows(ids, z, np.ones(n, bool))},
+        "pagerank": {s.graph_dir: {"ids": [int(MERKEL)], "values": [0.5]}},
+        "types": {s.type_path: {"ids": [int(MERKEL), int(BERLIN_NH)], "rows": [[1], []]}},
+    }
+    try:
+        patches.apply_patch(kb, patch)
+        eng = ve.get()
+        assert eng is not eng0
+        after = compare(kb, s, eng)
+        for col in ("gnn_coh", "log_pagerank", "type_n"):
+            assert not np.array_equal(before[col], after[col]), col
+        assert ve.get() is eng
+    finally:
+        patches.reset(kb)
+
+
+def test_refusals(setup, tmp_path):
     kb, s, model_dir = setup
     with pytest.raises(ValueError, match="mw"):
         engine(kb, s, model_dir, graph_extra=("pr", "mw"))
     with pytest.raises(ValueError, match="graph_dir"):
         engine(kb, s, model_dir, graph_extra=("pr",), graph_dir="")
+    with pytest.raises(ValueError, match="gnn artefact .* is missing"):
+        engine(kb, s, model_dir, gnn_path=str(tmp_path / "nowhere"))
     with pytest.raises(ValueError, match="mention_model_dir"):
+        make_engine(
+            kb,
+            kge_path=s.kge_path,
+            model_path=s.model_path,
+            max_out_degree=200,
+            mention_encoder=ENC,
+        )
+
+
+def test_encoder_checks(setup, tmp_path):
+    import shutil
+
+    kb, s, model_dir = setup
+    # no dense stage, or another mention model directory: the model must be named
+    with pytest.raises(ValueError, match="needs the mention model's name"):
         make_engine(kb, kge_path=s.kge_path, model_path=s.model_path, max_out_degree=200)
-    other = Path(model_dir).parent / "other_dense"
-    di = json.loads((Path(s.dense_path) / "card.json").read_text())
-    _dense_dir(other, np.zeros((kb.graph.n + 1, DIM)), np.ones(kb.graph.n + 1, bool), di)
+    with pytest.raises(ValueError, match="needs the mention model's name"):
+        engine(kb, s, model_dir, mention_model_dir=str(tmp_path))
+    with pytest.raises(ValueError, match=f"encodes mentions with {ENC}, the engine's model is x"):
+        engine(kb, s, model_dir, mention_encoder="x")
+    other = tmp_path / "other_dense"
+    _dense_dir(other, np.zeros((kb.graph.n + 1, DIM)), np.ones(kb.graph.n + 1, bool), {})
     (other / "card.json").write_text(json.dumps({"model": "another-model"}))
-    with pytest.raises(ValueError, match="encodes mentions with"):
+    with pytest.raises(ValueError, match="the engine's model is another-model"):
         engine(kb, dataclasses.replace(s, dense_path=str(other)), model_dir)
+    # cards without an encoder resolve as Python does: GNN falls back to potion, the typer fails
+    gnn = Path(shutil.copytree(s.gnn_path, tmp_path / "gnn"))
+    (gnn / "card.json").write_text(json.dumps({"tower_sha256": "t"}))
+    with pytest.raises(ValueError, match="potion-base-8M, the engine's model is"):
+        engine(kb, s, model_dir, gnn_path=str(gnn))
+    types = Path(shutil.copytree(s.type_path, tmp_path / "types"))
+    (types / "typer" / "card.json").write_text("{}")
+    with pytest.raises(ValueError, match="names no encoder"):
+        engine(kb, s, model_dir, type_path=str(types))
 
 
-def test_types_csr_folds_refreshed_rows():
+def test_artefact_ids_out_of_range_are_refused(setup, tmp_path, monkeypatch):
+    import shutil
+
+    from lince.engines import rust
+
+    kb, s, model_dir = setup
+    graph = Path(shutil.copytree(s.graph_dir, tmp_path / "graph"))
+    rev = np.load(graph / "rev_indices.npy")
+    rev[0] = -1
+    np.save(graph / "rev_indices.npy", rev)
+    with pytest.raises(ValueError, match="reverse CSR"):
+        engine(kb, s, model_dir, graph_dir=str(graph))
+    # ids past the typer's 3 types: Python refuses them (test below), the engine does on its own
+    ptr = np.array([0, 1], np.int64)
+    for bad in (7, 1000):
+        monkeypatch.setattr(rust, "_types_csr", lambda *_, b=bad: (ptr, np.array([b], np.int16)))
+        with pytest.raises(ValueError, match=f"type id {bad} is outside the typer's 3 types"):
+            engine(kb, s, model_dir)
+    bad_ptr = np.array([0, 2, 1], np.int64)
+    monkeypatch.setattr(rust, "_types_csr", lambda *_: (bad_ptr, np.array([0], np.int16)))
+    with pytest.raises(ValueError, match="type CSR"):
+        engine(kb, s, model_dir)
+
+
+def _naive(ti, n):
+    rows = [list(ti.types(e)) for e in range(n)]
+    return np.cumsum([0] + [len(r) for r in rows]).tolist(), [c for r in rows for c in r]
+
+
+def test_types_csr_splices_refreshed_rows():
     from lince.artefacts.types import TypeIndex
 
-    ti = TypeIndex(["a", "b", "c"], np.array([0, 1, 1, 3]), np.array([2, 0, 1], np.int16))
-    indptr, indices = _types_csr(ti)
-    assert indptr.tolist() == [0, 1, 1, 3] and indices.dtype == np.int16
-    ti.patch([1, 4], [[1, 2], [0]])
-    indptr, indices = _types_csr(ti)
-    assert indptr.tolist() == [0, 1, 3, 5, 5, 6]
-    assert indices.tolist() == [2, 1, 2, 0, 1, 0]
+    base = [[2], [], [0, 1], [1], [2, 0]]
+    indptr = np.cumsum([0] + [len(r) for r in base])
+    ti = TypeIndex(["a", "b", "c"], indptr, np.array([c for r in base for c in r], np.int16))
+    p0, i0 = _types_csr(ti, 3)
+    assert p0.tolist() == indptr.tolist() and i0.dtype == np.int16
+    assert _types_csr(ti, 3)[0] is p0  # folded once per overrides dict
+    ti.patch([0, 2, 4, 6], [[1, 2], [], [1], [0]])  # start, middle, end, an appended entity
+    ptr, ind = _types_csr(ti, 3)
+    assert (ptr.tolist(), ind.tolist()) == _naive(ti, 7)
+    ti.patch([3], [[7]])
+    with pytest.raises(ValueError, match="patched type row 3"):
+        _types_csr(ti, 3)
+    ti.patch([3], [[1000]])
+    with pytest.raises(ValueError, match="patched type row 3"):
+        _types_csr(ti, 3)
+    with pytest.raises(ValueError, match="int16"):
+        _types_csr(ti, 40_000)
 
 
 def test_annotate_falls_back_only_for_what_the_engine_lacks(setup):
+    from types import SimpleNamespace
     from typing import Any, cast
 
     from lince.engines.annotate import make_rust_engine, rust_blockers
@@ -192,5 +310,6 @@ def test_annotate_falls_back_only_for_what_the_engine_lacks(setup):
     assert rust_blockers(s) == []
     why = rust_blockers(dataclasses.replace(s, graph_extra=("pr", "mw", "tc")))
     assert why == ["graph_extra ['mw', 'tc'] (the engine computes pr and ppr only)"]
+    proj = cast(Any, SimpleNamespace(config=SimpleNamespace(encoder=SimpleNamespace(model=ENC))))
     with pytest.raises(ValueError, match="mention_model_dir"):
-        make_rust_engine(cast(Any, None), kb, dataclasses.replace(s, dense_path=None), None)
+        make_rust_engine(proj, kb, dataclasses.replace(s, dense_path=None), None)

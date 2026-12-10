@@ -79,7 +79,19 @@ fn layer(d: &Bound<'_, PyDict>, w: &str, b: &str, keep: &mut Vec<Py<PyAny>>) -> 
     Ok(Layer { w, b, inp, out })
 }
 
+/// Offsets of a CSR over `nnz` values: start at 0, never decrease, end at `nnz`.
+fn csr_ok(indptr: &[i64], nnz: usize) -> bool {
+    indptr.first().is_none_or(|&a| a == 0)
+        && indptr.windows(2).all(|w| w[0] <= w[1])
+        && indptr.last().is_none_or(|&b| b as usize == nnz)
+}
+
+fn bad(msg: &str) -> PyErr {
+    PyValueError::new_err(msg.to_string())
+}
+
 impl Extras {
+    /// Artefact arrays are validated here so that lookups while annotating cannot index out of range.
     pub fn new(d: &Bound<'_, PyDict>, cfg: ExtraCfg, keep: &mut Vec<Py<PyAny>>) -> PyResult<Self> {
         let pagerank = if d.contains("pagerank")? {
             let rev = view::<i64>(d, "rev_indptr", keep)?;
@@ -90,13 +102,17 @@ impl Extras {
         } else {
             None
         };
-        let ppr = if d.contains("rev_indices")? && cfg.ppr_iters > 0 {
-            Some(Ppr {
+        let ppr = if d.contains("rev_indices")? {
+            let p = Ppr {
                 rev_indptr: view(d, "rev_indptr", keep)?,
                 rev_indices: view(d, "rev_indices", keep)?,
                 iters: cfg.ppr_iters,
                 alpha: cfg.ppr_alpha,
-            })
+            };
+            if !csr_ok(p.rev_indptr, p.rev_indices.len()) || p.rev_indices.iter().any(|&v| v < 0) {
+                return Err(bad("reverse CSR (rev_indptr / rev_indices) is malformed"));
+            }
+            Some(p)
         } else {
             None
         };
@@ -133,11 +149,21 @@ impl Extras {
             if mlp.0.out != mlp.1.inp {
                 return Err(PyValueError::new_err("typer layer shapes do not chain"));
             }
+            let sets = TypeSets {
+                indptr: view(d, "type_indptr", keep)?,
+                indices: view(d, "type_indices", keep)?,
+            };
+            if !csr_ok(sets.indptr, sets.indices.len()) {
+                return Err(bad("type CSR (type_indptr / type_indices) is malformed"));
+            }
+            let k = mlp.1.out;
+            if let Some(&j) = sets.indices.iter().find(|&&j| j < 0 || j as usize >= k) {
+                return Err(PyValueError::new_err(format!(
+                    "type id {j} is outside the typer's {k} types"
+                )));
+            }
             Some(Types {
-                sets: TypeSets {
-                    indptr: view(d, "type_indptr", keep)?,
-                    indices: view(d, "type_indices", keep)?,
-                },
+                sets,
                 mlp,
                 window: cfg.type_window,
             })
