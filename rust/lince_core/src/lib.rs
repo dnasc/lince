@@ -2,9 +2,15 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod coh;
+mod context_cols;
 mod digits;
 mod engine;
+mod extras;
 mod gbdt;
+mod graph_extra;
+mod mention;
+mod npsum;
 mod perf;
 mod text;
 use half::f16;

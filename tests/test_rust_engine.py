@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -290,6 +291,75 @@ def test_aida_testb_annotate_parity(real_kb, name):
         assert v <= FLOAT_TOL.get(f, 1e-9), (f, v)
     for f, v in zip(feats, mx2):
         assert v <= FLOAT_TOL.get(f, 1e-9), (f, v)
+    assert n > 5000
+
+
+COMBO_D = "data/kb/ranker_combo_D_s0.cbm"
+# float32 MLPs (GNN context tower, typer) and dot products summed in another order than numpy's BLAS;
+# measured on AIDA testb: gnn <= 4.8e-7, type_sum 1.5e-5 (float32 sums near 100), type_ll 2.5e-5
+D_TOL = FLOAT_TOL | dict.fromkeys(
+    ("gnn_sim", "gnn_gap", "gnn_coh", "gnn_coh_w", "gnn_coh_gap"), 1e-6
+)
+D_TOL |= dict.fromkeys(("type_mean", "type_cos", "type_max", "type_cos_gap"), 1e-5)
+D_TOL |= {"gnn_rank": 1.0, "type_sum": 1e-4, "type_ll": 1e-4, "type_ll_gap": 1e-4}
+
+
+def test_aida_testb_combo_d_parity(real_kb):
+    """Config D (team, types, gnn, pagerank, ppr) runs fully in Rust and predicts as Python."""
+    import dataclasses
+
+    from lince.corpus.aida import read_aida
+    from lince.engines.rust import annotate_args
+
+    card = json.loads(Path(COMBO_D + ".json").read_text()) if Path(COMBO_D).exists() else {}
+    cs = card.get("settings", {})
+    paths = ["gnn_path", "type_path", "team_path", "graph_dir", "dense_path", "kge_path"]
+    if not card or not all(Path(cs[k]).exists() for k in paths) or not MODEL_DIR.exists():
+        pytest.skip("config D model or artefacts missing")
+    try:
+        docs = read_aida("testb")
+    except (OSError, ValueError) as e:
+        pytest.skip(f"AIDA testb unavailable: {e}")
+    fields = {f.name for f in dataclasses.fields(Settings)}
+    kw: dict[str, Any] = {k: tuple(v) if isinstance(v, list) else v for k, v in cs.items()}
+    s = Settings(**{k: v for k, v in kw.items() if k in fields})
+    s = dataclasses.replace(s, algorithm="ranker", model_path=COMBO_D, graph_mode="fast")
+    d = Disambiguator(real_kb, s)
+    eng = make_engine(
+        real_kb,
+        dense_path=s.dense_path,
+        model_dir=str(MODEL_DIR),
+        kge_path=s.kge_path,
+        model_path=COMBO_D,
+        prune_model_path=s.prune_model_path,
+        prior_k=s.prior_k,
+        dense_k=s.dense_k,
+        dense_pool=s.dense_pool,
+        dense_pop=s.dense_pop,
+        dense_gate=s.dense_gate,
+        context_chars=s.context_chars,
+        prune_k=s.prune_k,
+        max_out_degree=s.max_out_degree,
+    )
+    feats = d.feature_names()
+    mx = np.zeros(len(feats))
+    n = 0
+    for doc in docs:
+        text, ments = annotate_args(doc)
+        dbg = eng.annotate_debug(text, ments)
+        per, seeds, priors = d._candidates(doc)
+        kept, _ = d._prune(doc, per, seeds, priors)
+        assert dbg["kept"] == kept
+        d._tl.graph = real_kb.graph
+        pairs, x = d._features(doc, kept, priors, None, {})
+        assert dbg["pairs2"] == pairs
+        if pairs:
+            mx = np.maximum(mx, np.abs(x - dbg["x2"]).max(0))
+        res, _ = d.run(doc)
+        assert [u for u, _ in eng.annotate_uris(text, ments)] == [r.uri for r in res]
+        n += len(res)
+    bad = {f: v for f, v in zip(feats, mx, strict=True) if v > D_TOL.get(f, 1e-9)}
+    assert not bad, bad
     assert n > 5000
 
 

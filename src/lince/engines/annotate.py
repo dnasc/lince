@@ -97,9 +97,12 @@ def rust_blockers(settings) -> list[str]:
         why.append(f"algorithm {s.algorithm!r} (the engine runs the trained ranker only)")
     if s.graph_mode != "fast":
         why.append(f"graph_mode {s.graph_mode!r}")
-    for f in ("coref", "second_pass", "graph_extra", "gnn_path", "type_path", "drop_features"):
+    for f in ("coref", "second_pass", "drop_features"):
         if getattr(s, f):
             why.append(f"{f} is set")
+    other = sorted(set(s.graph_extra) - {"pr", "ppr"})
+    if other:
+        why.append(f"graph_extra {other} (the engine computes pr and ppr only)")
     return why
 
 
@@ -151,6 +154,12 @@ def make_rust_engine(proj: Project, kb, settings, model_dir: str | None):
             prune_model_path=s.prune_model_path,
             team_path=s.team_path,
             doc_context=s.doc_context,
+            gnn_path=s.gnn_path,
+            type_path=s.type_path,
+            graph_extra=s.graph_extra,
+            graph_dir=s.graph_dir,
+            ppr_iters=s.ppr_iters,
+            ppr_alpha=s.ppr_alpha,
             **over,
         )
     except (RuntimeError, OSError, KeyError) as exc:
