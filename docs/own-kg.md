@@ -32,7 +32,7 @@ lince prior  build/kg train.jsonl                # p(e|m) from aliases + your co
 lince train  build/kg train.jsonl --dev dev.jsonl
 lince evaluate build/kg test.jsonl --profiles classic,fast
 lince --project build/kg annotate docs.parquet out/   # batch: link pre-marked mentions, partitioned Parquet out
-lince serve --project build/kg --profile fast    # POST /disambiguate
+lince serve --project build/kg --profile fast    # POST /disambiguate, /disambiguate/batch
 lince disambiguate --project build/kg --profile classic "<entity>Santos</entity> venceu."
 lince info build/kg                              # manifest summary + which profiles are ready
 ```
@@ -46,6 +46,27 @@ moved aside as `models.stale-<time>`).
 The input to the disambiguator is text with `<entity>…</entity>` marks (or NIF/JSONL spans through
 the Python API). Disambiguation does not find mentions: put a NER model, a dictionary spotter or
 your editors' tags in front.
+
+### HTTP: one document or a batch
+
+| Request | Body | Answer |
+|---|---|---|
+| `POST /disambiguate` | `{"text": "<entity>Santos</entity> venceu."}` | `{"kb_version", "entities": [{"namedEntity", "start", "offset", "disambiguatedURL", "score"}]}`; `400` for malformed marks |
+| `POST /disambiguate/batch` | `{"documents": [{"id": "a1", "text": "..."}, ...]}` (`id` optional, default the position) | `200 {"kb_version", "results": [...]}` in input order: per document `{"id", "kb_version", "entities"}`, or `{"id", "error": {"status", "detail"}}` with the status `/disambiguate` would have answered |
+| `POST /AGDISTIS` | form `text=...&type=agdistis` (the original API) | the `entities` list |
+
+A batch is linked against one KB version, and one bad document does not fail the others. Its
+documents run in parallel: with `--project` and a profile the Rust engine can run (see
+`lince annotate`), in one `annotate_batch` call on the engine's threads; otherwise on a thread pool
+over the Python disambiguator (one at a time with `--serialize` or `--no-index`). Answers are those of
+one `/disambiguate` request per document. The `LINCE_BATCH_*` variables bound it:
+
+| Variable | Default | |
+|---|---|---|
+| `LINCE_BATCH_MAX_DOCS` | 256 | documents per request; more answers `413` |
+| `LINCE_BATCH_MAX_CHARS` | 1000000 | characters of all texts together; more answers `413` |
+| `LINCE_BATCH_THREADS` | 0 (all cores; 1 per worker with `--workers N`, or `--threads-per-worker`) | documents linked in parallel, shared by concurrent batches |
+| `LINCE_BATCH_ENGINE` | `auto` | `python` keeps the batch on the Python pool; `rust` makes a profile the engine refuses a startup error |
 
 ## 3. Config reference (`config.yaml`)
 

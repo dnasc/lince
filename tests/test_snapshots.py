@@ -126,6 +126,227 @@ def test_link_errors(client):
     )
 
 
+DISAMBIGUATE_SCHEMAS = ("DisambiguateIn", "HTTPValidationError", "ValidationError")
+BATCH_SCHEMAS = (
+    "BatchIn",
+    "BatchDocIn",
+    "BatchOut",
+    "DocOut",
+    "DocError",
+    "DocErrorDetail",
+    "EntityOut",
+)
+
+
+def test_openapi_of_the_link_routes(client):
+    """The /disambiguate contract (pinned before #70 added the batch route) and the batch route's."""
+    spec = client.get("/openapi.json").json()
+    schemas = spec["components"]["schemas"]
+    assert spec["paths"]["/disambiguate"] == snapshot(
+        {
+            "post": {
+                "summary": "Disambiguate",
+                "operationId": "disambiguate_disambiguate_post",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {"$ref": "#/components/schemas/DisambiguateIn"}
+                        }
+                    },
+                    "required": True,
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "additionalProperties": True,
+                                    "type": "object",
+                                    "title": "Response Disambiguate Disambiguate Post",
+                                }
+                            }
+                        },
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/HTTPValidationError"}
+                            }
+                        },
+                    },
+                },
+            }
+        }
+    )
+    assert {k: schemas[k] for k in DISAMBIGUATE_SCHEMAS} == snapshot(
+        {
+            "DisambiguateIn": {
+                "properties": {"text": {"type": "string", "title": "Text"}},
+                "type": "object",
+                "required": ["text"],
+                "title": "DisambiguateIn",
+            },
+            "HTTPValidationError": {
+                "properties": {
+                    "detail": {
+                        "items": {"$ref": "#/components/schemas/ValidationError"},
+                        "type": "array",
+                        "title": "Detail",
+                    }
+                },
+                "type": "object",
+                "title": "HTTPValidationError",
+            },
+            "ValidationError": {
+                "properties": {
+                    "loc": {
+                        "items": {"anyOf": [{"type": "string"}, {"type": "integer"}]},
+                        "type": "array",
+                        "title": "Location",
+                    },
+                    "msg": {"type": "string", "title": "Message"},
+                    "type": {"type": "string", "title": "Error Type"},
+                    "input": {"title": "Input"},
+                    "ctx": {"type": "object", "title": "Context"},
+                },
+                "type": "object",
+                "required": ["loc", "msg", "type"],
+                "title": "ValidationError",
+            },
+        }
+    )
+    assert spec["paths"]["/disambiguate/batch"] == snapshot(
+        {
+            "post": {
+                "summary": "Disambiguate Batch",
+                "description": """\
+Many documents in one request, linked against one KB version. A document that fails
+gets an ``error`` item with the status ``/disambiguate`` would have answered; the batch
+still answers 200. Over the limits (``BatchEnv``) the whole request answers 413.\
+""",
+                "operationId": "disambiguate_batch_disambiguate_batch_post",
+                "requestBody": {
+                    "content": {
+                        "application/json": {"schema": {"$ref": "#/components/schemas/BatchIn"}}
+                    },
+                    "required": True,
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/BatchOut"}
+                            }
+                        },
+                    },
+                    "413": {"description": "over LINCE_BATCH_MAX_DOCS or LINCE_BATCH_MAX_CHARS"},
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/HTTPValidationError"}
+                            }
+                        },
+                    },
+                },
+            }
+        }
+    )
+    assert {k: schemas[k] for k in BATCH_SCHEMAS} == snapshot(
+        {
+            "BatchIn": {
+                "properties": {
+                    "documents": {
+                        "items": {"$ref": "#/components/schemas/BatchDocIn"},
+                        "type": "array",
+                        "title": "Documents",
+                    }
+                },
+                "type": "object",
+                "required": ["documents"],
+                "title": "BatchIn",
+            },
+            "BatchDocIn": {
+                "properties": {
+                    "id": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Id"},
+                    "text": {"type": "string", "title": "Text"},
+                },
+                "type": "object",
+                "required": ["text"],
+                "title": "BatchDocIn",
+            },
+            "BatchOut": {
+                "properties": {
+                    "kb_version": {"type": "integer", "title": "Kb Version"},
+                    "results": {
+                        "items": {
+                            "anyOf": [
+                                {"$ref": "#/components/schemas/DocOut"},
+                                {"$ref": "#/components/schemas/DocError"},
+                            ]
+                        },
+                        "type": "array",
+                        "title": "Results",
+                    },
+                },
+                "type": "object",
+                "required": ["kb_version", "results"],
+                "title": "BatchOut",
+            },
+            "DocOut": {
+                "properties": {
+                    "id": {"type": "string", "title": "Id"},
+                    "kb_version": {"type": "integer", "title": "Kb Version"},
+                    "entities": {
+                        "items": {"$ref": "#/components/schemas/EntityOut"},
+                        "type": "array",
+                        "title": "Entities",
+                    },
+                },
+                "type": "object",
+                "required": ["id", "kb_version", "entities"],
+                "title": "DocOut",
+            },
+            "DocError": {
+                "properties": {
+                    "id": {"type": "string", "title": "Id"},
+                    "error": {"$ref": "#/components/schemas/DocErrorDetail"},
+                },
+                "type": "object",
+                "required": ["id", "error"],
+                "title": "DocError",
+            },
+            "DocErrorDetail": {
+                "properties": {
+                    "status": {"type": "integer", "title": "Status"},
+                    "detail": {"type": "string", "title": "Detail"},
+                },
+                "type": "object",
+                "required": ["status", "detail"],
+                "title": "DocErrorDetail",
+            },
+            "EntityOut": {
+                "properties": {
+                    "namedEntity": {"type": "string", "title": "Namedentity"},
+                    "start": {"type": "integer", "title": "Start"},
+                    "offset": {"type": "integer", "title": "Offset"},
+                    "disambiguatedURL": {
+                        "anyOf": [{"type": "string"}, {"type": "null"}],
+                        "title": "Disambiguatedurl",
+                    },
+                    "score": {"type": "number", "title": "Score"},
+                },
+                "type": "object",
+                "required": ["namedEntity", "start", "offset", "disambiguatedURL", "score"],
+                "title": "EntityOut",
+            },
+        }
+    )
+
+
 def _help(argv: list[str], capsys, monkeypatch) -> str:
     monkeypatch.setenv("COLUMNS", "100")  # argparse wraps at the terminal width
     with pytest.raises(SystemExit) as exc:

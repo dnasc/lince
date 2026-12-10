@@ -315,6 +315,7 @@ def _thread_env(args) -> dict[str, str]:
         "MKL_NUM_THREADS": t,
         "RAYON_NUM_THREADS": t,
         "LINCE_PREDICT_THREADS": t,
+        "LINCE_BATCH_THREADS": t,
     }
 
 
@@ -383,7 +384,7 @@ def _serve_kb(args, mmap: bool) -> None:
 def _serve_project(args, mmap: bool) -> None:
     import uvicorn
 
-    from lince.serving.api import create_app, prewarm_mapped
+    from lince.serving.api import create_app, prewarm_mapped, project_batch_engine
 
     over = _overrides(args)
     if args.dense:
@@ -414,7 +415,13 @@ def _serve_project(args, mmap: bool) -> None:
     if mmap:
         prewarm_mapped(kb, dis.s)
     uvicorn.run(
-        create_app(kb, writable=args.writable, serialize=args.serialize, disambiguator=dis),
+        create_app(
+            kb,
+            writable=args.writable,
+            serialize=args.serialize,
+            disambiguator=dis,
+            batch_engine=project_batch_engine(proj, kb, args.profile, dis.s),
+        ),
         host=args.host,
         port=args.port,
     )

@@ -329,9 +329,13 @@ class VersionedEngine:
         return (g, idx, gen, self._build())
 
     def get(self):
+        return self.snapshot()[1]
+
+    def snapshot(self) -> tuple[int, Any]:
+        """``(kb version, engine)`` of one consistent state."""
         kb = self.kb
         kb.refresh()
         g, idx, gen, eng = self._state
         if g is not kb.graph or idx is not kb.index or gen != patches.generation():
             self._state = (g, idx, gen, eng) = self._make()
-        return eng
+        return g.version, eng

@@ -5,6 +5,53 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-10: `POST /disambiguate/batch` links a list of documents against one KB version, on the Rust engine when the profile allows it
+
+Status: active
+
+Issue #70. Route and schema: `{"documents": [{"id"?, "text"}]}` in, `{"kb_version", "results"}`
+out, in input order. Each result is the `/disambiguate` answer plus `id` (default: the position),
+or `{"id", "error": {"status", "detail"}}` with the status the single route would have given
+(400 for malformed marks, 500 for an engine exception in that document). The batch answers 200
+whenever its body is valid, so one bad document never costs the others. `/disambiguate`, `/AGDISTIS`
+and their OpenAPI schemas did not change: compared against `main` before the change, and pinned since
+in `tests/test_snapshots.py::test_openapi_of_the_link_routes`, which pins the batch schema too.
+
+Parallelism: with `--project` (one process or `--workers N`) the server builds a `RustEngine`
+(`engines/annotate.py`, the one `lince annotate` uses), and a batch is one `annotate_batch` call
+on the engine's rayon pool of `LINCE_BATCH_THREADS` threads. Otherwise (`--kb`, profile `quality`,
+a setting the engine refuses, `LINCE_BATCH_ENGINE=python`) the documents run on one thread pool
+over the Python `Disambiguator`, shared by every batch so concurrent batches cannot multiply the
+threads. With `--serialize` or `--no-index` they run one at a time: the read lock, and DuckDB
+refuses concurrent calls on its one connection (a test hit `connection is busy`). One version per
+batch: the Python path calls `kb.refresh()` once and pins that graph; the Rust path takes one
+`VersionedEngine.snapshot()`. The version is reported once and in every result.
+
+Throughput, `bench/batch_throughput.py` (one process, uvicorn on localhost, httpx, batches of 64,
+10 cores, best of 3 (toy) or 2 (testb)). Every batch mode returned the single requests' answers
+(URIs and scores to 6 decimals):
+
+| corpus | N sequential `/disambiguate` | batch, Python pool | batch, Rust | file |
+|---|---|---|---|---|
+| toy project, 220 docs, no KB | 694.5 docs/s | 1299.5 (1.9x) | 34858.2 (50x) | `bench/results/batch_toy.json` |
+| toy, `--threads 1` | 628.4 | 1311.6 (2.1x) | 33836.4 (54x) | `bench/results/batch_toy_t1.json` |
+| AIDA testb, 231 docs, wd5m KB, config D | 73.7 | 77.8 (1.05x) | 772.5 (10.5x) | `bench/results/batch_testb.json` |
+
+The toy numbers moved by a factor of 2 between runs on the shared machine (single 302 to 694
+docs/s); compare the ratios within a run. On the Python path a batch saves the HTTP round trips
+(the same gain with one thread as with ten), but its threads do not help: the request path holds
+the GIL, as in `docs/spikes/2026-12-08-http-concurrency.md`. The Rust path is where the gain is.
+
+Limits (`core.env.BatchEnv`, read at startup, `413` when exceeded): `LINCE_BATCH_MAX_DOCS` (256)
+and `LINCE_BATCH_MAX_CHARS` (1,000,000 characters over all texts). They are checked before any
+parsing. Issue #80 (memory per long document) gets
+its per-document bound in the same class, and the single route can read it too. A body that does
+not fit the schema answers FastAPI's `422`.
+
+Reopen if: the Rust engine's memory next to the Python disambiguator in a server is too much for
+a deployment (`LINCE_BATCH_ENGINE=python` is the way out today), or clients need streaming
+results for batches larger than the limits.
+
 ## 2026-12-10: A new optional feature group gets its own `GROUP_DIGESTS` fingerprint, not a `FEATURE_VERSION` bump
 
 Status: active (amends 2026-12-09 "The feature cache keys on `FEATURE_VERSION`...")

@@ -22,11 +22,12 @@ uv run lince prior build/kg train.jsonl          # p(e|m) from aliases + an anno
 uv run lince train build/kg train.jsonl --dev dev.jsonl
 uv run lince evaluate build/kg test.jsonl --profiles classic,fast
 uv run lince --project build/kg annotate docs.parquet out/   # bulk, partitioned Parquet out
-uv run lince serve --project build/kg --profile fast         # POST /disambiguate
+uv run lince serve --project build/kg --profile fast         # POST /disambiguate, /disambiguate/batch
 uv run lince --kb kb.duckdb delta --add added.nt --remove removed.nt   # a new KB version
 ```
 
-Step by step, config reference, deltas over HTTP and what changes without Wikipedia anchors:
+Step by step, config reference, the HTTP API (one document or a batch), deltas over HTTP and what
+changes without Wikipedia anchors:
 [docs/own-kg.md](docs/own-kg.md). Ablations with `lince experiment`:
 [docs/experiments.md](docs/experiments.md).
 
@@ -44,7 +45,8 @@ The API has no authentication: `-p 8080:8080` would publish it on every interfac
 
 `LINCE_PROJECT` (`/project`), `LINCE_PROFILE` (`fast`), `LINCE_HOST` (`0.0.0.0`), `LINCE_PORT`
 (`8080`) and `LINCE_WORKERS` (`1`) configure it; arguments after the image name are appended to
-`lince serve` (`--writable` needs a read-write mount). The project must be readable by uid
+`lince serve` (`--writable` needs a read-write mount); `LINCE_BATCH_MAX_DOCS` and
+`LINCE_BATCH_MAX_CHARS` bound `POST /disambiguate/batch` ([docs/own-kg.md](docs/own-kg.md)). The project must be readable by uid
 10001. The `dense` extra (torch) is not installed: the `quality` profile's cross-encoder and
 sentence-transformers encoders need it, `hash:` and `minishlab/` (model2vec) encoders do not; a
 model2vec encoder is fetched from the Hugging Face hub on first use unless a cache is mounted

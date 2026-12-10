@@ -201,6 +201,9 @@ def test_project_delta_refresh_and_serve(built, tmp_path, capsys, served):
     [(app, _kw)] = served
     r = TestClient(app).post("/disambiguate", json={"text": "<entity>Santos</entity> venceu."})
     assert r.status_code == 200 and r.json()["kb_version"] == 1
+    docs = [{"text": "<entity>Santos</entity> venceu."}, {"text": "<entity>"}]
+    r = TestClient(app).post("/disambiguate/batch", json={"documents": docs})
+    assert [("error" in x) for x in r.json()["results"]] == [False, True]
 
 
 def test_project_serve_workers(built, served):
@@ -233,6 +236,10 @@ def test_worker_app_reads_the_handover(kb_file, built, tmp_path, served):
     main(["--project", str(root), "--profile", "classic", "serve", "--workers", "2"])
     r = TestClient(app_from_env()).post("/disambiguate", json={"text": "<entity>Santos</entity>"})
     assert r.status_code == 200 and r.json()["entities"]
+    assert os.environ["LINCE_BATCH_THREADS"] == "1"
+    docs = {"documents": [{"text": "<entity>Santos</entity>"}]}
+    r = TestClient(app_from_env()).post("/disambiguate/batch", json=docs)
+    assert r.json()["results"][0]["entities"]
     del os.environ["LINCE_PROJECT"], os.environ["LINCE_KB"]
     with pytest.raises(RuntimeError, match="LINCE_KB or LINCE_PROJECT"):
         app_from_env()

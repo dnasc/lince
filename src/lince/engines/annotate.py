@@ -73,18 +73,27 @@ class _PythonEngine:
             self.pool.shutdown()
 
 
-class _RustEngine:
+class RustEngine:
     name = "rust"
 
     def __init__(self, versioned, threads: int):
         self.versioned, self.threads = versioned, threads
 
     def predict(self, docs: list[Document]) -> list[list[tuple[str | None, float, int | None]]]:
+        return self.predict_versioned(docs)[1]
+
+    def predict_versioned(
+        self, docs: list[Document]
+    ) -> tuple[int, list[list[tuple[str | None, float, int | None]]]]:
+        """The predictions and the KB version of the one engine snapshot that made them all."""
         from lince.engines.rust import annotate_args
 
-        eng = self.versioned.get()
+        version, eng = self.versioned.snapshot()
         out = eng.annotate_batch([annotate_args(d) for d in docs], self.threads)
-        return [[(eng.uri(e) if e >= 0 else None, float(s), None) for e, s in r] for r in out]
+        preds: list[list[tuple[str | None, float, int | None]]] = [
+            [(eng.uri(e) if e >= 0 else None, float(s), None) for e, s in r] for r in out
+        ]
+        return version, preds
 
     def close(self) -> None:
         pass
@@ -182,7 +191,7 @@ def open_engine(
             from lince.engines.rust import VersionedEngine
 
             build = lambda: make_rust_engine(proj, kb, settings, model_dir)  # noqa: E731
-            return _RustEngine(VersionedEngine(kb, build), threads)
+            return RustEngine(VersionedEngine(kb, build), threads)
         except ValueError as exc:
             if engine == "rust":
                 raise ProjectError(f"--engine rust is not possible: {exc}") from exc

@@ -10,9 +10,10 @@ value only fails the command that needs it, with ``EnvError`` naming the variabl
 from __future__ import annotations
 
 import functools
-from typing import Any
+import os
+from typing import Annotated, Any, Literal
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
 _PREFIX = "LINCE_"
@@ -34,6 +35,20 @@ class ThreadsEnv(_Env):
 
 class MmapEnv(_Env):
     mmap: bool = False  # memory-map the index and dense vectors instead of loading them
+
+
+class BatchEnv(_Env):
+    """Limits of ``POST /disambiguate/batch`` (docs/decisions.md, 2026-12-10, batch route)."""
+
+    batch_max_docs: Annotated[int, Field(ge=1)] = 256  # documents per request; more answers 413
+    batch_max_chars: Annotated[int, Field(ge=1)] = (
+        1_000_000  # characters of all texts together; more: 413
+    )
+    batch_threads: Annotated[int, Field(ge=0)] = 0  # documents linked in parallel; 0 = all cores
+    batch_engine: Literal["auto", "rust", "python"] = "auto"  # auto: Rust when the profile allows
+
+    def threads(self) -> int:
+        return self.batch_threads or os.cpu_count() or 1
 
 
 class WorkerEnv(MmapEnv):
