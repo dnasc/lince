@@ -2,6 +2,7 @@
 
 import dataclasses
 import json
+import pickle
 import shutil
 from pathlib import Path
 
@@ -70,16 +71,21 @@ def test_key_changes_with_contents_not_mtime(store, tmp_path, monkeypatch):
     assert store.key(s, store.corpus)[0] == k0
     Path(store.corpus).touch()  # mtime only
     assert store.key(s, store.corpus)[0] == k0
-    # source content
-    src = tmp_path / "src"
-    src.mkdir()
-    for f in cache.SOURCE_FILES:
-        (src / f).parent.mkdir(exist_ok=True)
-        (src / f).write_text("a")
-    monkeypatch.setattr(cache, "SOURCE_ROOT", src)
-    k_src = store.key(s, store.corpus)[0]
-    (src / "ranking/disambiguate.py").write_text("changed")
-    assert store.key(s, store.corpus)[0] != k_src
+    # the extraction code enters as its version and golden digest (tests/test_feature_golden.py),
+    # the KB build as INGEST_VERSION; no source text
+    parts = store.key(s, store.corpus)[1]
+    assert parts["feature_version"] == cache.FEATURE_VERSION and "source" not in parts
+    assert parts["feature_digest"] == cache.FEATURE_DIGESTS[cache.FEATURE_VERSION]
+    v = cache.FEATURE_VERSION
+    monkeypatch.setattr(cache, "FEATURE_DIGESTS", {**cache.FEATURE_DIGESTS, v + 1: "new"})
+    monkeypatch.setattr(cache, "FEATURE_VERSION", v + 1)
+    assert store.key(s, store.corpus)[0] != k0
+    monkeypatch.undo()
+    monkeypatch.setattr(cache, "FEATURE_DIGESTS", {v: "edited in place"})
+    assert store.key(s, store.corpus)[0] != k0  # an overwritten pin still moves the key
+    monkeypatch.undo()
+    monkeypatch.setattr(cache, "INGEST_VERSION", cache.INGEST_VERSION + 1)
+    assert store.key(s, store.corpus)[0] != k0
     monkeypatch.undo()
     # corpus content, KB, candidate-shaping settings, dropout, stage
     Path(store.corpus).write_text('{"id": "e", "text": "y", "mentions": []}\n')
@@ -103,6 +109,49 @@ def test_key_changes_with_contents_not_mtime(store, tmp_path, monkeypatch):
         model_path="m.cbm",
     )
     assert store.key(same, store.corpus)[0] == k1
+
+
+def test_cache_entry_does_not_name_a_module(store):
+    """FEATURE_VERSION survives a move of ``Table``, so the entry must not pickle its module path."""
+    s = Settings()
+    t = store.table(s, store.corpus)
+    names = []
+
+    class Spy(pickle.Unpickler):
+        def find_class(self, module, name):
+            names.append(module)
+            return super().find_class(module, name)
+
+    with store.path(s, store.corpus).open("rb") as f:
+        Spy(f).load()
+    assert names and not [m for m in names if m.split(".")[0] == "lince"]
+    store.stats["hit"] = 0
+    again = store.table(s, store.corpus)
+    assert store.stats["hit"] == 1 and isinstance(again, Table)
+    assert np.array_equal(again.X, t.X) and again.columns == t.columns and again.meta == t.meta
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda raw: raw[: len(raw) // 2],  # truncated
+        lambda raw: b"not a pickle",
+        lambda raw: pickle.dumps({"X": 1}),  # other fields
+        lambda raw: pickle.dumps(["a", "list"]),
+    ],
+)
+def test_an_unreadable_entry_is_a_miss(store, damage):
+    s = Settings()
+    store.table(s, store.corpus)
+    f = store.path(s, store.corpus)
+    f.write_bytes(damage(f.read_bytes()))
+    logged = []
+    store.log = logged.append
+    t = store.table(s, store.corpus)
+    assert store.stats["extract"] == 2 and t.columns
+    assert any("unreadable cache entry" in m for m in logged)
+    store.table(s, store.corpus)
+    assert store.stats["extract"] == 2  # the rewritten entry is read again
 
 
 def test_ablation_variants_reuse_the_superset_table(store, tmp_path):
