@@ -166,6 +166,16 @@ def test_d_groups_match_python(setup):
     compare(kb, s, engine(kb, s, model_dir))  # gnn, types and graph_extra come from the card
 
 
+def test_portable_matmul_matches_python(setup):
+    """The `matrixmultiply` GEMM (used off macOS) gives the typer and tower columns too."""
+    kb, s, model_dir = setup
+    rc.set_opts(accelerate=False)
+    try:
+        compare(kb, s, engine(kb, s, model_dir))
+    finally:
+        rc.set_opts(accelerate=True)
+
+
 def test_ppr_without_iterations_is_the_restart_mass(setup, tmp_path):
     kb, s, model_dir = setup
     s0 = ranker(dataclasses.replace(s, ppr_iters=0), tmp_path / "r0.cbm")

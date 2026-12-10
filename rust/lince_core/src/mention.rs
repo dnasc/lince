@@ -1,6 +1,7 @@
 //! Mention features shared by the GNN context tower and the fine-type MLP: `artefacts.types.mention_texts`
 //! and `encode_mentions` (four L2-normalised model2vec embeddings per mention), and a dense layer.
 
+use crate::matmul::sgemm;
 use crate::npsum::pairwise;
 use model2vec_rs::model::StaticModel;
 
@@ -106,24 +107,11 @@ pub struct Layer {
 }
 
 impl Layer {
+    /// One GEMM over all `n` rows, then the bias added as NumPy's `x @ w + b` does.
     pub fn forward(&self, x: &[f32], n: usize) -> Vec<f32> {
-        let (ni, no) = (self.inp, self.out);
+        let no = self.out;
         let mut y = vec![0f32; n * no];
-        // four rows per pass over the weights
-        for r0 in (0..n).step_by(4) {
-            let rows = (n - r0).min(4);
-            let (head, _) = y[r0 * no..].split_at_mut(rows * no);
-            let mut outs: Vec<&mut [f32]> = head.chunks_mut(no).collect();
-            for k in 0..ni {
-                let wr = &self.w[k * no..(k + 1) * no];
-                for (r, o) in outs.iter_mut().enumerate() {
-                    let xv = x[(r0 + r) * ni + k];
-                    for (oj, &wj) in o.iter_mut().zip(wr) {
-                        *oj += xv * wj;
-                    }
-                }
-            }
-        }
+        sgemm(x, self.w, &mut y, n, self.inp, no);
         for row in y.chunks_mut(no) {
             for (v, &b) in row.iter_mut().zip(self.b) {
                 *v += b;
