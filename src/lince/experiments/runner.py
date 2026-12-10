@@ -50,6 +50,7 @@ from lince.experiments.second_stage import fit_second_stage
 from lince.experiments.spec import Experiment, ExperimentError, Variant
 from lince.features import cache as featcache
 from lince.features.cache import FeatureStore
+from lince.ranking.prune import check_stage1_training
 
 
 @dataclass
@@ -143,7 +144,12 @@ def run_experiment(
     log=print,
     kb=None,
     store: FeatureStore | None = None,
+    allow_in_sample_stage1: bool = False,
 ) -> dict:
+    """``allow_in_sample_stage1`` lifts the stage1 guard (``check_stage1_training``); only
+    ``bench/prune_s1.py run`` sets it, to reproduce the #85 experiment."""
+    for v in exp.variants:
+        check_stage1_training(v.settings, exp.splits.train, allow_in_sample_stage1)
     seeds = list(seeds) if seeds else exp.seeds
     runs_dir = Path(work_dir) / exp.name / "runs"
     runs_dir.mkdir(parents=True, exist_ok=True)

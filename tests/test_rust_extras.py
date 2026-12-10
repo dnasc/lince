@@ -138,7 +138,7 @@ def engine(kb, s, model_dir, **kw):
     )
 
 
-def compare(kb, s, eng):
+def compare(kb, s, eng, min_pairs=2):
     """Feature columns over TEXTS, asserting Rust == Python (pairs, winners, values within D_TOL)."""
     d = Disambiguator(kb, s)
     feats = feature_columns(s)
@@ -152,7 +152,7 @@ def compare(kb, s, eng):
         kept, _ = d._prune(doc, per, seeds, priors)
         d._tl.graph = kb.graph
         pairs, x = d._features(doc, kept, priors, None, {})
-        assert dbg["pairs2"] == pairs and len(pairs) > 1
+        assert dbg["pairs2"] == pairs and len(pairs) >= min_pairs
         mx = np.maximum(mx, np.abs(x - dbg["x2"]).max(0))
         xs.append(x)
         assert [u for u, _ in eng.annotate_uris(text, ments)] == [r.uri for r in d.run(doc)[0]]
@@ -224,20 +224,39 @@ def stage1_settings(s, tmp_path, prune_k):
     return ranker(s1, tmp_path / "ranker_s1.cbm")
 
 
-# prune_k 2 cuts the mentions with more candidates; 50 cuts none, so stage 1 runs for the
+# prune_k 1 cuts every mention with two candidates; 50 cuts none, so stage 1 runs for the
 # columns only (the Rust engine skips it then without the group)
-@pytest.mark.parametrize("prune_k", [2, 50])
+@pytest.mark.parametrize("prune_k", [1, 50])
 def test_stage1_group_matches_python(setup, tmp_path, prune_k):
     kb, s, model_dir = setup
     s1 = stage1_settings(s, tmp_path, prune_k)
     assert feature_columns(s1)[-2:] == STAGE1_COLUMNS
     eng = engine(kb, s1, model_dir, prune_model_path=s1.prune_model_path)
-    cols = compare(kb, s1, eng)
+    cols = compare(kb, s1, eng, min_pairs=1)
     assert np.ptp(cols["stage1_score"]) > 0
     doc = Document.from_annotated("<entity>Qzxv Wplk</entity> said nothing .")  # no candidates
     assert eng.annotate_uris(*annotate_args(doc)) == [(None, 0.0)]
     assert [r.uri for r in Disambiguator(kb, s1).run(doc)[0]] == [None]
-    assert (cols["stage1_gap"] == 0).any() and (cols["stage1_gap"] > 0).any()
+    assert (cols["stage1_gap"] == 0).any() and (cols["stage1_gap"] > 0).any() == (prune_k > 1)
+
+
+def test_stage1_runs_only_when_needed(setup, tmp_path):
+    """Without the group, stage 1 is skipped when no mention has more than prune_k candidates (the
+    engine's prune row counter stays 0); a cut or the group makes it run."""
+    kb, s, model_dir = setup
+    rows = {}
+    for name, k, group in (("off_uncut", 50, False), ("off_cut", 1, False), ("on_uncut", 50, True)):
+        (tmp_path / name).mkdir()
+        s1 = stage1_settings(s, tmp_path / name, k)
+        if not group:
+            s1 = ranker(dataclasses.replace(s1, stage1_score=False), tmp_path / name / "r.cbm")
+        eng = engine(kb, s1, model_dir, prune_model_path=s1.prune_model_path)
+        rc.counters(reset=True)
+        for t in TEXTS:
+            eng.annotate(*annotate_args(Document.from_annotated(t)))
+        rows[name] = rc.counters(reset=True)["prune_rows_total"]
+    assert rows["off_uncut"] == 0 < rows["off_cut"]
+    assert rows["on_uncut"] > 0
 
 
 def test_stage1_group_needs_the_prune_model(setup, tmp_path):

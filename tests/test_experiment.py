@@ -20,6 +20,7 @@ from lince.project.builder import build_project
 from lince.project.project import Project
 from lince.project.training import build_prior, train_project
 from lince.ranking.disambiguate import Settings
+from lince.ranking.prune import check_stage1_training
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
 
@@ -205,6 +206,35 @@ def test_stage1_group_is_a_slice_of_the_same_entry(store, monkeypatch):
     monkeypatch.setitem(cache.GROUP_DIGESTS, "stage1", "changed")
     store.table(on, store.corpus)
     assert len(store.calls) == 3
+
+
+def test_stage1_training_needs_out_of_fold_prune_scores(store, tmp_path):
+    """#87: the stage1 group is refused for training unless the prune model's card declares its
+    scores out-of-fold for the training split; the experiment refuses before touching the KB."""
+    prune = tmp_path / "prune.cbm"
+    card = Path(str(prune) + ".json")
+    s = Settings(prune_model_path=str(prune), stage1_score=True)
+    with pytest.raises(ValueError, match="#87"):
+        check_stage1_training(s, "train")  # no card at all
+    for declared in ({}, {"oof_for": ["testa"]}):
+        card.write_text(json.dumps(declared))
+        with pytest.raises(ValueError, match="'train' in oof_for"):
+            check_stage1_training(s, "train")
+    check_stage1_training(s, "train", allow_in_sample=True)
+    check_stage1_training(dataclasses.replace(s, stage1_score=False), "train")
+    card.write_text(json.dumps({"oof_for": ["train"]}))
+    check_stage1_training(s, "train")
+    card.write_text("{}")
+    exp = parse_experiment(
+        {
+            "name": "x",
+            "base": {"settings": {"prune_model_path": str(prune)}},
+            "variants": ["+stage1"],
+        }
+    )
+    with pytest.raises(ValueError, match="#87"):
+        run_experiment(exp, kb=FakeKB(), store=store, work_dir=tmp_path)
+    assert store.calls == []
 
 
 def test_parse_variants_and_noops():

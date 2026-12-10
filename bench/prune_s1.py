@@ -1,7 +1,9 @@
 """Refit the prune_s1 experiment's rankers from the feature cache, keep them for the latency runs, and
 split the testa change between prune_k 10 and 30 into its parts (issue #85).
 
+    uv run python bench/prune_s1.py run       # the experiment; lince experiment refuses it (#87)
     uv run python bench/prune_s1.py refit
+    uv run python bench/prune_s1.py gaps
     uv run python bench/prune_s1.py perf      # 12 bench/rust_perf.py runs, each loads the KB
     uv run python bench/prune_s1.py latency --source "<how the rust_perf runs were made>"
 
@@ -91,6 +93,55 @@ def correct_by_mention(t: Table, score: np.ndarray, mask=None) -> dict:
     return out
 
 
+def top1_given_gold(t: Table, score: np.ndarray) -> dict:
+    has = ok = 0
+    for lo, hi in zip(*bounds(t), strict=True):
+        if t.y[lo:hi].any():
+            has += 1
+            ok += int(t.y[lo + int(np.argmax(score[lo:hi]))])
+    return {"gold_in_candidates": has, "top1": ok, "acc": round(ok / has, 4)}
+
+
+def gaps(args) -> None:
+    """Top-1 accuracy over the mentions with the gold among the candidates, on the train table (tag
+    dropout 0.3, as both models were fitted), testa and testb at prune_k 10: the stage-1 score alone
+    and the saved rankers (``refit``). The ranker's train-to-testb gap is the reference for the stage-1
+    model's: both mix in-sample fit with the difference between the splits."""
+    from lince.ranking.modelcard import load_catboost
+
+    tabs = find_tables(Path(args.cache), {10})
+    splits = (("train", 0.3), ("testa", 0.0), ("testb", 0.0))
+    out: dict = {"stage1 alone": {}, "rankers": {}}
+    for split, td in splits:
+        t = table(tabs, 10, split, td)
+        out["stage1 alone"][split] = top1_given_gold(t, t.select(["stage1_score"]).ravel())
+    for name in ("D", "Ds1"):
+        for seed in (0, 1, 2):
+            path = Path(args.models) / f"{name}_pk10_s{seed}.cbm"
+            cols = json.loads(path.with_suffix(".cbm.json").read_text())["features"]
+            model = load_catboost(str(path))
+            out["rankers"][f"{name} seed {seed}"] = {
+                split: top1_given_gold(
+                    table(tabs, 10, split, td),
+                    model.predict(
+                        table(tabs, 10, split, td).select(cols), prediction_type="RawFormulaVal"
+                    ),
+                )
+                for split, td in splits
+            }
+    Path(args.out).write_text(json.dumps(out, indent=1))
+    print(json.dumps(out, indent=1))
+
+
+def run(args) -> None:
+    """``lince experiment experiments/prune_s1.yaml`` with the in-sample stage-1 guard (#87) lifted.
+    The override exists only here, to reproduce the #85 run; ``lince experiment`` keeps refusing."""
+    from lince.experiments.runner import run_experiment
+    from lince.experiments.spec import load_experiment
+
+    run_experiment(load_experiment(args.file), allow_in_sample_stage1=True)
+
+
 def stage1_alone(tabs: dict) -> dict:
     """Top-1 accuracy of the stage-1 score alone over the mentions whose gold is among the candidates,
     per table. The prune model was fitted on AIDA train and early-stopped on testa (its card): a gap
@@ -99,17 +150,7 @@ def stage1_alone(tabs: dict) -> dict:
     for pk in (10, 30):
         for split, td in (("train", 0.3), ("testa", 0.0), ("testb", 0.0), ("kore50", 0.0)):
             t = table(tabs, pk, split, td)
-            s1 = t.select(["stage1_score"]).ravel()
-            has = ok = 0
-            for lo, hi in zip(*bounds(t), strict=True):
-                if t.y[lo:hi].any():
-                    has += 1
-                    ok += int(t.y[lo + int(np.argmax(s1[lo:hi]))])
-            out[f"prune_k {pk} {split}"] = {
-                "gold_in_candidates": has,
-                "top1": ok,
-                "acc": round(ok / has, 4),
-            }
+            out[f"prune_k {pk} {split}"] = top1_given_gold(t, t.select(["stage1_score"]).ravel())
     return out
 
 
@@ -260,6 +301,12 @@ def main() -> None:
     r.add_argument("--cache", default=".tmp/featcache")
     r.add_argument("--models", default=".tmp/prune_s1/models")
     r.add_argument("--out", default="experiments/prune_s1/decomposition.json")
+    rn = sub.add_parser("run", help="the experiment, with the in-sample stage-1 guard lifted")
+    rn.add_argument("--file", default="experiments/prune_s1.yaml")
+    gp = sub.add_parser("gaps")
+    gp.add_argument("--cache", default=".tmp/featcache")
+    gp.add_argument("--models", default=".tmp/prune_s1/models")
+    gp.add_argument("--out", default="experiments/prune_s1/train_gaps.json")
     pf = sub.add_parser("perf")
     pf.add_argument("--models", default=".tmp/prune_s1/models")
     pf.add_argument("--dir", default=".tmp/prune_s1")
@@ -270,7 +317,7 @@ def main() -> None:
     lt.add_argument("--source", default="", help="how the runs were made, copied into the output")
     lt.add_argument("--out", default="experiments/prune_s1/latency.json")
     args = ap.parse_args()
-    {"refit": refit, "perf": perf, "latency": latency}[args.cmd](args)
+    {"refit": refit, "run": run, "gaps": gaps, "perf": perf, "latency": latency}[args.cmd](args)
 
 
 if __name__ == "__main__":
