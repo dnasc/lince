@@ -245,7 +245,7 @@ class GnnIndex:
         return cls._cache[key]
 
     def context_vectors(self, x: np.ndarray) -> np.ndarray:
-        """(n, 1024) mention features (etypes.encode_mentions) -> (n, dim) L2-normalised."""
+        """(n, 1024) mention features (artefacts.types.encode_mentions) -> (n, dim) L2-normalised."""
         h = x @ self.tower["w1"] + self.tower["b1"]
         h = 0.5 * h * (1.0 + np.tanh(0.7978845608 * (h + 0.044715 * h**3)))  # gelu (tanh form)
         v = h @ self.tower["w2"] + self.tower["b2"]

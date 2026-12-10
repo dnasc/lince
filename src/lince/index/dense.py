@@ -20,8 +20,8 @@ from pathlib import Path
 
 import numpy as np
 
+from lince.core.document import Document, Mention
 from lince.core.env import MmapEnv, read
-from lince.corpus.nif import Document, Mention
 
 _ENCODERS: dict[str, Encoder] = {}
 _INDEXES: dict[str, DenseIndex] = {}

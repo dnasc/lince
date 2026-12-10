@@ -159,7 +159,7 @@ From Python:
 
 ```python
 from lince.project.project import Project
-from lince.corpus.nif import Document
+from lince.core.document import Document
 
 proj = Project.open("build/kg")
 kb = proj.kb()  # read-only, in-memory index loaded
@@ -243,7 +243,7 @@ output, a CMS table of `(article, span, entity id)`), the job is one conversion 
 
 ```python
 from lince.corpus.format import write_jsonl
-from lince.corpus.nif import Document, Mention
+from lince.core.document import Document, Mention
 
 
 def to_doc(article) -> Document:  # plain text + spans from your CMS

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from lince.core.document import Document, Mention
 from lince.core.settings import Settings
 from lince.core.text import (
     clean_corporation_affix,
@@ -17,7 +18,6 @@ from lince.core.text import (
     ngram_similarity,
     preprocess,
 )
-from lince.corpus.nif import Document, Mention
 from lince.index.dense import DenseIndex
 from lince.kb.store import LABEL, TYPE_OTHER, KnowledgeBase
 

@@ -25,7 +25,7 @@ from lince.features.cache import FEATURE_DIGESTS, FEATURE_VERSION, FeatureStore,
 from lince.features.registry import LEAVES, SECOND_COLUMNS
 from lince.index.candidates import Candidates
 from lince.kb.store import KnowledgeBase
-from lince.project.project import build_project
+from lince.project.builder import build_project
 from lince.project.training import build_prior
 from lince.ranking.disambiguate import Disambiguator
 from lince.ranking.modelcard import load_catboost, model_card_path

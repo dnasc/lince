@@ -45,6 +45,14 @@ PatchHook = Callable[["KnowledgeBase", dict], None]
 ResetHook = Callable[["KnowledgeBase"], None]
 
 
+def ignore_patch(kb: KnowledgeBase, patch: dict) -> None:
+    """Default ``on_patch``: a process that loaded no derived artefacts has none to overlay."""
+
+
+def ignore_reset(kb: KnowledgeBase) -> None:
+    """Default ``on_reset``."""
+
+
 def atomic_write(path: Path, text: str) -> None:
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(text)
@@ -410,7 +418,10 @@ def refresh(kb: KnowledgeBase, on_patch: PatchHook, on_reset: ResetHook) -> bool
                 rec = None
             if rec is None or idx is None:
                 reload(kb)
+                kb._coarse = None
                 on_reset(kb)
+                kb.coarse_types()
+                kb.release_connection()
                 return True
             g = g.apply(
                 add=[tuple(p) for p in rec["add"]],

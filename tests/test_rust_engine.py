@@ -10,7 +10,7 @@ rc = pytest.importorskip("lince_core")
 if not hasattr(rc, "Engine"):
     pytest.skip("lince_core built without the engine module", allow_module_level=True)
 
-from lince.corpus.nif import Document, Mention
+from lince.core.document import Document, Mention
 from lince.engines.rust import make_engine
 from lince.kb.adapters import WIKIDATA
 from lince.kb.store import LABEL, KnowledgeBase

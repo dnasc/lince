@@ -22,14 +22,44 @@ The result is a patch (``patches.apply_patch``) that the delta record carries to
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 
 from lince.artefacts.build import description_rows, fine_type_rows
 from lince.artefacts.patches import pack_rows, write_array
 
+if TYPE_CHECKING:
+    from lince.kb.store import KnowledgeBase
+
 FULL_THRESHOLD = 0.05  # share of entities touched since the last full build that asks for one
+
+
+@dataclass(frozen=True)
+class RefreshTarget:
+    """Where a project keeps each per-entity artefact, and the build parameters a refresh reuses.
+
+    ``coarse_types`` is empty when the project has no coarse types to refresh."""
+
+    dense: Path
+    kge: Path
+    gnn: Path
+    graph: Path
+    types: Path
+    descriptions: Path
+    fine_type_hops: int
+    coarse_types: Mapping[str, Sequence[str]] = field(default_factory=dict)
+
+
+class RefreshedProject(Protocol):
+    def refresh_target(self) -> RefreshTarget: ...
+
+    def record_refresh(
+        self, kb: KnowledgeBase, version: int, mode: str, threshold: float
+    ) -> dict: ...
 
 
 def neighbours(kb, ids: list[int]) -> dict[int, set[int]]:
@@ -91,12 +121,12 @@ def _refresh_neighbour_vectors(d: Path, kb, touched: list[int], n: int, nbrs) ->
     }
 
 
-def _refresh_dense(project, kb, touched: list[int], n: int) -> tuple[dict, dict]:
+def _refresh_dense(target: RefreshTarget, kb, touched: list[int], n: int) -> tuple[dict, dict]:
     from lince.index.dense import encoder
 
-    d = project.path("dense")
+    d = target.dense
     card = json.loads((d / "card.json").read_text())
-    desc = project.path("descriptions")
+    desc = target.descriptions
     tbl = description_rows(kb, desc if desc.exists() else None, "uri", touched)
     ids = np.asarray(touched, dtype=np.int64)
     vec = np.zeros((len(ids), card["dim"]), dtype=np.float16)
@@ -117,8 +147,7 @@ def _refresh_dense(project, kb, touched: list[int], n: int) -> tuple[dict, dict]
     return pack_rows(ids, vec, has), {"rows": len(ids), "encoded": int(tbl.num_rows)}
 
 
-def _refresh_pagerank(project, kb, touched: list[int], n: int) -> tuple[dict, dict]:
-    g = project.path("graph")
+def _refresh_pagerank(g: Path, kb, touched: list[int], n: int) -> tuple[dict, dict]:
     pr = np.load(g / "pagerank.npy")
     card = json.loads((g / "card.json").read_text())
     damping = card["pagerank"]["damping"]
@@ -182,11 +211,10 @@ def _splice_csr(indptr, indices, rows: dict[int, list[int]], n: int):
     return new_ptr, out
 
 
-def _refresh_fine_types(project, kb, touched: list[int], n: int) -> tuple[dict, dict]:
-    t = project.path("types")
+def _refresh_fine_types(t: Path, hops: int, kb, touched: list[int], n: int) -> tuple[dict, dict]:
     vocab = json.loads((t / "vocab.json").read_text())
     indptr, indices = np.load(t / "indptr.npy"), np.load(t / "indices.npy")
-    fresh = fine_type_rows(kb, vocab, project.config.fine_types.hops, touched)
+    fresh = fine_type_rows(kb, vocab, hops, touched)
     cand = set(touched) | set(fresh) | set(np.flatnonzero(np.diff(indptr)).tolist())
     changed = {}
     for e in cand:
@@ -206,11 +234,11 @@ def _refresh_fine_types(project, kb, touched: list[int], n: int) -> tuple[dict, 
     return {"ids": ids, "rows": [changed[i] for i in ids]}, {"rows": len(ids)}
 
 
-def _refresh_coarse(project, kb) -> tuple[dict, dict]:
+def _refresh_coarse(classes: Mapping[str, Sequence[str]], kb) -> tuple[dict, dict]:
     from lince.artefacts.build import build_coarse_types
 
     old = np.array(kb.coarse_types())
-    counts = build_coarse_types(kb, project.config.coarse_types)
+    counts = build_coarse_types(kb, classes)
     new = np.array(kb.coarse_types())
     m = max(len(old), len(new))
     old = np.r_[old, np.zeros(m - len(old), old.dtype)]
@@ -228,8 +256,10 @@ def stale_fraction(kb, full_version: int, n: int) -> float:
     return k / max(n, 1)
 
 
-def refresh_rows(project, kb, version: int, n: int, touched: list[int]) -> tuple[dict, dict]:
-    """Refresh the artefacts of ``project`` for ``touched`` entities; returns (patch, info).
+def refresh_rows(
+    target: RefreshTarget, kb, version: int, n: int, touched: list[int]
+) -> tuple[dict, dict]:
+    """Refresh the artefacts of ``target`` for ``touched`` entities; returns (patch, info).
 
     The files are updated on disk first (in place when the row count does not change, by atomic
     rename when it grows) and the manifest records the version they now describe."""
@@ -237,35 +267,39 @@ def refresh_rows(project, kb, version: int, n: int, touched: list[int]) -> tuple
     info: dict = {}
     touched = sorted(touched)
     nbrs = neighbours(kb, touched)
-    if touched and (project.path("dense") / "vectors.npy").exists():
-        p, info["dense"] = _refresh_dense(project, kb, touched, n)
-        patch.setdefault("rows", {})[str(project.path("dense"))] = p
-    for name in ("kge", "gnn"):
-        d = project.root / name
+    if touched and (target.dense / "vectors.npy").exists():
+        p, info["dense"] = _refresh_dense(target, kb, touched, n)
+        patch.setdefault("rows", {})[str(target.dense)] = p
+    for name, d in (("kge", target.kge), ("gnn", target.gnn)):
         if touched and (d / "vectors.npy").exists():
             p, info[name] = _refresh_neighbour_vectors(d, kb, touched, n, nbrs)
             patch.setdefault("rows", {})[str(d)] = p
-    if touched and (project.path("graph") / "pagerank.npy").exists():
-        p, info["pagerank"] = _refresh_pagerank(project, kb, touched, n)
-        patch.setdefault("pagerank", {})[str(project.path("graph"))] = p
-    if project.manifest.get("artefacts", {}).get("coarse_types") and project.config.coarse_types:
-        patch["coarse"], info["coarse_types"] = _refresh_coarse(project, kb)
-    if touched and (project.path("types") / "vocab.json").exists():
-        p, info["fine_types"] = _refresh_fine_types(project, kb, touched, n)
-        patch.setdefault("types", {})[str(project.path("types"))] = p
+    if touched and (target.graph / "pagerank.npy").exists():
+        p, info["pagerank"] = _refresh_pagerank(target.graph, kb, touched, n)
+        patch.setdefault("pagerank", {})[str(target.graph)] = p
+    if target.coarse_types:
+        patch["coarse"], info["coarse_types"] = _refresh_coarse(target.coarse_types, kb)
+    if touched and (target.types / "vocab.json").exists():
+        p, info["fine_types"] = _refresh_fine_types(
+            target.types, target.fine_type_hops, kb, touched, n
+        )
+        patch.setdefault("types", {})[str(target.types)] = p
     return patch, info
 
 
 class Refresher:
-    """``KnowledgeBase.apply_delta(refresher=...)`` hook: refresh a project's artefacts per delta."""
+    """``KnowledgeBase.apply_delta(refresher=...)`` hook: refresh a project's artefacts per delta.
 
-    def __init__(self, root: str | Path, threshold: float = FULL_THRESHOLD):
-        self.root, self.threshold = Path(root), threshold
+    ``open_project`` reopens the project at every delta, so each one sees the manifest the
+    previous one wrote."""
+
+    def __init__(
+        self, open_project: Callable[[], RefreshedProject], threshold: float = FULL_THRESHOLD
+    ):
+        self.open_project, self.threshold = open_project, threshold
 
     def __call__(self, kb, version: int, n: int, touched: list[int]) -> tuple[dict, dict]:
-        from lince.project.project import Project
-
-        project = Project.open(self.root)
-        patch, info = refresh_rows(project, kb, version, n, touched)
+        project = self.open_project()
+        patch, info = refresh_rows(project.refresh_target(), kb, version, n, touched)
         meta = project.record_refresh(kb, version, "incremental", self.threshold)
         return patch, {"mode": "incremental", "touched": len(touched), "artefacts": info, **meta}

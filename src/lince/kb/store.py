@@ -7,7 +7,7 @@ the ``edges`` table and kept current with deltas between compactions.
 Replaces AGDISTIS's single Lucene index, where every BFS step, redirect check
 and type check was a separate index query.
 
-``KnowledgeBase`` is the facade: tables and connection in ``kbschema``, bulk loading in
+``KnowledgeBase`` is the facade: tables and connection in ``schema``, bulk loading in
 ``ingest``, deltas and the follower log in ``versions``, SQL lookups in ``sql_lookup``.
 """
 
@@ -24,7 +24,6 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
-from lince.artefacts import patches
 from lince.core.text import sql_list
 from lince.graph.csr import GraphVersion
 from lince.index.memindex import MemIndex
@@ -78,11 +77,11 @@ class KnowledgeBase:
         config: Config = Config(),
         read_only: bool = False,
         lock_timeout: float = 0.0,
-        on_patch: PatchHook = patches.apply_patch,
-        on_reset: ResetHook = patches.reset,
+        on_patch: PatchHook = versions.ignore_patch,
+        on_reset: ResetHook = versions.ignore_reset,
     ):
         """``on_patch`` and ``on_reset`` keep this process's derived artefacts in step with
-        the delta log (see ``versions``)."""
+        the delta log (see ``versions``); ``artefacts.patches.attach`` sets both."""
         self.path = str(path)
         self.config = config
         self.on_patch, self.on_reset = on_patch, on_reset

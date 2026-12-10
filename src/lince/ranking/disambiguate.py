@@ -20,9 +20,9 @@ import scipy.sparse as sp
 
 from lince.artefacts.gnn import GNN_FEATURES, GnnIndex
 from lince.artefacts.types import TYPE_FEATURES
+from lince.core.document import Document, Mention
 from lince.core.env import predict_threads
 from lince.core.settings import Settings
-from lince.corpus.nif import Document, Mention
 from lince.features.columns import TAGS, ColumnResources, Columns, mention_groups
 from lince.features.registry import (
     BASE_COLUMNS,

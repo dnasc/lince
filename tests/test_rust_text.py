@@ -1,4 +1,4 @@
-"""Parity of lince_core.text functions with text.py and with DuckDB SQL/hash()."""
+"""Parity of lince_core.text functions with core/text.py and with DuckDB SQL/hash()."""
 
 import random
 from pathlib import Path

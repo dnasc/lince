@@ -3,7 +3,7 @@
 Each function takes an open ``KnowledgeBase`` (or its CSR cache) and writes one artefact plus a
 ``card.json`` with the parameters and the KB fingerprint. They are generic: no Wikidata ids,
 no English. ``scripts/build_dense.py``, ``build_fastrp.py``, ``build_graph_aux.py`` and
-``build_descriptions.py`` are thin wrappers around them, and ``project/project.py`` calls them from a
+``build_descriptions.py`` are thin wrappers around them, and ``project/builder.py`` calls them from a
 declarative config.
 """
 

@@ -3,7 +3,7 @@ import types
 
 import numpy as np
 
-from lince.corpus.nif import Mention
+from lince.core.document import Mention
 from lince.graph.csr import GraphVersion
 from lince.ranking.disambiguate import Disambiguator, Settings, check_model_card
 

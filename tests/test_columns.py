@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from lince.corpus.nif import Document, Mention
+from lince.core.document import Document, Mention
 from lince.features.columns import ColumnResources
 from lince.features.registry import CHEAP_COLUMNS, SECOND_COLUMNS, feature_columns
 from lince.kb.store import KnowledgeBase

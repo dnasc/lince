@@ -41,7 +41,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from lince.corpus.nif import Document, Mention
+from lince.core.document import Document, Mention
 
 TAGS = ("PER", "ORG", "LOC", "MISC")
 

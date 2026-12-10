@@ -1,4 +1,4 @@
-"""One handler per `lince` subcommand; `cli_parser` binds each to its parser."""
+"""One handler per `lince` subcommand; `parser` binds each to its parser."""
 
 from __future__ import annotations
 
@@ -10,7 +10,8 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from lince.corpus.nif import Document
+from lince.artefacts.patches import attach
+from lince.core.document import Document
 from lince.kb.adapters import WIKIDATA, wikidata5m
 from lince.kb.store import ALT, LABEL, Config, KnowledgeBase
 from lince.project.config import ARTEFACTS, ConfigError
@@ -37,7 +38,9 @@ def _kb(args, read_only=False) -> KnowledgeBase:
         return Project.open(args.project).kb(read_only=read_only, load_index=False)
     if not args.kb:
         raise SystemExit("error: give --kb FILE or --project DIR")
-    return KnowledgeBase(args.kb, WIKIDATA if args.wikidata else Config(), read_only=read_only)
+    return attach(
+        KnowledgeBase(args.kb, WIKIDATA if args.wikidata else Config(), read_only=read_only)
+    )
 
 
 def _settings(args) -> Settings:
@@ -91,7 +94,7 @@ def project_command(func: Handler) -> Handler:
 
 @project_command
 def build(args) -> None:
-    from lince.project.project import build_project
+    from lince.project.builder import build_project
 
     only = [x for x in args.only.split(",") if x] if args.only else None
     bad = [x for x in only or [] if x not in ARTEFACTS]
@@ -201,14 +204,15 @@ def features(args) -> None:
     s = None
     if args.card:
         from lince.experiments.config import BaseSpec
-        from lince.experiments.runner import base_settings
+        from lince.experiments.spec import base_settings
 
         s = base_settings(BaseSpec(card=args.card))
     print(registry.write_json(args.out, s))
 
 
 def experiment(args) -> None:
-    from lince.experiments.runner import load_experiment, run_experiment
+    from lince.experiments.runner import run_experiment
+    from lince.experiments.spec import load_experiment
 
     exp = load_experiment(args.file)
     if args.dry_run:
