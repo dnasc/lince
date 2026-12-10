@@ -9,8 +9,9 @@ from fastapi import FastAPI, Form, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
+from lince.artefacts.patches import attach
+from lince.core.document import Document
 from lince.core.env import WorkerEnv, read
-from lince.corpus.nif import Document
 from lince.kb.store import KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
 from lince.serving.deltas import DeltaJobs, DeltaSpec, spec_from_ops, spec_from_paths
@@ -213,8 +214,8 @@ def app_from_env() -> FastAPI:
 
     if not e.kb:
         raise RuntimeError("app_from_env needs LINCE_KB or LINCE_PROJECT")
-    kb = KnowledgeBase(
-        e.kb, WIKIDATA if e.wikidata else Config(), read_only=True, lock_timeout=30.0
+    kb = attach(
+        KnowledgeBase(e.kb, WIKIDATA if e.wikidata else Config(), read_only=True, lock_timeout=30.0)
     )
     kb.load_index(mmap=e.mmap)
     settings = Settings(**e.settings)

@@ -1,4 +1,4 @@
-//! Rust ports of lince.text and of the DuckDB normalisations/hash used to build the index.
+//! Rust ports of lince.core.text and of the DuckDB normalisations/hash used to build the index.
 use numpy::{IntoPyArray, PyArray1};
 use pyo3::prelude::*;
 use pyo3::types::PyList;

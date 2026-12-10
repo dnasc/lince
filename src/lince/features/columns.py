@@ -15,8 +15,8 @@ import numpy as np
 from lince.artefacts.gnn import GnnIndex, gnn_columns
 from lince.artefacts.patches import overlay_pagerank
 from lince.artefacts.types import MentionTyper, TypeIndex, encode_mentions, type_columns
+from lince.core.document import Document
 from lince.core.settings import Settings
-from lince.corpus.nif import Document
 from lince.features.registry import BASE_COLUMNS, CHEAP_COLUMNS, COREF_COLUMNS, feature_columns
 from lince.graph.csr import GraphVersion, coherence, hits, pagerank
 from lince.graph.fastcoh import candidate_coherence, candidate_relation

@@ -2,7 +2,7 @@
 
 import pytest
 
-from lince.corpus.nif import Document
+from lince.core.document import Document
 from lince.kb.store import KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
 

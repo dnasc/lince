@@ -56,6 +56,7 @@ SOURCE_FILES = (
     "kb/ingest.py",
     "kb/versions.py",
     "kb/sql_lookup.py",
+    "core/document.py",
     "corpus/nif.py",
     "corpus/aida.py",
     "corpus/format.py",

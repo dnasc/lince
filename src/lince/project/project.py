@@ -13,78 +13,59 @@ Layout of a project directory::
     work/           triples.parquet (normalised source triples), converted N-Triples
     descriptions.parquet, dense/, kge/, graph/, types/, prior/, models/
 
-See ``docs/own-kg.md`` for the config reference.
+``project.builder`` makes the directory, ``project.refresh`` keeps it in line with deltas, and
+``project.training`` adds the prior and the models. See ``docs/own-kg.md`` for the config
+reference.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import glob
+import functools
 import json
-import shutil
 import time
-from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
-from lince.artefacts.refresh import stale_fraction
-from lince.core.text import sql_str
-from lince.kb.schema import ALT, DISAMB, RDF_TYPE, RDFS_LABEL, REDIRECT, SKOS_ALT, Config
+from lince.artefacts import patches
+from lince.artefacts.refresh import FULL_THRESHOLD, Refresher, RefreshTarget, stale_fraction
+from lince.kb.schema import ALT, Config
 from lince.kb.store import KnowledgeBase
-from lince.project.config import (
-    ARTEFACTS,
-    ConfigError,
-    ProjectConfig,
-    QualityProfile,
-    config_hash,
-    load_config,
-)
+from lince.project.config import ConfigError, ProjectConfig
 
-SCHEMA_VERSION = 1
+PROFILE_NAMES = ("classic", "fast", "quality")
+ARTEFACT_DIRS = {
+    "dense": "dense",
+    "kge": "kge",
+    "gnn": "gnn",
+    "graph": "graph",
+    "types": "types",
+    "descriptions": "descriptions.parquet",
+    "models": "models",
+    "prior": "prior",
+}
 
 
 class ProjectError(RuntimeError):
     """A project is missing an artefact a profile needs (the message says what to run)."""
 
 
-def _file_id(path: Path) -> dict:
-    st = path.stat()
-    out = {"path": str(path), "bytes": st.st_size}
-    if st.st_size <= 256 << 20:
-        from lince.artefacts.build import sha256_file
-
-        out["sha256"] = sha256_file(path)
-    else:
-        out["mtime"] = int(st.st_mtime)
-    return out
+def now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
 
-def _q(values) -> str:
-    return ", ".join(sql_str(v) for v in values) or "''"
+def artefact_path(root: Path, name: str) -> Path:
+    return root / ARTEFACT_DIRS[name]
 
 
-def _lang_ok(lang: str | None) -> str:
-    """SQL predicate keeping literals in ``lang`` (or a regional variant) and untagged ones."""
-    if not lang:
-        return "TRUE"
-    tag = lang.lower()
-    return (
-        f"(lang IS NULL OR lower(lang) = {sql_str(tag)} OR lower(lang) LIKE {sql_str(tag + '-%')})"
-    )
+def write_manifest(root: Path, manifest: dict) -> None:
+    tmp = root / "manifest.json.tmp"
+    tmp.write_text(json.dumps(manifest, indent=1, ensure_ascii=False))
+    tmp.replace(root / "manifest.json")
 
 
 def core_fingerprint(kb: KnowledgeBase) -> dict:
     """KB fingerprint without the prior size: derived artefacts do not depend on ``pem``."""
     return {k: v for k, v in kb.fingerprint().items() if k != "pem"}
-
-
-# ----- project ---------------------------------------------------------------------------------
-@dataclass
-class Step:
-    name: str
-    status: str  # built | skipped | disabled | unavailable
-    seconds: float = 0.0
-    detail: str = ""
 
 
 class Project:
@@ -105,30 +86,17 @@ class Project:
     def open(cls, root: str | Path) -> Project:
         return cls(root)
 
-    # paths
     @property
     def kb_path(self) -> Path:
         return self.root / "kb" / "kb.duckdb"
 
     def path(self, name: str) -> Path:
-        return {
-            "dense": self.root / "dense",
-            "kge": self.root / "kge",
-            "gnn": self.root / "gnn",
-            "graph": self.root / "graph",
-            "types": self.root / "types",
-            "descriptions": self.root / "descriptions.parquet",
-            "models": self.root / "models",
-            "prior": self.root / "prior",
-        }[name]
+        return artefact_path(self.root, name)
 
     def save(self) -> None:
-        self.manifest["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-        tmp = self.root / "manifest.json.tmp"
-        tmp.write_text(json.dumps(self.manifest, indent=1, ensure_ascii=False))
-        tmp.replace(self.root / "manifest.json")
+        self.manifest["updated"] = now()
+        write_manifest(self.root, self.manifest)
 
-    # KB access
     def kb_config(self) -> Config:
         kb = self.config.kb
         return Config(
@@ -144,14 +112,15 @@ class Project:
         mmap: bool = False,
         lock_timeout: float = 0.0,
     ) -> KnowledgeBase:
-        kb = KnowledgeBase(
-            self.kb_path, self.kb_config(), read_only=read_only, lock_timeout=lock_timeout
+        kb = patches.attach(
+            KnowledgeBase(
+                self.kb_path, self.kb_config(), read_only=read_only, lock_timeout=lock_timeout
+            )
         )
         if load_index:
             kb.load_index(mmap=mmap)
         return kb
 
-    # ----- artefact bookkeeping ----------------------------------------------------------------
     def has(self, name: str) -> bool:
         a = self.manifest.get("artefacts", {}).get(name)
         return bool(a) and (self.root / a["path"].split("#")[0]).exists()
@@ -163,7 +132,6 @@ class Project:
     def has_prior(self) -> bool:
         return bool(self.manifest.get("prior"))
 
-    # ----- profiles ----------------------------------------------------------------------------
     def missing(self, profile: str) -> list[str]:
         """Human-readable list of what ``profile`` still needs (empty = ready)."""
         if profile not in PROFILE_NAMES:
@@ -240,11 +208,21 @@ class Project:
         self.check_static(kb, settings)
         dis = Disambiguator(kb, settings)
         if profile == "quality":
+            from lince.ranking.rerank import RerankingDisambiguator, load_cross_encoder
+
             q = self.config.profiles.quality
             if scorer is None and q.cross_encoder:
-                scorer = _load_cross_encoder(q.cross_encoder)
+                scorer = load_cross_encoder(q.cross_encoder)
             if scorer is not None:
-                return RerankingDisambiguator(dis, self, scorer, q)
+                return RerankingDisambiguator(
+                    dis,
+                    scorer,
+                    self.path("descriptions"),
+                    threshold=q.threshold,
+                    weight=q.weight,
+                    k=q.k,
+                    window=q.window,
+                )
             import warnings
 
             warnings.warn(
@@ -267,11 +245,25 @@ class Project:
                         f"run `lince refresh {self.root}` after a delta"
                     )
 
-    def refresher(self, threshold: float | None = None):
+    def refresher(self, threshold: float | None = None) -> Refresher:
         """The ``apply_delta(refresher=...)`` hook that refreshes this project's artefacts per delta."""
-        from lince.artefacts.refresh import FULL_THRESHOLD, Refresher
+        return Refresher(
+            functools.partial(Project.open, self.root),
+            FULL_THRESHOLD if threshold is None else threshold,
+        )
 
-        return Refresher(self.root, FULL_THRESHOLD if threshold is None else threshold)
+    def refresh_target(self) -> RefreshTarget:
+        built_coarse = self.manifest.get("artefacts", {}).get("coarse_types")
+        return RefreshTarget(
+            dense=self.path("dense"),
+            kge=self.path("kge"),
+            gnn=self.path("gnn"),
+            graph=self.path("graph"),
+            types=self.path("types"),
+            descriptions=self.path("descriptions"),
+            fine_type_hops=self.config.fine_types.hops,
+            coarse_types=self.config.coarse_types if built_coarse else {},
+        )
 
     def record_refresh(self, kb: KnowledgeBase, version: int, mode: str, threshold: float) -> dict:
         """Manifest entry for a refresh: the version the artefacts now describe and how stale they are."""
@@ -300,122 +292,11 @@ class Project:
         threshold: float | None = None,
         log=print,
     ) -> dict:
-        """Bring the derived artefacts in line with a KB that changed by deltas.
+        """Bring the derived artefacts in line with a KB that changed by deltas
+        (``project.refresh.refresh_project``)."""
+        from lince.project.refresh import refresh_project
 
-        Incremental by default: only the entities the deltas since the last refresh touched
-        (``artefacts.refresh.refresh_rows``). It becomes a full rebuild of dense, FastRP, graph aux and the
-        types when ``full`` is set, when a delta predates the touched-entity log, or when the
-        entities touched since the last full build exceed ``threshold`` (5% by default) of the
-        KB. The prior is rebuilt from the recorded corpora either way. Learned models are not
-        retrained: a full rebuild changes FastRP vectors, so retrain the ranker after one.
-        """
-        from lince.artefacts.refresh import FULL_THRESHOLD, refresh_rows
-
-        threshold = FULL_THRESHOLD if threshold is None else threshold
-        own = kb is None
-        kb = kb or self.kb(read_only=False, load_index=False)
-        out: dict = {}
-        try:
-            if compact:
-                out["compact"] = kb.compact()
-            from lince.index.dense import _INDEXES
-
-            _INDEXES.clear()
-            head = kb.con.execute("SELECT coalesce(max(version), 0) FROM versions").fetchall()[0][0]
-            n = kb.n_entities()
-            last = self.manifest.get("refresh", {}).get("version")
-            if last is None:
-                last = self.built_version()
-            seen = {
-                r[0]
-                for r in kb.con.execute(
-                    "SELECT DISTINCT version FROM delta_touched WHERE version > ?", [last]
-                ).fetchall()
-            }
-            logged = set(range(last + 1, head + 1)) <= seen
-            frac = stale_fraction(kb, self.manifest.get("refresh", {}).get("full_version", 0), n)
-            if not full and logged and head == last:
-                out["mode"] = "current"
-            elif full or not logged or frac > threshold:
-                out["mode"] = "full"
-                out["reason"] = (
-                    "requested"
-                    if full
-                    else "delta predates the touched log"
-                    if not logged
-                    else f"{frac:.1%} of entities touched"
-                )
-                out.update(self._rebuild_derived(kb))
-            else:
-                touched = [
-                    r[0]
-                    for r in kb.con.execute(
-                        "SELECT DISTINCT entity FROM delta_touched WHERE version > ? AND entity >= 0 ORDER BY 1",
-                        [last],
-                    ).fetchall()
-                ]
-                out["mode"] = "incremental"
-                out["touched"] = len(touched)
-                _patch, info = refresh_rows(self, kb, head, n, touched)
-                out["artefacts"] = info
-            if out["mode"] != "current":
-                meta = self.record_refresh(kb, head, out["mode"], threshold)
-                out["stale_fraction"] = meta["stale_fraction"]
-                out["full_recommended"] = meta["full_recommended"]
-                kb.record_refresh(head, {k: out[k] for k in ("mode", "artefacts") if k in out})
-            srcs = [
-                x["path"]
-                for x in self.manifest.get("prior", {}).get("sources", [])
-                if Path(x["path"]).exists()
-            ]
-        finally:
-            if own:
-                kb.close()
-        from lince.project.training import build_prior
-
-        if self.has_prior() and out["mode"] != "current":
-            out["prior"] = build_prior(self, srcs)["summary"]
-        log(f"refresh: {out}")
-        return out
-
-    def _rebuild_derived(self, kb: KnowledgeBase) -> dict:
-        """Rebuild dense, FastRP, graph aux and the type artefacts from the KB as it is now."""
-        from lince.artefacts.build import (
-            build_coarse_types,
-            build_dense,
-            build_fastrp,
-            build_graph_aux,
-            build_type_index,
-            fold_descriptions,
-        )
-
-        out: dict = {"artefacts": {}}
-        info = out["artefacts"]
-        kb.compact()
-        desc = self.path("descriptions")
-        if desc.exists() or kb.con.execute("SELECT count(*) FROM descriptions").fetchall()[0][0]:
-            info["descriptions"] = fold_descriptions(kb, desc)
-        if self.path("dense").joinpath("vectors.npy").exists() and desc.exists():
-            enc = self.config.encoder
-            card = build_dense(kb, desc, self.path("dense"), enc.model, "uri", max_seq=enc.max_seq)
-            info["dense"] = card["with_description"]
-        if self.path("kge").joinpath("vectors.npy").exists():
-            fr = self.config.fastrp
-            info["kge"] = build_fastrp(kb, self.path("kge"), fr.dim, fr.weights, seed=fr.seed)[
-                "with_edges"
-            ]
-        if self.path("graph").joinpath("pagerank.npy").exists():
-            build_graph_aux(kb.path, self.path("graph"))
-            info["pagerank"] = "recomputed"
-        if self.manifest.get("artefacts", {}).get("coarse_types") and self.config.coarse_types:
-            info["coarse_types"] = build_coarse_types(kb, self.config.coarse_types)
-        if self.path("types").joinpath("vocab.json").exists():
-            info["fine_types"] = build_type_index(
-                kb, self.path("types"), **self.config.fine_types.model_dump()
-            )["vocab"]
-        if self.path("gnn").joinpath("vectors.npy").exists():
-            info["gnn"] = "kept: retrain with scripts/train_gnn.py (needs the SIGN inputs)"
-        return out
+        return refresh_project(self, kb, compact, full, threshold, log)
 
     def built_version(self) -> int:
         """KB version the artefacts were last built or refreshed for, by their fingerprints."""
@@ -484,487 +365,3 @@ class Project:
                 p: ("ready" if not self.missing(p) else self.missing(p)) for p in PROFILE_NAMES
             },
         }
-
-
-PROFILE_NAMES = ("classic", "fast", "quality")
-
-
-# ----- cross-encoder reranking (profile "quality") ----------------------------------------------
-def _load_cross_encoder(name: str):
-    from lince.ranking.rerank import CrossEncoder
-
-    return CrossEncoder(name)
-
-
-class RerankingDisambiguator:
-    """``Disambiguator`` + a cross-encoder over the uncertain mentions.
-
-    A mention is uncertain when the ranker's top score is below ``threshold``. For those, the top
-    ``k`` candidates are scored as (mention in context) x (label: description) and the choice is
-    ``argmax(ranker + weight * ce)`` (``rerank.rerank_choice``). ``scorer.score(pairs)`` returns logits.
-    """
-
-    def __init__(self, dis, project: Project, scorer, params: QualityProfile):
-        self.dis, self.project, self.scorer = dis, project, scorer
-        self.threshold, self.weight = params.threshold, params.weight
-        self.k, self.window = params.k, params.window
-        self.s = dis.s
-        self.kb = dis.kb
-
-    def warm(self) -> None:
-        self.dis.warm()
-
-    def _texts(self, uris: list[str]) -> dict[str, str]:
-        from lince.ranking.rerank import candidate_text
-
-        cur = self.kb.con.cursor()
-        main = dict(
-            cur.execute(
-                "SELECT e.uri, arg_min(l.label, length(l.label)) FROM labels l JOIN entities e ON e.id = l.entity "
-                "WHERE l.kind = 0 AND e.uri IN (SELECT unnest(?::VARCHAR[])) GROUP BY e.uri",
-                [uris],
-            ).fetchall()
-        )
-        desc: dict[str, str] = {}
-        p = self.project.path("descriptions")
-        if p.exists():
-            desc = dict(
-                cur.execute(
-                    f"SELECT uri, text FROM read_parquet({sql_str(p.as_posix())}) WHERE uri IN (SELECT unnest(?::VARCHAR[]))",  # noqa: S608 (constants and sql_str literals)
-                    [uris],
-                ).fetchall()
-            )
-        return {u: candidate_text(main.get(u), desc.get(u)) for u in uris}
-
-    def run(self, doc, graph=None):
-        from lince.ranking.rerank import mention_text, rerank_choice
-
-        results, trace = self.dis.run(doc, graph)
-        todo = [
-            (i, r)
-            for i, r in enumerate(results)
-            if len(r.candidates) > 1 and r.candidates[0][1] < self.threshold
-        ]
-        if not todo:
-            return results, trace
-        top = {i: r.candidates[: self.k] for i, r in todo}
-        texts = self._texts(sorted({u for c in top.values() for u, _ in c}))
-        for i, r in todo:
-            m = r.mention
-            q = mention_text(doc.text, m.start, m.end, self.window)
-            ce = self.scorer.score([(q, texts[u]) for u, _ in top[i]])
-            j = rerank_choice([s for _, s in top[i]], ce, self.weight, self.threshold)
-            if j:
-                r.candidates = [top[i][j]] + [c for k, c in enumerate(r.candidates) if k != j]
-                r.uri, r.score = r.candidates[0]
-        return results, trace
-
-
-# ----- build -----------------------------------------------------------------------------------
-def _expand_files(patterns: Sequence[str], base: Path) -> list[Path]:
-    out: list[Path] = []
-    for pat in patterns:
-        p = pat if Path(pat).is_absolute() else str(base / pat)
-        hits = sorted(glob.glob(p, recursive=True))
-        if not hits:
-            raise ConfigError(f"kb.files: nothing matches {pat!r} (looked in {base})")
-        out += [Path(h) for h in hits]
-    return out
-
-
-def _to_ntriples(files: list[Path], work: Path) -> list[Path]:
-    """N-Triples pass through; Turtle and other RDF syntaxes are converted with rdflib (small KGs)."""
-    out = []
-    for f in files:
-        name = f.name.lower()
-        if name.endswith((".nt", ".nt.gz")):
-            out.append(f)
-            continue
-        from rdflib import Graph
-
-        fmt = {
-            ".ttl": "turtle",
-            ".turtle": "turtle",
-            ".n3": "n3",
-            ".rdf": "xml",
-            ".xml": "xml",
-            ".jsonld": "json-ld",
-            ".json": "json-ld",
-            ".trig": "trig",
-            ".nq": "nquads",
-        }.get(f.suffix.lower())
-        if fmt is None:
-            raise ConfigError(f"{f}: unknown RDF syntax; use .nt, .ttl, .rdf, .jsonld ...")
-        g = Graph()
-        g.parse(str(f), format=fmt)
-        dst = work / "converted" / (f.name + ".nt")
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(g.serialize(format="nt11"), encoding="utf-8")
-        out.append(dst)
-    return out
-
-
-def _mapping_sql(cfg: ProjectConfig, triples: Path) -> str:
-    """Source triples -> the (s, p, o, is_lit) relation the KB ingests: predicates renamed to the
-    KB's canonical ones, excluded predicates and other-language labels dropped."""
-    pr = cfg.predicates
-    lang = cfg.language
-    textual = pr.label + pr.alias + pr.description
-    lang_ok = _lang_ok(lang)
-    case = (
-        f"CASE WHEN p IN ({_q(pr.label)}) THEN '{RDFS_LABEL}' WHEN p IN ({_q(pr.alias)}) THEN '{SKOS_ALT}' "
-        f"WHEN p IN ({_q(pr.type + pr.subclass)}) THEN '{RDF_TYPE}' "
-        f"WHEN p IN ({_q(pr.redirect)}) THEN '{REDIRECT}' WHEN p IN ({_q(pr.disambiguation)}) THEN '{DISAMB}' "
-        f"ELSE p END"
-    )
-    return f"""
-        SELECT s, {case} AS p, o, is_lit FROM read_parquet({sql_str(triples.as_posix())})
-        WHERE p NOT IN ({_q(pr.exclude + pr.description)})
-          AND (NOT is_lit OR p NOT IN ({_q(textual)}) OR {lang_ok})
-          AND NOT (is_lit AND p NOT IN ({_q(textual)}))   -- other literals (dates, numbers) are not used
-          AND NOT (NOT is_lit AND p IN ({_q(pr.label + pr.alias)}))
-    """  # noqa: S608 (constants and sql_str literals)
-
-
-class Builder:
-    def __init__(self, cfg: ProjectConfig, base_dir: Path, root: Path, log=print):
-        self.cfg, self.base, self.root, self.log = cfg, base_dir, root, log
-        self.steps: list[Step] = []
-        root.mkdir(parents=True, exist_ok=True)
-        mf = root / "manifest.json"
-        self.manifest = json.loads(mf.read_text()) if mf.exists() else {}
-
-    # -- manifest helpers
-    def _save(self) -> None:
-        self.manifest.update(
-            schema=SCHEMA_VERSION, config=self.cfg.as_json(), config_hash=config_hash(self.cfg)
-        )
-        tmp = self.root / "manifest.json.tmp"
-        tmp.write_text(json.dumps(self.manifest, indent=1, ensure_ascii=False))
-        tmp.replace(self.root / "manifest.json")
-        (self.root / "config.json").write_text(
-            json.dumps(self.cfg.as_json(), indent=1, ensure_ascii=False)
-        )
-
-    def _fresh(self, name: str, params: dict, kb_fp: dict | None) -> bool:
-        a = self.manifest.get("artefacts", {}).get(name)
-        return bool(
-            a
-            and a.get("params") == params
-            and (kb_fp is None or a.get("kb") == kb_fp)
-            and (self.root / a["path"].split("#")[0]).exists()
-        )
-
-    def _record(
-        self, name: str, path: str, params: dict, kb_fp: dict | None, summary: str, **extra
-    ) -> None:
-        self.manifest.setdefault("artefacts", {})[name] = {
-            "path": path,
-            "params": params,
-            "kb": kb_fp,
-            "summary": summary,
-            "built": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            **extra,
-        }
-        self._save()
-
-    # -- steps
-    def run(self, force: bool = False, only: list[str] | None = None) -> list[Step]:
-        kb = self._kb(force)
-        try:
-            fp = core_fingerprint(kb)
-            for name in ARTEFACTS:
-                wanted = getattr(self.cfg.artefacts, name) and (
-                    only is None or name in only or (name == "descriptions" and "dense" in only)
-                )
-                if not wanted:
-                    self.steps.append(Step(name, "disabled"))
-                    continue
-                t0 = time.time()
-                try:
-                    status, detail = getattr(self, f"_{name}")(kb, fp, force)
-                except _UnavailableError as exc:
-                    status, detail = "unavailable", str(exc)
-                self.steps.append(Step(name, status, round(time.time() - t0, 1), detail))
-                self.log(f"[{name}] {status}{': ' + detail if detail else ''}")
-            if not self.manifest.get("prior"):
-                self._alias_prior(kb)
-        finally:
-            kb.close()
-        self._save()
-        return self.steps
-
-    def _kb(self, force: bool) -> KnowledgeBase:
-        cfg, src = self.cfg, self.cfg.kb
-        files: list[Path] = []
-        if src.source == "ntriples":
-            files = _expand_files(src.files, self.base)
-        params = {
-            "kb": src.model_dump(mode="json"),
-            "predicates": cfg.predicates.model_dump(mode="json"),
-            "language": cfg.language,
-            "sources": [_file_id(f) for f in files],
-        }
-        kb_path = self.root / "kb" / "kb.duckdb"
-        prev = self.manifest.get("kb")
-        if prev and prev.get("params") == params and kb_path.exists() and not force:
-            self.log("[kb] skipped: sources and config unchanged")
-            self.steps.append(Step("kb", "skipped"))
-            return KnowledgeBase(kb_path, Config(src.entity_namespace, src.relation_namespace))
-        t0 = time.time()
-        if prev:  # everything derived from the old entity ids is stale
-            self.log(
-                "[kb] sources or config changed: rebuilding and invalidating downstream artefacts"
-            )
-            for d in ("kb", "dense", "kge", "graph", "types", "prior", "work"):
-                shutil.rmtree(self.root / d, ignore_errors=True)
-            (self.root / "descriptions.parquet").unlink(missing_ok=True)
-            if (self.root / "models").exists():
-                shutil.move(
-                    str(self.root / "models"), str(self.root / f"models.stale-{int(time.time())}")
-                )
-            for k in ("artefacts", "prior", "models", "kb"):
-                self.manifest.pop(k, None)
-        for d in ("kb", "work"):
-            (self.root / d).mkdir(parents=True, exist_ok=True)
-        import duckdb
-
-        triples = self.root / "work" / "triples.parquet"
-        con = duckdb.connect()
-        if src.source == "ntriples":
-            from lince.kb.adapters import ntriples_with_lang
-
-            nts = _to_ntriples(files, self.root / "work")
-            con.execute(
-                f"COPY ({ntriples_with_lang(nts)}) TO {sql_str(triples.as_posix())} (FORMAT parquet)"
-            )
-        else:
-            for stmt in src.setup:
-                con.execute(stmt)
-            cols = {r[0].lower() for r in con.execute(f"DESCRIBE {src.sql}").fetchall()}
-            missing = {"s", "p", "o", "is_lit"} - cols
-            if missing:
-                raise ConfigError(
-                    f"kb.sql must return columns s, p, o, is_lit [, lang]; missing {sorted(missing)}"
-                )
-            lang = "lang" if "lang" in cols else "NULL::VARCHAR AS lang"
-            con.execute(
-                f"COPY (SELECT s, p, o, CAST(is_lit AS BOOLEAN) AS is_lit, {lang} FROM ({src.sql})) "  # noqa: S608 (the project's own ingest SQL)
-                f"TO {sql_str(triples.as_posix())} (FORMAT parquet)"
-            )
-        n_src = con.execute(
-            f"SELECT count(*) FROM read_parquet({sql_str(triples.as_posix())})"  # noqa: S608 (constants and sql_str literals)
-        ).fetchone()[0]
-        con.close()
-        kb = KnowledgeBase(kb_path, Config(src.entity_namespace, src.relation_namespace))
-        stats = kb.ingest_query(_mapping_sql(cfg, triples), note=f"project build {cfg.name}")
-        kb.load_index()
-        stats["source_triples"] = n_src
-        if stats["entities"] == 0 or stats.get("labels", 0) == 0:
-            self.log(
-                "[kb] WARNING: no labels were loaded: check predicates.label and kb.entity_namespace"
-            )
-        self.manifest["kb"] = {
-            "path": "kb/kb.duckdb",
-            "params": params,
-            "stats": stats,
-            "fingerprint": kb.fingerprint(),
-            "built": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            "seconds": round(time.time() - t0, 1),
-        }
-        self._save()
-        self.steps.append(Step("kb", "built", round(time.time() - t0, 1), json.dumps(stats)))
-        self.log(f"[kb] built: {stats}")
-        return kb
-
-    def _descriptions(self, kb, fp, force):
-        desc_preds, lang = self.cfg.predicates.description, self.cfg.language
-        if not desc_preds:
-            raise _UnavailableError("predicates.description is empty: no text for dense vectors")
-        params = {"pred": list(desc_preds), "language": lang}
-        if not force and self._fresh("descriptions", params, None):
-            return "skipped", ""
-        import duckdb
-        import pyarrow as pa
-        import pyarrow.parquet as pq
-
-        from lince.core.text import truncate_description
-
-        triples = (self.root / "work" / "triples.parquet").as_posix()
-        lang_ok = _lang_ok(lang)
-        order = " ".join(f"WHEN p = {sql_str(p)} THEN {i}" for i, p in enumerate(desc_preds))
-        rows = (
-            duckdb.connect()
-            .execute(f"""
-            SELECT s, o FROM (SELECT s, o, row_number() OVER (PARTITION BY s ORDER BY CASE {order} END, length(o) DESC) r
-                              FROM read_parquet({sql_str(triples)}) WHERE is_lit AND p IN ({_q(desc_preds)}) AND {lang_ok}
-                                    AND length(trim(o)) > 0) WHERE r = 1""")  # noqa: S608 (constants and sql_str literals)
-            .fetchall()
-        )
-        out = self.path("descriptions")
-        pq.write_table(
-            pa.table(
-                {
-                    "uri": [r[0] for r in rows],
-                    "text": [truncate_description(r[1].strip()) for r in rows],
-                }
-            ),
-            out,
-        )
-        self._record(
-            "descriptions",
-            "descriptions.parquet",
-            params,
-            None,
-            f"{len(rows)} descriptions",
-            rows=len(rows),
-        )
-        if not rows:
-            raise _UnavailableError(
-                "no description literals matched (check predicates.description / language)"
-            )
-        return "built", f"{len(rows)} entities"
-
-    path = Project.path
-
-    def _dense(self, kb, fp, force):
-        if not (self.root / "descriptions.parquet").exists() or not self.manifest.get(
-            "artefacts", {}
-        ).get("descriptions", {}).get("rows"):
-            raise _UnavailableError("needs descriptions")
-        enc = self.cfg.encoder
-        params = {
-            "model": enc.model,
-            "max_seq": enc.max_seq,
-            "descriptions": self.manifest["artefacts"]["descriptions"]["built"],
-        }
-        if not force and self._fresh("dense", params, fp):
-            return "skipped", ""
-        from lince.artefacts.build import build_dense
-
-        card = build_dense(
-            kb,
-            self.path("descriptions"),
-            self.path("dense"),
-            enc.model,
-            "uri",
-            max_seq=enc.max_seq,
-            log=lambda m: self.log("  " + m),
-        )
-        self._record(
-            "dense",
-            "dense",
-            params,
-            fp,
-            f"{card['with_description']} vectors, {card['model']} dim {card['dim']}",
-            model=card["model"],
-            dim=card["dim"],
-        )
-        return "built", f"{card['with_description']} vectors ({card['model']})"
-
-    def _coarse_types(self, kb, fp, force):
-        ct = self.cfg.coarse_types
-        if not ct:
-            raise _UnavailableError(
-                "coarse_types is empty (map PER/ORG/LOC/MISC to class URIs to enable)"
-            )
-        params = {"classes": {t: list(cs) for t, cs in ct.items()}}
-        if not force and self._fresh("coarse_types", params, fp):
-            return "skipped", ""
-        from lince.artefacts.build import build_coarse_types
-
-        counts = build_coarse_types(kb, ct)
-        self._record(
-            "coarse_types", "kb/kb.duckdb#coarse", params, fp, json.dumps(counts), counts=counts
-        )
-        return "built", json.dumps(counts)
-
-    def _fine_types(self, kb, fp, force):
-        params = self.cfg.fine_types.model_dump(mode="json")
-        if not force and self._fresh("fine_types", params, fp):
-            return "skipped", ""
-        n_types = kb.con.execute("SELECT count(*) FROM types").fetchone()[0]
-        if not n_types:
-            raise _UnavailableError("the KB has no type facts (predicates.type)")
-        from lince.artefacts.build import build_type_index
-
-        card = build_type_index(kb, self.path("types"), **params)
-        self._record(
-            "fine_types",
-            "types",
-            params,
-            fp,
-            f"{card['vocab']} classes, {card['entities_with_types']} typed",
-            vocab=card["vocab"],
-        )
-        return "built", f"{card['vocab']} classes"
-
-    def _fastrp(self, kb, fp, force):
-        fr = self.cfg.fastrp
-        params = fr.model_dump(mode="json")
-        if not force and self._fresh("fastrp", params, fp):
-            return "skipped", ""
-        from lince.artefacts.build import build_fastrp
-
-        card = build_fastrp(kb, self.path("kge"), fr.dim, fr.weights, seed=fr.seed)
-        self._record(
-            "fastrp", "kge", params, fp, f"dim {card['dim']}, {card['with_edges']} connected"
-        )
-        return "built", f"dim {card['dim']}"
-
-    def _graph_aux(self, kb, fp, force):
-        params = {"damping": 0.85}
-        if not force and self._fresh("graph_aux", params, fp):
-            return "skipped", ""
-        from lince.artefacts.build import build_graph_aux
-
-        card = build_graph_aux(kb.path, self.path("graph"))
-        self._record(
-            "graph_aux",
-            "graph",
-            params,
-            fp,
-            f"pagerank {card['pagerank']['iterations']} iterations",
-        )
-        return "built", "pagerank + reverse CSR"
-
-    def _alias_prior(self, kb) -> None:
-        from lince.project.prior import load_prior
-
-        aw = self.cfg.prior.alias_weight
-        out = load_prior(kb, [], self.path("prior") / "prior.parquet", aw)
-        self.manifest["prior"] = {
-            "sources": [],
-            "alias_weight": aw,
-            "stats": out,
-            "summary": f"aliases only: {out['pairs']} pairs",
-            "corpus_sha256": None,
-            "kb": core_fingerprint(kb),
-        }
-        self.log(f"[prior] aliases only: {out['pairs']} (mention, entity) pairs")
-
-
-class _UnavailableError(Exception):
-    pass
-
-
-def build_project(
-    config_path: str | Path,
-    out: str | Path | None = None,
-    force: bool = False,
-    only: list[str] | None = None,
-    log=print,
-) -> tuple[Project, list[Step]]:
-    """Build every artefact the config asks for; reruns skip what is unchanged."""
-    cfg, base = load_config(config_path)
-    root = Path(out) if out else base / cfg.output
-    b = Builder(cfg, base, root.resolve(), log)
-    b.manifest.setdefault("created", time.strftime("%Y-%m-%dT%H:%M:%S%z"))
-    try:
-        from importlib.metadata import version
-
-        b.manifest["lince"] = version("lince")
-    except Exception:  # noqa: BLE001
-        b.manifest["lince"] = "unknown"
-    steps = b.run(force, only)
-    return Project(root), steps

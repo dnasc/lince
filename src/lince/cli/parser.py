@@ -1,4 +1,4 @@
-"""The `lince` argument parser; each subcommand's `func` is its handler in `cli_commands`."""
+"""The `lince` argument parser; each subcommand's `func` is its handler in `commands`."""
 
 from __future__ import annotations
 

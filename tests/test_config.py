@@ -17,13 +17,8 @@ from lince.core import settings as core_settings
 from lince.core.env import EnvError, MmapEnv, ThreadsEnv, WorkerEnv, read
 from lince.core.settings import Settings
 from lince.experiments.config import ExperimentConfig
-from lince.experiments.runner import (
-    ExperimentError,
-    load_experiment,
-    parse_experiment,
-    run_catboost,
-    run_ident,
-)
+from lince.experiments.runner import run_catboost, run_ident
+from lince.experiments.spec import ExperimentError, load_experiment, parse_experiment
 from lince.features import cache as featcache
 from lince.kb.schema import ALT
 from lince.project.config import (

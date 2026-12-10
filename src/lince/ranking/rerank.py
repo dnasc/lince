@@ -3,7 +3,8 @@
 The CatBoost ranker's top score is well calibrated, so a cross-encoder (mention in context x
 candidate description) only needs to run on mentions whose top score is below a threshold.
 This module holds the pure pieces (input formatting, gating, score combination, candidate
-text) plus a thin ``CrossEncoder`` wrapper; nothing here is imported by the core pipeline.
+text), a thin ``CrossEncoder`` wrapper and the ``RerankingDisambiguator`` of the ``quality``
+profile; nothing here is imported by the core pipeline.
 """
 
 from __future__ import annotations
@@ -12,6 +13,9 @@ import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
+
+from lince.core.text import sql_str
 
 START, END = "[START]", "[END]"
 
@@ -135,3 +139,76 @@ class CrossEncoder:
             show_progress_bar=False,
         )
         return [float(x) for x in out]
+
+
+def load_cross_encoder(name: str) -> CrossEncoder:
+    return CrossEncoder(name)
+
+
+class RerankingDisambiguator:
+    """``Disambiguator`` + a cross-encoder over the uncertain mentions.
+
+    A mention is uncertain when the ranker's top score is below ``threshold``. For those, the top
+    ``k`` candidates are scored as (mention in context) x (label: description) and the choice is
+    ``argmax(ranker + weight * ce)`` (``rerank_choice``). ``scorer.score(pairs)`` returns logits.
+    Descriptions come from the ``descriptions`` Parquet file (uri, text) when it exists.
+    """
+
+    def __init__(
+        self,
+        dis,
+        scorer,
+        descriptions: Path,
+        *,
+        threshold: float,
+        weight: float,
+        k: int,
+        window: int,
+    ):
+        self.dis, self.scorer, self.descriptions = dis, scorer, descriptions
+        self.threshold, self.weight, self.k, self.window = threshold, weight, k, window
+        self.s = dis.s
+        self.kb = dis.kb
+
+    def warm(self) -> None:
+        self.dis.warm()
+
+    def _texts(self, uris: list[str]) -> dict[str, str]:
+        cur = self.kb.con.cursor()
+        main = dict(
+            cur.execute(
+                "SELECT e.uri, arg_min(l.label, length(l.label)) FROM labels l JOIN entities e ON e.id = l.entity "
+                "WHERE l.kind = 0 AND e.uri IN (SELECT unnest(?::VARCHAR[])) GROUP BY e.uri",
+                [uris],
+            ).fetchall()
+        )
+        desc: dict[str, str] = {}
+        if self.descriptions.exists():
+            desc = dict(
+                cur.execute(
+                    f"SELECT uri, text FROM read_parquet({sql_str(self.descriptions.as_posix())}) WHERE uri IN (SELECT unnest(?::VARCHAR[]))",  # noqa: S608 (constants and sql_str literals)
+                    [uris],
+                ).fetchall()
+            )
+        return {u: candidate_text(main.get(u), desc.get(u)) for u in uris}
+
+    def run(self, doc, graph=None):
+        results, trace = self.dis.run(doc, graph)
+        todo = [
+            (i, r)
+            for i, r in enumerate(results)
+            if len(r.candidates) > 1 and r.candidates[0][1] < self.threshold
+        ]
+        if not todo:
+            return results, trace
+        top = {i: r.candidates[: self.k] for i, r in todo}
+        texts = self._texts(sorted({u for c in top.values() for u, _ in c}))
+        for i, r in todo:
+            m = r.mention
+            q = mention_text(doc.text, m.start, m.end, self.window)
+            ce = self.scorer.score([(q, texts[u]) for u, _ in top[i]])
+            j = rerank_choice([s for _, s in top[i]], ce, self.weight, self.threshold)
+            if j:
+                r.candidates = [top[i][j]] + [c for k, c in enumerate(r.candidates) if k != j]
+                r.uri, r.score = r.candidates[0]
+        return results, trace

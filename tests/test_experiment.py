@@ -8,19 +8,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from lince.experiments.runner import (
-    ExperimentError,
-    doc_folds,
-    load_experiment,
-    oof_scores,
-    parse_experiment,
-    render_markdown,
-    run_experiment,
-)
+from lince.experiments.report import render_markdown
+from lince.experiments.runner import run_experiment
+from lince.experiments.second_stage import doc_folds, oof_scores
+from lince.experiments.spec import ExperimentError, load_experiment, parse_experiment
 from lince.features import cache
 from lince.features.cache import FeatureStore, Table
 from lince.features.registry import SECOND_COLUMNS, feature_columns, switch_off, switch_on
-from lince.project.project import Project, build_project
+from lince.project.builder import build_project
+from lince.project.project import Project
 from lince.project.training import build_prior, train_project
 from lince.ranking.disambiguate import Settings
 

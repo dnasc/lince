@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from lince.artefacts.types import TypeIndex
-from lince.corpus.nif import Document
+from lince.core.document import Document
 from lince.index.dense import DenseIndex
 from lince.project.project import Project, ProjectError
 from lince.serving.api import create_app
@@ -247,7 +247,7 @@ WORKER = textwrap.dedent(
     import json, sys
     import numpy as np
     from lince.index.dense import DenseIndex
-    from lince.corpus.nif import Document
+    from lince.core.document import Document
     from lince.project.project import Project
 
     proj = Project.open(sys.argv[1])

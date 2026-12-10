@@ -3,7 +3,7 @@
 import random
 from concurrent.futures import ThreadPoolExecutor
 
-from lince.corpus.nif import Document
+from lince.core.document import Document
 from lince.ranking.disambiguate import Disambiguator, Settings
 from tests.test_kb import LABEL as LABEL_P
 from tests.test_kb import R, nt

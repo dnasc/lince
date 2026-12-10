@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from lince.artefacts.gnn import GnnIndex
+import json
+from pathlib import Path
+
 from lince.core.settings import Settings
 
 # settings that change the candidate set or the graph features a ranker was trained on
@@ -42,13 +44,14 @@ def model_card_path(model_path: str) -> str:
     return model_path + ".json"
 
 
+def _artefact_card(path: str | None) -> dict:
+    return json.loads((Path(path) / "card.json").read_text()) if path else {}
+
+
 def check_model_card(
     model_path: str, features: tuple[str, ...], settings: Settings, ignore: tuple[str, ...] = ()
 ) -> dict:
     """Refuse a model whose sidecar card does not match the serving features and settings."""
-    import json
-    from pathlib import Path
-
     card_file = Path(model_card_path(model_path))
     if not card_file.exists():
         raise ValueError(
@@ -85,17 +88,11 @@ def check_model_card(
             f"model trained {'with' if card.get('kge') else 'without'} graph embeddings (kge_path)"
         )
     if card.get("gnn") or settings.gnn_path:
-        now = (
-            GnnIndex.load(settings.gnn_path).card.get("tower_sha256") if settings.gnn_path else None
-        )
+        now = _artefact_card(settings.gnn_path).get("tower_sha256")
         if (card.get("gnn") or {}).get("tower_sha256") != now:
             raise ValueError("gnn embedding / context tower differs from training")
     if card.get("dense_model") or settings.dense_path:
-        now = (
-            json.loads((Path(settings.dense_path) / "card.json").read_text())["model"]
-            if settings.dense_path
-            else None
-        )
+        now = _artefact_card(settings.dense_path).get("model")
         if card.get("dense_model") != now:
             raise ValueError(
                 f"dense encoder differs from training (card {card.get('dense_model')}, now {now})"
@@ -120,7 +117,6 @@ def load_ranker(settings: Settings, features: tuple[str, ...]):
 
 def load_second_ranker(settings: Settings, features: tuple[str, ...]):
     import hashlib
-    from pathlib import Path
 
     if not settings.model2_path:
         raise ValueError("second_pass needs Settings.model2_path")

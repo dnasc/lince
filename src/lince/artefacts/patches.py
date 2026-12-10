@@ -14,9 +14,12 @@ import base64
 import os
 import threading
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from lince.kb.store import KnowledgeBase
 
 
 class PatchedRows:
@@ -210,8 +213,10 @@ def reset(kb) -> None:
     GnnIndex._cache.clear()
     TypeIndex.forget_shared()
     _PAGERANK.clear()
-    kb._coarse = None
     _bump()
-    if kb._released:
-        kb.coarse_types()
-        kb.release_connection()
+
+
+def attach(kb: KnowledgeBase) -> KnowledgeBase:
+    """Make ``kb`` overlay its delta records' refreshed rows on this process's loaded artefacts."""
+    kb.on_patch, kb.on_reset = apply_patch, reset
+    return kb

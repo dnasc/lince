@@ -284,7 +284,7 @@ FOLLOWER = textwrap.dedent(
     import sys
     from lince.ranking.disambiguate import Disambiguator, Settings
     from lince.kb.store import KnowledgeBase
-    from lince.corpus.nif import Document
+    from lince.core.document import Document
 
     kb = KnowledgeBase(sys.argv[1], read_only=True)
     kb.load_index()

@@ -7,10 +7,11 @@ import pyarrow.parquet as pq
 import pytest
 
 from lince.cli.main import main
+from lince.core.document import Document, Mention
 from lince.corpus.format import read_corpus, write_corpus, write_parquet
-from lince.corpus.nif import Document, Mention
 from lince.engines.annotate import annotate_corpus, open_engine, output_schema
-from lince.project.project import Project, ProjectError, build_project
+from lince.project.builder import build_project
+from lince.project.project import Project, ProjectError
 from lince.project.training import build_prior, train_project
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"

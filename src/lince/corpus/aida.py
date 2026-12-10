@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from lince.corpus.nif import Document, Mention
+from lince.core.document import Document, Mention
 
 WIKIDATA_ENTITY = "http://www.wikidata.org/entity/"
 SPLIT_FILES = {

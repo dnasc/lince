@@ -4,7 +4,7 @@ Two ways to point at a knowledge base: ``--kb FILE`` (a DuckDB file, explicit fl
 ``--project DIR --profile classic|fast|quality`` (a directory made by ``lince build``; the
 profile picks settings and artefacts, explicit flags still override it).
 
-The parser lives in ``cli_parser``, one handler per subcommand in ``cli_commands``.
+The parser lives in ``parser``, one handler per subcommand in ``commands``.
 """
 
 from __future__ import annotations

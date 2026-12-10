@@ -17,8 +17,8 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from lince.core.document import Document
 from lince.core.text import label_key
-from lince.corpus.nif import Document
 from lince.kb.store import KnowledgeBase
 
 

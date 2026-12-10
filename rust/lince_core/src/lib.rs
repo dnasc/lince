@@ -20,7 +20,7 @@ fn sl<'a, T: numpy::Element>(a: &'a PyReadonlyArray1<'a, T>) -> PyResult<&'a [T]
 
 type BfsOut = (Vec<i64>, Vec<i8>, Vec<i32>, Vec<i32>);
 
-/// Same semantics as lince.graph.bfs_subgraph for a base graph without deltas.
+/// Same semantics as lince.graph.csr.bfs_subgraph for a base graph without deltas.
 #[pyfunction]
 #[pyo3(signature = (indptr, indices, seeds, max_depth, max_out_degree=None))]
 fn bfs_subgraph<'py>(

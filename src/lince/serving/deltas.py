@@ -141,7 +141,13 @@ def apply_spec(
             return kb.apply_delta(**args)
         # The serving connection is released, so this process (or any other) can write.
         kb.release_connection()
-        w = KnowledgeBase(kb.path, kb.config, lock_timeout=lock_timeout)
+        w = KnowledgeBase(
+            kb.path,
+            kb.config,
+            lock_timeout=lock_timeout,
+            on_patch=kb.on_patch,
+            on_reset=kb.on_reset,
+        )
         try:
             result = w.apply_delta(**args)
         finally:
