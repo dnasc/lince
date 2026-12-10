@@ -268,6 +268,12 @@ def _add_serve_parser(sub: _Sub) -> None:
     p.add_argument("--dense-k", type=int, default=0)
     p.add_argument("--kge", default=None, help="graph embedding dir")
     p.add_argument(
+        "--model-dir",
+        default=None,
+        help="local model2vec directory: the Rust engine of /disambiguate/batch with a dense stage "
+        "(with --project)",
+    )
+    p.add_argument(
         "--writable",
         action="store_true",
         help="enable /kb/delta (and /kb/compact with one worker). One worker holds the "

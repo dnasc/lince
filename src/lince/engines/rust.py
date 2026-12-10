@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import weakref
 from pathlib import Path
 from typing import Any
@@ -315,23 +316,34 @@ class VersionedEngine:
     index object, or refreshed artefact rows (``patches.generation()``), trigger one rebuild (the
     old engine stays valid for requests that already hold it). The writer publishes the graph
     before its refresh computes the rows, so an engine built in between is replaced on the next
-    call. Concurrent callers may both rebuild; the last swap wins and both results are correct for
-    the version they saw.
+    call. Builds are single-flight: concurrent callers that see a stale state wait for one build.
+    ``lazy=True`` defers the first build to the first ``get()``.
     """
 
-    def __init__(self, kb: KnowledgeBase, build=None):
+    def __init__(self, kb: KnowledgeBase, build=None, lazy: bool = False):
         self.kb = kb
         self._build = build or (lambda: make_engine(kb))
-        self._state = self._make()
+        self._lock = threading.Lock()
+        self._state = None if lazy else self._make()
 
     def _make(self):
         g, idx, gen = self.kb.graph, self.kb.index, patches.generation()
         return (g, idx, gen, self._build())
 
+    def _stale(self, state) -> bool:
+        g, idx, gen, _ = state
+        return g is not self.kb.graph or idx is not self.kb.index or gen != patches.generation()
+
     def get(self):
-        kb = self.kb
-        kb.refresh()
-        g, idx, gen, eng = self._state
-        if g is not kb.graph or idx is not kb.index or gen != patches.generation():
-            self._state = (g, idx, gen, eng) = self._make()
-        return eng
+        return self.snapshot()[1]
+
+    def snapshot(self) -> tuple[int, Any]:
+        """``(kb version, engine)`` of one consistent state."""
+        self.kb.refresh()
+        state = self._state
+        if state is None or self._stale(state):
+            with self._lock:
+                state = self._state
+                if state is None or self._stale(state):
+                    state = self._state = self._make()
+        return state[0].version, state[3]

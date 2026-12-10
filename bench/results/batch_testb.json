@@ -1,0 +1,25 @@
+{
+ "corpus": "testb",
+ "docs": 231,
+ "batch_size": 64,
+ "threads": 10,
+ "repeats": 2,
+ "single": {
+  "seconds": 3.435,
+  "docs_per_s": 67.3
+ },
+ "batch_python": {
+  "seconds": 2.986,
+  "docs_per_s": 77.4,
+  "speedup_vs_single": 1.15,
+  "same_answers_as_single": true,
+  "docs_differing": 0
+ },
+ "batch_rust": {
+  "seconds": 0.301,
+  "docs_per_s": 766.3,
+  "speedup_vs_single": 11.4,
+  "same_answers_as_single": true,
+  "docs_differing": 0
+ }
+}
