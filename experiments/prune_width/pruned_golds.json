@@ -1,0 +1,162 @@
+{
+ "pruned_by_d": [
+  "Steve (Q19837)",
+  "John (Q269214)",
+  "David (Q10520)",
+  "Tiger (Q10993)",
+  "Eva (Q40933)",
+  "First Lady (Q24703451)",
+  "Kate (Q42493)",
+  "Harris (Q231286)",
+  "Meijer (Q697779)",
+  "Tivoli (Q699927)"
+ ],
+ "variants": {
+  "base": {
+   "prune_k": 10,
+   "seeds": [
+    {
+     "seed": 0,
+     "correct": {
+      "testa": 4313,
+      "testb": 3972,
+      "kore50": 83,
+      "reuters128": 493
+     },
+     "pruned_golds_reach_ranker": 0,
+     "pruned_golds_linked": 0,
+     "linked": []
+    },
+    {
+     "seed": 1,
+     "correct": {
+      "testa": 4332,
+      "testb": 3994,
+      "kore50": 80,
+      "reuters128": 497
+     },
+     "pruned_golds_reach_ranker": 0,
+     "pruned_golds_linked": 0,
+     "linked": []
+    },
+    {
+     "seed": 2,
+     "correct": {
+      "testa": 4309,
+      "testb": 3970,
+      "kore50": 82,
+      "reuters128": 487
+     },
+     "pruned_golds_reach_ranker": 0,
+     "pruned_golds_linked": 0,
+     "linked": []
+    }
+   ]
+  },
+  "prune_k=20": {
+   "prune_k": 20,
+   "seeds": [
+    {
+     "seed": 0,
+     "correct": {
+      "testa": 4301,
+      "testb": 3986,
+      "kore50": 89,
+      "reuters128": 493
+     },
+     "pruned_golds_reach_ranker": 7,
+     "pruned_golds_linked": 2,
+     "linked": [
+      "Steve",
+      "Meijer"
+     ]
+    },
+    {
+     "seed": 1,
+     "correct": {
+      "testa": 4317,
+      "testb": 3995,
+      "kore50": 86,
+      "reuters128": 486
+     },
+     "pruned_golds_reach_ranker": 7,
+     "pruned_golds_linked": 2,
+     "linked": [
+      "Steve",
+      "Meijer"
+     ]
+    },
+    {
+     "seed": 2,
+     "correct": {
+      "testa": 4308,
+      "testb": 4002,
+      "kore50": 86,
+      "reuters128": 489
+     },
+     "pruned_golds_reach_ranker": 7,
+     "pruned_golds_linked": 2,
+     "linked": [
+      "Steve",
+      "Meijer"
+     ]
+    }
+   ]
+  },
+  "prune_k=30": {
+   "prune_k": 30,
+   "seeds": [
+    {
+     "seed": 0,
+     "correct": {
+      "testa": 4303,
+      "testb": 3993,
+      "kore50": 90,
+      "reuters128": 495
+     },
+     "pruned_golds_reach_ranker": 10,
+     "pruned_golds_linked": 4,
+     "linked": [
+      "Steve",
+      "John",
+      "Eva",
+      "Meijer"
+     ]
+    },
+    {
+     "seed": 1,
+     "correct": {
+      "testa": 4294,
+      "testb": 3982,
+      "kore50": 89,
+      "reuters128": 496
+     },
+     "pruned_golds_reach_ranker": 10,
+     "pruned_golds_linked": 3,
+     "linked": [
+      "Steve",
+      "John",
+      "Meijer"
+     ]
+    },
+    {
+     "seed": 2,
+     "correct": {
+      "testa": 4302,
+      "testb": 3987,
+      "kore50": 88,
+      "reuters128": 487
+     },
+     "pruned_golds_reach_ranker": 10,
+     "pruned_golds_linked": 4,
+     "linked": [
+      "Steve",
+      "John",
+      "Eva",
+      "Meijer"
+     ]
+    }
+   ]
+  }
+ }
+}
