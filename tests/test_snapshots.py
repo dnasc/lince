@@ -524,6 +524,8 @@ def test_features_export(tmp_path, capsys):
             "type_coh",
             "type_coh_gap",
             "type_coh_top",
+            "stage1_score",
+            "stage1_gap",
             "s1",
             "s1_gap",
             "p1",
@@ -575,6 +577,7 @@ def test_features_export(tmp_path, capsys):
             "mw",
             "ppr",
             "tc",
+            "stage1",
             "second_pass",
         ]
     )
@@ -804,6 +807,15 @@ def test_features_export(tmp_path, capsys):
                 "needs": [],
                 "doc": "second-pass features (stage 'second')",
             },
+            "stage1": {
+                "columns": ["stage1_score", "stage1_gap"],
+                "stage": "full",
+                "setting": "stage1_score",
+                "graph_extra_key": None,
+                "artefact": None,
+                "needs": [],
+                "doc": "stage-1 (prune model) score and gap to the mention's best (needs prune_model_path)",
+            },
         }
     )
 
@@ -907,6 +919,7 @@ def test_model_card_accepts_a_matching_card(tmp_path):
             "prune_model_path",
             "search_limit",
             "second_pass",
+            "stage1_score",
             "tcoh_path",
             "team_path",
             "threshold_trigram",

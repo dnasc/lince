@@ -300,6 +300,8 @@ class Columns:
             )
         if self.s.graph_extra:
             cols.update(self._extra_graph_columns(cm, ent, pv, groups, len(per_mention)))
+        if self.s.stage1_score:
+            cols.update(self._stage1_columns(pairs, groups))
         cols.update(
             {
                 "coherence": coh,
@@ -312,6 +314,16 @@ class Columns:
             }
         )
         return pairs, np.column_stack([cols[f] for f in feature_columns(self.s)]).astype(np.float64)
+
+    def _stage1_columns(self, pairs, groups) -> dict[str, np.ndarray]:
+        s1map = getattr(self.tl, "s1", None)
+        if s1map is None:
+            raise ValueError("stage1 columns need the stage-1 scores (Disambiguator._prune)")
+        s1 = np.array([s1map[pr] for pr in pairs], dtype=np.float64)
+        gap = np.empty(len(s1))
+        for lo, hi in groups:
+            gap[lo:hi] = s1[lo:hi].max() - s1[lo:hi]
+        return {"stage1_score": s1, "stage1_gap": gap}
 
     def _kge_columns(
         self, cm: np.ndarray, ent: np.ndarray, pv: np.ndarray, groups, n_m: int

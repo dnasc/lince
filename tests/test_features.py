@@ -132,6 +132,7 @@ def test_group_columns_round_trip():
         doc_context=True,
         gnn_path="g",
         graph_extra=tuple(GROUPS),
+        stage1_score=True,
     )
     cols = F.feature_columns(everything, "second")
     assert set(cols) == F.ALL_COLUMNS and len(cols) == len(F.ALL_COLUMNS)

@@ -303,13 +303,15 @@ def test_aida_testb_combo_d_parity(real_kb, accelerate):
         rc.set_opts(accelerate=True)
 
 
-def combo_d_parity(real_kb):
+def combo_d_parity(real_kb, model: str = COMBO_D) -> tuple[dict, dict, int]:
+    """Rust == Python on AIDA testb for ``model`` (settings from its card): max |diff| and rows off
+    by more than 1e-9 per column, and the number of rows."""
     import dataclasses
 
     from lince.corpus.aida import read_aida
     from lince.engines.rust import annotate_args
 
-    card = json.loads(Path(COMBO_D + ".json").read_text()) if Path(COMBO_D).exists() else {}
+    card = json.loads(Path(model + ".json").read_text()) if Path(model).exists() else {}
     cs = card.get("settings", {})
     paths = ["gnn_path", "type_path", "team_path", "graph_dir", "dense_path", "kge_path"]
     if not card or not all(Path(cs[k]).exists() for k in paths) or not MODEL_DIR.exists():
@@ -321,14 +323,14 @@ def combo_d_parity(real_kb):
     fields = {f.name for f in dataclasses.fields(Settings)}
     kw: dict[str, Any] = {k: tuple(v) if isinstance(v, list) else v for k, v in cs.items()}
     s = Settings(**{k: v for k, v in kw.items() if k in fields})
-    s = dataclasses.replace(s, algorithm="ranker", model_path=COMBO_D, graph_mode="fast")
+    s = dataclasses.replace(s, algorithm="ranker", model_path=model, graph_mode="fast")
     d = Disambiguator(real_kb, s)
     eng = make_engine(
         real_kb,
         dense_path=s.dense_path,
         model_dir=str(MODEL_DIR),
         kge_path=s.kge_path,
-        model_path=COMBO_D,
+        model_path=model,
         prune_model_path=s.prune_model_path,
         prior_k=s.prior_k,
         dense_k=s.dense_k,
@@ -341,7 +343,8 @@ def combo_d_parity(real_kb):
     )
     feats = d.feature_names()
     mx = np.zeros(len(feats))
-    n = 0
+    off = np.zeros(len(feats), dtype=int)
+    n = rows = 0
     for doc in docs:
         text, ments = annotate_args(doc)
         dbg = eng.annotate_debug(text, ments)
@@ -352,13 +355,41 @@ def combo_d_parity(real_kb):
         pairs, x = d._features(doc, kept, priors, None, {})
         assert dbg["pairs2"] == pairs
         if pairs:
-            mx = np.maximum(mx, np.abs(x - dbg["x2"]).max(0))
+            diff = np.abs(x - dbg["x2"])
+            mx = np.maximum(mx, diff.max(0))
+            off += (diff > 1e-9).sum(0)
+            rows += len(pairs)
         res, _ = d.run(doc)
         assert [u for u, _ in eng.annotate_uris(text, ments)] == [r.uri for r in res]
         n += len(res)
     bad = {f: v for f, v in zip(feats, mx, strict=True) if v > D_TOL.get(f, 1e-9)}
     assert not bad, bad
     assert n > 5000
+    return dict(zip(feats, mx, strict=True)), dict(zip(feats, off.tolist(), strict=True)), rows
+
+
+@pytest.mark.parametrize("prune_k", [10, 30])
+def test_aida_testb_stage1_parity(real_kb, tmp_path, prune_k):
+    """Config D plus the stage1 group: a ranker that leans on the stage-1 score, fitted on random rows
+    (the columns are what is compared; the winners follow them). At 30 most mentions are not cut."""
+    from catboost import CatBoost
+
+    from lince.features.registry import STAGE1_COLUMNS
+
+    if not Path(COMBO_D + ".json").exists():
+        pytest.skip("config D model missing")
+    card = json.loads(Path(COMBO_D + ".json").read_text())
+    feats = [*card["features"], *STAGE1_COLUMNS]
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(400, len(feats))) * 3
+    cb = CatBoost({"iterations": 20, "depth": 3, "verbose": False, "allow_writing_files": False})
+    cb.fit(x, x[:, -2] - 0.3 * x[:, -1] + 0.2 * x[:, 0] + rng.normal(size=400) * 0.1)
+    model = str(tmp_path / "d_stage1.cbm")
+    cb.save_model(model)
+    settings = card["settings"] | {"stage1_score": True, "prune_k": prune_k}
+    Path(model + ".json").write_text(json.dumps(card | {"features": feats, "settings": settings}))
+    _, off, rows = combo_d_parity(real_kb, model)
+    assert rows > 30_000 and max(off[c] for c in STAGE1_COLUMNS) <= 10  # a border flip, not a bug
 
 
 def test_engine_refuses_unknown_features(real_kb, tmp_path):

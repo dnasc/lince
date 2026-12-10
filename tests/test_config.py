@@ -222,6 +222,12 @@ base: 52 features, extraction group 4970f6ceac
 prune_k=20: 52 features, extraction group 5986246795
 prune_k=30: 52 features, extraction group a72b734cb1
 """,
+    "prune_s1": """\
+base: 52 features, extraction group 4970f6ceac
+prune_k=10 +stage1: 54 features, extraction group 4970f6ceac
+prune_k=30: 52 features, extraction group a72b734cb1
+prune_k=30 +stage1: 54 features, extraction group a72b734cb1
+""",
 }
 OLD_CATBOOST = {
     "iterations": 1500,
@@ -275,7 +281,7 @@ def test_core_settings_imports_nothing_from_lince():
 def test_default_settings_are_pinned():
     """``Settings`` is the feature-cache key and model cards bind it: no field or default moves."""
     blob = json.dumps(dataclasses.asdict(Settings()), sort_keys=True).encode()
-    assert hashlib.sha256(blob).hexdigest()[:16] == "4d1b765eedabd8e1"
+    assert hashlib.sha256(blob).hexdigest()[:16] == "d40ebb10270ceed9"
 
 
 def test_env_settings(monkeypatch):

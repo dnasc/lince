@@ -1,7 +1,7 @@
 """Content-addressed cache of ranker feature tables, sliced by column.
 
 One entry per (corpus split, tag dropout, stage, everything that changes the CANDIDATES or the values
-of existing columns). Optional feature groups (team, types, gnn, doc_context, graph_extra) only ADD
+of existing columns). Optional feature groups (team, types, gnn, doc_context, graph_extra, stage1) only ADD
 columns, so an entry holds the superset of the groups requested so far and a variant that keeps or
 drops columns reads it by column selection (``Table.select``) instead of re-extracting:
 
@@ -33,7 +33,7 @@ from lince.graph.signals import GROUPS as GRAPH_EXTRA_GROUPS
 from lince.kb.ingest import INGEST_VERSION
 
 # Settings that only add columns (groups); everything else shapes the rows or existing values
-SLICE_FIELDS = ("team_path", "type_path", "gnn_path", "doc_context", "graph_extra")
+SLICE_FIELDS = ("team_path", "type_path", "gnn_path", "doc_context", "graph_extra", "stage1_score")
 # not part of feature extraction at all
 IGNORED_FIELDS = ("drop_features", "model_path", "model2_path", "second_pass")
 # Digest of the extraction output on the golden fixture (tests/test_feature_golden.py), per feature
@@ -42,6 +42,9 @@ IGNORED_FIELDS = ("drop_features", "model_path", "model2_path", "second_pass")
 # refactors would move it, and a miss re-extracts Wikidata5M for hours (decisions.md, 2026-12-09).
 FEATURE_DIGESTS = {1: "d602247909b83b1d"}
 FEATURE_VERSION = max(FEATURE_DIGESTS)
+# Groups the golden digest leaves out, pinned on their own (tests/test_feature_golden.py) and stored as
+# the group's fingerprint in each entry, so a changed value re-extracts only the entries holding it.
+GROUP_DIGESTS = {"stage1": "9a456623b6f10f57"}
 DEFAULT_ROOT = ".tmp/featcache"
 AIDA_SPLITS = ("train", "testa", "testb", "validation", "test")
 
@@ -154,6 +157,7 @@ def merge_slice(a, b):
         type_path=b.type_path or a.type_path,
         gnn_path=b.gnn_path or a.gnn_path,
         doc_context=a.doc_context or b.doc_context,
+        stage1_score=a.stage1_score or b.stage1_score,
         graph_extra=ge,
     )
 
@@ -163,7 +167,9 @@ def group_fps(s) -> dict[str, str | None]:
     out = {}
     for name, g in LEAVES.items():
         if g.setting in SLICE_FIELDS and g.active(s):
-            out[name] = artefact_fp(getattr(s, g.artefact)) if g.artefact else "on"
+            out[name] = (
+                artefact_fp(getattr(s, g.artefact)) if g.artefact else GROUP_DIGESTS.get(name, "on")
+            )
     return out
 
 

@@ -190,6 +190,23 @@ def test_ablation_variants_reuse_the_superset_table(store, tmp_path):
     assert len(store.calls) == n + 1
 
 
+def test_stage1_group_is_a_slice_of_the_same_entry(store, monkeypatch):
+    """Switching the stage1 group on keeps the key (tables without it stay valid); the entry that
+    lacks it is extracted once as the union; a new GROUP_DIGESTS value re-extracts it."""
+    s = Settings(prune_model_path="p.cbm")
+    on = switch_on(s, "stage1")
+    assert on.stage1_score and store.key(on, store.corpus)[0] == store.key(s, store.corpus)[0]
+    store.table(s, store.corpus)
+    t = store.table(on, store.corpus)
+    assert len(store.calls) == 2 and t.columns[-2:] == ("stage1_score", "stage1_gap")
+    store.table(s, store.corpus)
+    store.table(on, store.corpus)
+    assert len(store.calls) == 2
+    monkeypatch.setitem(cache.GROUP_DIGESTS, "stage1", "changed")
+    store.table(on, store.corpus)
+    assert len(store.calls) == 3
+
+
 def test_parse_variants_and_noops():
     raw = {
         "name": "t",
