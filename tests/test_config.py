@@ -228,6 +228,13 @@ prune_k=10 +stage1: 54 features, extraction group 4970f6ceac
 prune_k=30: 52 features, extraction group a72b734cb1
 prune_k=30 +stage1: 54 features, extraction group a72b734cb1
 """,
+    "prune_s1_oof": """\
+base: 52 features, extraction group 4970f6ceac
+prune_k=10 oof: 52 features, extraction group 4970f6ceac+oof:data/kb/prune_potion_oof
+prune_k=10 oof +stage1: 54 features, extraction group 4970f6ceac+oof:data/kb/prune_potion_oof
+prune_k=30 oof: 52 features, extraction group a72b734cb1+oof:data/kb/prune_potion_oof
+prune_k=30 oof +stage1: 54 features, extraction group a72b734cb1+oof:data/kb/prune_potion_oof
+""",
 }
 OLD_CATBOOST = {
     "iterations": 1500,

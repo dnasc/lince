@@ -1,0 +1,40 @@
+{
+ "stage1_alone_top1_given_gold": {
+  "prune_k 10": {
+   "train (oof, tag dropout 0.3)": 0.9143,
+   "testa": 0.9009,
+   "testb": 0.8553
+  },
+  "prune_k 30": {
+   "train (oof, tag dropout 0.3)": 0.9115,
+   "testa": 0.899,
+   "testb": 0.8507
+  }
+ },
+ "stage1_importance": {
+  "prune_k=10 oof +stage1 seed 0": {
+   "stage1_score": 3.28,
+   "stage1_gap": 7.25
+  },
+  "prune_k=10 oof +stage1 seed 1": {
+   "stage1_score": 3.72,
+   "stage1_gap": 7.83
+  },
+  "prune_k=10 oof +stage1 seed 2": {
+   "stage1_score": 4.08,
+   "stage1_gap": 10.53
+  },
+  "prune_k=30 oof +stage1 seed 0": {
+   "stage1_score": 2.58,
+   "stage1_gap": 6.37
+  },
+  "prune_k=30 oof +stage1 seed 1": {
+   "stage1_score": 4.62,
+   "stage1_gap": 15.83
+  },
+  "prune_k=30 oof +stage1 seed 2": {
+   "stage1_score": 4.46,
+   "stage1_gap": 14.32
+  }
+ }
+}

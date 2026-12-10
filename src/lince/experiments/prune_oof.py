@@ -27,6 +27,20 @@ def _sha256(path: str | Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def _fold_card(pcard: dict, parent: str, path: Path, fold: int, folds: int, train: dict) -> dict:
+    """A fold model's card: the parent's features and settings, so ``load_prune_model`` accepts it."""
+    keep = ("features", "stage", "settings", "kb", "dense_model", "kge")
+    return {
+        **{k: pcard.get(k) for k in keep},
+        "prune_model_sha256": None,
+        "parent_sha256": _sha256(parent),
+        "fold": fold,
+        "folds": folds,
+        "train": train,
+        "sha256": _sha256(path),
+    }
+
+
 def fit_bundle(
     train: Table,
     parent: str,
@@ -61,16 +75,9 @@ def fit_bundle(
         oof[~keep] = model.predict(x[~keep], prediction_type="RawFormulaVal")
         path = out / f"fold{f}.cbm"
         model.save_model(str(path))
-        card = {
-            **{k: pcard.get(k) for k in ("features", "stage", "settings", "kb", "dense_model", "kge")},
-            "prune_model_sha256": None,
-            "parent_sha256": _sha256(parent),
-            "fold": f,
-            "folds": folds,
-            "train": {"data": f"{split} without fold {f}", "pairs": int(keep.sum()),
-                      "iterations": iterations, "early_stopping": None, **params},
-            "sha256": _sha256(path),
-        }  # fmt: skip
+        train_info = {"data": f"{split} without fold {f}", "pairs": int(keep.sum()),
+                      "iterations": iterations, "early_stopping": None, **params}  # fmt: skip
+        card = _fold_card(pcard, parent, path, f, folds, train_info)
         Path(model_card_path(str(path))).write_text(json.dumps(card, indent=1))
         models.append(path.name)
     bundle = {

@@ -5,6 +5,26 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-10: Out-of-fold stage-1 scores come from a fold bundle that the guard accepts; the stage1 group stays off pending the owner
+
+Status: active (extends 2026-12-10 "The stage1 ranker group stays in the code, off, ...")
+
+#87 (`docs/spikes/2026-12-10-prune-s1-oof.md`):
+
+- `scripts/train_prune_oof.py` refits the shipped prune model's recipe on 4 of 5 document folds of AIDA
+  train, with a fixed 1280 trees and no early stopping on testa. It writes `data/kb/prune_potion_oof/`, whose
+  `card.json` declares `oof_for: [train]` and `parent_sha256`.
+- An experiment variant with `prune_oof:` takes each training document's rows (the `prune_k` cut and the
+  stage1 columns) from the fold model that held it out. `check_stage1_training` accepts such a variant only
+  if the bundle was fitted for the variant's prune model.
+- Result, `experiments/prune_s1_oof.yaml`: the rule chooses `prune_k=10 oof +stage1` on testa (92.38 ± 0.10
+  against 91.97 ± 0.26). Its testb is 89.10 ± 0.27 against 90.02 ± 0.30, lower in every seed. The in-sample
+  cost of #85 (-1.86 testb) is halved, not removed.
+- The shipped default stays config D without the group until the owner decides.
+
+Reopen if: the owner ships the group, or a prune model that was not early-stopped on testa changes the testb
+picture.
+
 ## 2026-12-10: A new optional feature group gets its own `GROUP_DIGESTS` fingerprint, not a `FEATURE_VERSION` bump
 
 Status: active (amends 2026-12-09 "The feature cache keys on `FEATURE_VERSION`...")
