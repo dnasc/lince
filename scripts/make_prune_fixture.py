@@ -18,7 +18,7 @@ from pathlib import Path
 from catboost import CatBoost, Pool
 
 from lince.features.cache import FeatureStore
-from lince.project.project import build_project
+from lince.project.builder import build_project
 
 ROOT = Path(__file__).resolve().parent.parent
 TOY = ROOT / "examples" / "toy_kg"
