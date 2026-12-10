@@ -4,11 +4,14 @@ before the graph step."""
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 from pathlib import Path
 
 from lince.core.settings import Settings
 from lince.ranking.modelcard import check_model_card, load_catboost, model_card_path
+
+OOF_BUNDLE_CARD = "card.json"
 
 # stage 1 runs before the graph step: graph settings don't bind it
 PRUNE_UNBOUND_SETTINGS = (
@@ -74,22 +77,42 @@ def keep_best(
     return kept, [e for e in seeds if e in keep]
 
 
+def oof_bundle_card(bundle: str) -> dict:
+    """The card of a bundle of fold prune models (``scripts/train_prune_oof.py``)."""
+    path = Path(bundle) / OOF_BUNDLE_CARD
+    if not path.exists():
+        raise ValueError(f"{path} missing: build the bundle with scripts/train_prune_oof.py")
+    return json.loads(path.read_text())
+
+
 def check_stage1_training(
-    settings: Settings, train_split: str, allow_in_sample: bool = False
+    settings: Settings,
+    train_split: str,
+    allow_in_sample: bool = False,
+    prune_oof: str | None = None,
 ) -> None:
     """Refuse to train a ranker on the stage1 columns when the prune model's scores are in-sample on
-    the training split (#87). The prune model's card declares the splits its scores are out-of-fold
-    for in ``oof_for`` (split names as the experiment's ``splits.train`` gives them). Serving a model
-    that has the columns is not checked."""
+    the training split (#87). The card that declares the splits its scores are out-of-fold for, in
+    ``oof_for`` (split names as the experiment's ``splits.train`` gives them), is the prune model's,
+    or with ``prune_oof`` the card of the fold bundle, which must be fitted for that prune model.
+    Serving a model that has the columns is not checked."""
     if not settings.stage1_score or allow_in_sample:
         return
     card = {}
-    if settings.prune_model_path and Path(model_card_path(settings.prune_model_path)).exists():
+    if prune_oof:
+        card = oof_bundle_card(prune_oof)
+        parent = settings.prune_model_path
+        sha = hashlib.sha256(Path(parent).read_bytes()).hexdigest() if parent else None
+        if card.get("parent_sha256") != sha:
+            raise ValueError(
+                f"prune_oof {prune_oof} was fitted for another prune model than {parent}"
+            )
+    elif settings.prune_model_path and Path(model_card_path(settings.prune_model_path)).exists():
         card = json.loads(Path(model_card_path(settings.prune_model_path)).read_text())
     if train_split not in card.get("oof_for", []):
         raise ValueError(
             f"stage1_score: the prune model's card does not list {train_split!r} in oof_for, so its "
             "scores may be in-sample on the ranker's training rows (#87; the group cost about 2 "
-            "testb points in docs/spikes/2026-12-10-prune-s1.md). Train the prune model "
-            "out-of-fold for that split and declare it in its card."
+            "testb points in docs/spikes/2026-12-10-prune-s1.md). Train with a bundle of fold "
+            "models (prune_oof, scripts/train_prune_oof.py) that declares that split."
         )

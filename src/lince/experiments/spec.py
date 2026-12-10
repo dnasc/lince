@@ -39,6 +39,7 @@ class Variant:
     second: tuple[
         str, ...
     ] = ()  # SECOND_COLUMNS the second-stage model adds (empty: no second stage)
+    prune_oof: str | None = None  # bundle of fold prune models for the train split's table
 
 
 @dataclass
@@ -111,6 +112,9 @@ def _parse_variant(item: VariantSpec, base, artefacts) -> Variant:
     if item.settings:
         s = dataclasses.replace(s, **{k: _tuple(v) for k, v in item.settings.items()})
     s = apply_ops(s, ops, artefacts)
+    if item.prune_oof and not s.prune_model_path:
+        raise ExperimentError(f"variant {name!r}: prune_oof needs prune_model_path")
+    oof = f"+oof:{item.prune_oof}" if item.prune_oof else ""
     return Variant(
         name,
         s,
@@ -118,8 +122,9 @@ def _parse_variant(item: VariantSpec, base, artefacts) -> Variant:
         item.loss,
         item.catboost.model_dump(exclude_none=True),
         feature_columns(s),
-        extraction=extraction_id(s),
+        extraction=extraction_id(s) + oof,
         second=_parse_second(item.second_pass, name),
+        prune_oof=item.prune_oof,
     )
 
 
