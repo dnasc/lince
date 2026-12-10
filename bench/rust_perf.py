@@ -2,6 +2,7 @@
 
     PYTHONPATH=src:.tmp/pylib python bench/rust_perf.py --tag step3 --ref .tmp/ref.pkl [--save-ref]
         [--threads 1,4,8] [--repeats 3] [--profile] [--batch] [--stream] [--no-parity]
+        [--model data/kb/ranker_combo_D_s0.cbm --prune-k 10]
 
 * parity: ``annotate_debug`` on AIDA testb vs a reference pickle written with --save-ref by the baseline build
   (identical pairs/kept/best, max |dx1|, |dx2|, |dscore|).
@@ -28,7 +29,7 @@ from lince.kb.adapters import WIKIDATA
 from lince.kb.store import KnowledgeBase
 
 
-def build(kb, model="data/kb/ranker_team_yeti.cbm", **extra):
+def build(kb, model="data/kb/ranker_team_yeti.cbm", prune_k=10, **extra):
     return make_engine(
         kb,
         dense_path="data/kb/dense/potion-base-8M",
@@ -42,7 +43,7 @@ def build(kb, model="data/kb/ranker_team_yeti.cbm", **extra):
         dense_pop=0.05,
         dense_gate=0.9,
         context_chars=150,
-        prune_k=10,
+        prune_k=prune_k,
         max_out_degree=200,
         **extra,
     )
@@ -313,11 +314,12 @@ def main() -> None:
         help="per thread count: --repeats cold-cache passes, wall and stage seconds (min/median/max)",
     )
     ap.add_argument("--json", default=None)
+    ap.add_argument("--prune-k", type=int, default=10)
     args = ap.parse_args()
     print("core:", core.__file__, "load:", [round(x, 1) for x in os.getloadavg()], flush=True)
     kb = KnowledgeBase("data/kb/wd5m.duckdb", WIKIDATA, read_only=True)
     kb.load_index()
-    eng = build(kb, args.model)
+    eng = build(kb, args.model, args.prune_k)
     if args.no_cache and hasattr(eng, "set_cache"):
         eng.set_cache(False)
     docs = read_aida("testb")

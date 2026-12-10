@@ -217,6 +217,11 @@ base: 52 features, extraction group 4970f6ceac
 +second_pass: 52 features, extraction group 4970f6ceac
 +second_cheap: 52 features, extraction group 4970f6ceac
 """,
+    "prune_width": """\
+base: 52 features, extraction group 4970f6ceac
+prune_k=20: 52 features, extraction group 5986246795
+prune_k=30: 52 features, extraction group a72b734cb1
+""",
 }
 OLD_CATBOOST = {
     "iterations": 1500,

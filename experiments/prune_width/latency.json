@@ -1,0 +1,146 @@
+{
+ "source": "bench/rust_perf.py --model .tmp/prune_width/models/D_pk{k}_s0.cbm --prune-k {k} --threads 1 --repeats 3 --profile --no-parity (round 1 also --threads 1,8); AIDA testb (231 docs), Rust engine, 1 thread, cold-cache profile; rounds in the orders 10-20-30, 30-20-10, 10-30-20 on a shared machine (load 6-11); round 2 of prune_k 30 ran under contention (16 docs/s against about 70)",
+ "stage2_stages": [
+  "s2_features",
+  "s2_coherence",
+  "s2_kge",
+  "s2_other_cols",
+  "s2_gbdt"
+ ],
+ "rounds": {
+  "10": [
+   {
+    "stage2_ms_doc": 8.02,
+    "total_ms_doc": 10.925,
+    "s1_prune_ms_doc": 0.738,
+    "docs_s_1thread_cold": 69.2,
+    "loadavg": [
+     10.6,
+     10.3,
+     9.0
+    ]
+   },
+   {
+    "stage2_ms_doc": 6.98,
+    "total_ms_doc": 10.035,
+    "s1_prune_ms_doc": 0.646,
+    "docs_s_1thread_cold": 102.4,
+    "loadavg": [
+     5.9,
+     7.9,
+     8.4
+    ]
+   },
+   {
+    "stage2_ms_doc": 6.67,
+    "total_ms_doc": 9.191,
+    "s1_prune_ms_doc": 0.612,
+    "docs_s_1thread_cold": 104.5,
+    "loadavg": [
+     5.1,
+     7.2,
+     8.1
+    ]
+   }
+  ],
+  "20": [
+   {
+    "stage2_ms_doc": 9.67,
+    "total_ms_doc": 12.347,
+    "s1_prune_ms_doc": 0.655,
+    "docs_s_1thread_cold": 79.8,
+    "loadavg": [
+     10.5,
+     10.3,
+     9.0
+    ]
+   },
+   {
+    "stage2_ms_doc": 9.23,
+    "total_ms_doc": 12.027,
+    "s1_prune_ms_doc": 0.61,
+    "docs_s_1thread_cold": 71.3,
+    "loadavg": [
+     10.2,
+     9.8,
+     9.0
+    ]
+   },
+   {
+    "stage2_ms_doc": 8.92,
+    "total_ms_doc": 11.568,
+    "s1_prune_ms_doc": 0.595,
+    "docs_s_1thread_cold": 89.6,
+    "loadavg": [
+     8.1,
+     7.8,
+     8.2
+    ]
+   }
+  ],
+  "30": [
+   {
+    "stage2_ms_doc": 11.4,
+    "total_ms_doc": 14.024,
+    "s1_prune_ms_doc": 0.296,
+    "docs_s_1thread_cold": 71.0,
+    "loadavg": [
+     8.9,
+     9.9,
+     9.0
+    ]
+   },
+   {
+    "stage2_ms_doc": 26.34,
+    "total_ms_doc": 44.973,
+    "s1_prune_ms_doc": 0.409,
+    "docs_s_1thread_cold": 16.0,
+    "loadavg": [
+     7.7,
+     9.4,
+     8.8
+    ]
+   },
+   {
+    "stage2_ms_doc": 11.09,
+    "total_ms_doc": 13.802,
+    "s1_prune_ms_doc": 0.3,
+    "docs_s_1thread_cold": 70.4,
+    "loadavg": [
+     9.5,
+     8.0,
+     8.3
+    ]
+   }
+  ]
+ },
+ "median": {
+  "10": {
+   "stage2_ms_doc": 6.98,
+   "total_ms_doc": 10.04,
+   "docs_s_1thread_cold": 102.4
+  },
+  "20": {
+   "stage2_ms_doc": 9.23,
+   "total_ms_doc": 12.03,
+   "docs_s_1thread_cold": 79.8
+  },
+  "30": {
+   "stage2_ms_doc": 11.4,
+   "total_ms_doc": 14.02,
+   "docs_s_1thread_cold": 70.4
+  }
+ },
+ "paired_stage2_vs_prune_k_10_pct": {
+  "20": [
+   21,
+   32,
+   34
+  ],
+  "30": [
+   42,
+   277,
+   66
+  ]
+ }
+}
