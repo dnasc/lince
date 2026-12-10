@@ -87,6 +87,9 @@ class VariantSpec(_Spec):
     loss: str | None = None
     catboost: CatBoostOverrides = CatBoostOverrides()
     second_pass: bool | tuple[str, ...] = False
+    prune_oof: str | None = (
+        None  # fold prune models for the train split (scripts/train_prune_oof.py)
+    )
 
     @model_validator(mode="before")
     @classmethod

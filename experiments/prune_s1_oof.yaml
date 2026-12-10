@@ -1,0 +1,37 @@
+name: prune_s1_oof
+description: >
+  prune_s1 (#85) with out-of-fold stage-1 for the training rows (issue #87). The train table of each
+  "oof" variant is built document by document from the extraction with the fold prune model that held
+  the document out (data/kb/prune_potion_oof, scripts/train_prune_oof.py: 5 document folds over AIDA
+  train, the shipped prune model's recipe with its tree count, no early stopping). That model gives both
+  the prune_k cut and the stage1 columns, as the shipped model does for an unseen document at serving
+  time. Early-stopping (testa) and report tables use the shipped model, data/kb/prune_potion.cbm.
+  Choice rule, fixed before the run: best mean testa over seeds; among the variants whose mean testa is
+  within one seed sd (sample sd of the best variant) of the best, choose the simplest, in this order:
+  base (prune_k 10, 52 columns, shipped cut) < prune_k=10 oof < prune_k=10 oof +stage1 < prune_k=30 oof
+  < prune_k=30 oof +stage1. A stage1 variant that is chosen is reported; the shipped default changes
+  only by the owner's decision.
+kb: data/kb/wd5m.duckdb
+wikidata: true
+base:
+  card: data/kb/ranker_combo_D_s0.cbm   # config D, prune_k 10 (the control)
+variants:
+  - name: prune_k=10 oof
+    prune_oof: data/kb/prune_potion_oof
+  - name: prune_k=10 oof +stage1
+    change: +stage1
+    prune_oof: data/kb/prune_potion_oof
+  - name: prune_k=30 oof
+    settings: {prune_k: 30}
+    prune_oof: data/kb/prune_potion_oof
+  - name: prune_k=30 oof +stage1
+    settings: {prune_k: 30}
+    change: +stage1
+    prune_oof: data/kb/prune_potion_oof
+seeds: [0, 1, 2]
+splits:
+  train: train
+  select: testa
+  report: [testb, kore50, reuters128]
+catboost: {iterations: 1500, depth: 6, learning_rate: 0.05, loss: YetiRank, od_wait: 100, threads: 8}
+tag_dropout: 0.3

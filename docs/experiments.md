@@ -110,6 +110,17 @@ train, as serving does. Tables then show the second-stage accuracy (the row), th
 latency added per document (`second_columns` + second model on the cached rows of testb). A run costs
 `second_folds + 2` CatBoost fits per seed.
 
+## Out-of-fold stage 1
+
+The `stage1` group (the prune model's score and gap) is refused for training unless its scores are out-of-fold on
+the training rows (`ranking.prune.check_stage1_training`, decisions.md, 2026-12-10). A variant with
+`prune_oof: <dir>` gets them from a bundle of fold prune models (`scripts/train_prune_oof.py`: the shipped prune
+model's recipe refitted on 4 of 5 document folds of the train split). Its train table is built document by
+document from the extraction with the fold model that held the document out (`experiments.prune_oof.oof_table`),
+so both the `prune_k` cut and the stage1 columns come from that model. The early-stopping and report tables keep
+the shipped prune model, as serving does. Each fold costs one extraction of the train split (cached); the bundle's
+`card.json` declares `oof_for` and the prune model it was fitted for, which the guard checks.
+
 ## Reading the table
 
 * **select** split (default AIDA testa): early stopping and the place to choose. **report** splits (testb,

@@ -20,6 +20,9 @@ Schema (see docs/experiments.md)::
         settings: {prior_k: 50}            # changes candidates: extracted separately
         loss: Logloss
         catboost: {depth: 8}
+      - name: s1_oof
+        change: +stage1
+        prune_oof: data/kb/prune_potion_oof  # train rows from fold prune models (cut and stage1 columns)
     seeds: [0, 1]
     splits: {train: train, select: testa, report: [testb, kore50, reuters128]}
     catboost: {iterations: 1500, depth: 6, learning_rate: 0.05, loss: YetiRank, od_wait: 100, threads: 8}
@@ -44,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 from lince.experiments.config import CatBoostParams
+from lince.experiments.prune_oof import oof_table
 from lince.experiments.report import code_state, render_markdown, summarise
 from lince.experiments.scoring import GroupTables, mention_accuracy_given_gold, table_accuracy
 from lince.experiments.second_stage import fit_second_stage
@@ -73,7 +77,11 @@ class _Session:
             union = featcache.merge_slice(union, v.settings)
         union = dataclasses.replace(union, drop_features=())
         self.log(f"extraction group {members[0].extraction}: variants {[v.name for v in members]}")
-        train = store.table(union, sp.train, self.exp.tag_dropout, cache=cache)
+        oof = members[0].prune_oof
+        if oof:
+            train = oof_table(store, union, sp.train, self.exp.tag_dropout, oof, cache)
+        else:
+            train = store.table(union, sp.train, self.exp.tag_dropout, cache=cache)
         select = store.table(union, sp.select, self.exp.tag_dropout, cache=cache)
         evals = {sp.select: store.table(union, sp.select, 0.0, cache=cache)}
         for r in self.report:
@@ -149,7 +157,7 @@ def run_experiment(
     """``allow_in_sample_stage1`` lifts the stage1 guard (``check_stage1_training``); only
     ``bench/prune_s1.py run`` sets it, to reproduce the #85 experiment."""
     for v in exp.variants:
-        check_stage1_training(v.settings, exp.splits.train, allow_in_sample_stage1)
+        check_stage1_training(v.settings, exp.splits.train, allow_in_sample_stage1, v.prune_oof)
     seeds = list(seeds) if seeds else exp.seeds
     runs_dir = Path(work_dir) / exp.name / "runs"
     runs_dir.mkdir(parents=True, exist_ok=True)
