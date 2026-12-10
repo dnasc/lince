@@ -204,7 +204,8 @@ fn ppr_mass(
 
 const B: usize = 8;
 
-/// Open-addressing map from node id to its row in the sorted neighbourhood.
+/// Open-addressing map from node id (non-negative; -1 marks an empty slot) to its row in the
+/// sorted neighbourhood.
 struct Rows {
     keys: Vec<i64>,
     rows: Vec<u32>,
@@ -219,7 +220,7 @@ impl Rows {
             rows: vec![0; cap],
             mask: cap - 1,
         };
-        for (i, &v) in nodes.iter().enumerate() {
+        for (i, &v) in nodes.iter().enumerate().filter(|p| *p.1 >= 0) {
             let mut h = Self::slot(v, t.mask);
             while t.keys[h] >= 0 {
                 h = (h + 1) & t.mask;
@@ -233,6 +234,9 @@ impl Rows {
         ((v as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32) as usize & mask
     }
     fn get(&self, v: i64) -> Option<u32> {
+        if v < 0 {
+            return None;
+        }
         let mut h = Self::slot(v, self.mask);
         loop {
             match self.keys[h] {

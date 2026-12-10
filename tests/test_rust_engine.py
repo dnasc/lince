@@ -1,6 +1,7 @@
 """Parity of lince_core.Engine.candidates with Disambiguator._candidates (ranker settings)."""
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from lince.kb.adapters import WIKIDATA
 from lince.kb.store import LABEL, KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
 from tests.test_memindex import WORDS, make_kb
+from tests.tolerances import D_TOL, FLOAT_TOL
 
 SETTINGS = Settings(
     algorithm="ranker",
@@ -188,16 +190,6 @@ def test_aida_testb_dense_parity(real_kb):
 RANKER = "data/kb/ranker_p10_fast.cbm"
 PRUNE = "data/kb/prune_potion.cbm"
 KGE = "data/kb/kge/fastrp64"
-FLOAT_TOL = {
-    "dense_sim": 1e-6,
-    "dense_gap": 1e-6,
-    "doc_sim": 1e-6,
-    "doc_sim_gap": 1e-6,
-    "dense_rank": 1.0,
-    "kge_coh": 1e-6,
-    "kge_coh_w": 1e-6,
-    "kge_gap": 1e-6,
-}
 
 
 TEAM = "data/kb/team"
@@ -295,17 +287,23 @@ def test_aida_testb_annotate_parity(real_kb, name):
 
 
 COMBO_D = "data/kb/ranker_combo_D_s0.cbm"
-# float32 MLPs (GNN context tower, typer) and dot products summed in another order than numpy's BLAS;
-# measured on AIDA testb: gnn <= 4.8e-7, type_sum 1.5e-5 (float32 sums near 100), type_ll 2.5e-5
-D_TOL = FLOAT_TOL | dict.fromkeys(
-    ("gnn_sim", "gnn_gap", "gnn_coh", "gnn_coh_w", "gnn_coh_gap"), 1e-6
-)
-D_TOL |= dict.fromkeys(("type_mean", "type_cos", "type_max", "type_cos_gap"), 1e-5)
-D_TOL |= {"gnn_rank": 1.0, "type_sum": 1e-4, "type_ll": 1e-4, "type_ll_gap": 1e-4}
 
 
-def test_aida_testb_combo_d_parity(real_kb):
+# the portable matrixmultiply GEMM everywhere; Accelerate's on macOS as well
+ACCELERATE = [False, True] if sys.platform == "darwin" else [False]
+
+
+@pytest.mark.parametrize("accelerate", ACCELERATE)
+def test_aida_testb_combo_d_parity(real_kb, accelerate):
     """Config D (team, types, gnn, pagerank, ppr) runs fully in Rust and predicts as Python."""
+    rc.set_opts(accelerate=accelerate)
+    try:
+        combo_d_parity(real_kb)
+    finally:
+        rc.set_opts(accelerate=True)
+
+
+def combo_d_parity(real_kb):
     import dataclasses
 
     from lince.corpus.aida import read_aida

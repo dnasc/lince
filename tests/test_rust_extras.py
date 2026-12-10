@@ -17,6 +17,7 @@ from lince.kb.store import KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
 from tests.test_columns import BERLIN_NH, DIM, MERKEL, _dense_dir, _fit, _gnn_dir, _graph_dir
 from tests.test_kb import BASE, nt
+from tests.tolerances import D_TOL
 
 ENC = "tiny-m2v"
 TEXTS = [
@@ -26,12 +27,6 @@ TEXTS = [
     " , the capital of <entity>Germany</entity> , not <entity>Japan</entity> .",
     "<entity>Berlin</entity> is a city .",
 ]
-# float32 MLPs and dot products summed in another order than numpy's BLAS
-TOL = dict.fromkeys(
-    ["gnn_sim", "gnn_gap", "gnn_coh", "gnn_coh_w", "gnn_coh_gap", "kge_coh", "kge_coh_w"], 1e-6
-) | dict.fromkeys(["kge_gap", "dense_sim", "dense_gap"], 1e-6)
-TOL |= dict.fromkeys(["type_sum", "type_mean", "type_cos", "type_max", "type_cos_gap"], 1e-5)
-TOL |= {"type_ll": 1e-4, "type_ll_gap": 1e-4, "gnn_rank": 1.0, "dense_rank": 1.0}
 
 
 def tiny_model(out: Path) -> Path:
@@ -139,7 +134,7 @@ def engine(kb, s, model_dir, **kw):
 
 
 def compare(kb, s, eng):
-    """Feature columns over TEXTS, asserting Rust == Python (pairs, winners, values within TOL)."""
+    """Feature columns over TEXTS, asserting Rust == Python (pairs, winners, values within D_TOL)."""
     d = Disambiguator(kb, s)
     feats = feature_columns(s)
     mx = np.zeros(len(feats))
@@ -156,7 +151,7 @@ def compare(kb, s, eng):
         mx = np.maximum(mx, np.abs(x - dbg["x2"]).max(0))
         xs.append(x)
         assert [u for u, _ in eng.annotate_uris(text, ments)] == [r.uri for r in d.run(doc)[0]]
-    bad = {f: v for f, v in zip(feats, mx, strict=True) if v > TOL.get(f, 1e-9)}
+    bad = {f: v for f, v in zip(feats, mx, strict=True) if v > D_TOL.get(f, 1e-9)}
     assert not bad, bad
     return dict(zip(feats, np.concatenate(xs).T, strict=True))
 

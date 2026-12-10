@@ -64,6 +64,11 @@ pub fn sgemm(x: &[f32], w: &[f32], y: &mut [f32], n: usize, k: usize, m: usize) 
     if n == 0 || m == 0 {
         return;
     }
+    if k == 0 {
+        // an empty product; Accelerate would reject lda = 0 with a message on stderr
+        y.fill(0.0);
+        return;
+    }
     #[cfg(target_os = "macos")]
     if crate::perf::ACCELERATE.load(std::sync::atomic::Ordering::Relaxed)
         && accelerate::sgemm(x, w, y, n, k, m)
