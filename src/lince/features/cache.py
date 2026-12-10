@@ -9,8 +9,8 @@ drops columns reads it by column selection (``Table.select``) instead of re-extr
     tab = store.table(settings, "train", tag_dropout=0.3)      # extracts once, then cache hits
     x = tab.select(feature_columns(variant_settings))            # an ablation is a slice
 
-The key is a hash of CONTENTS, not mtimes: ``FEATURE_VERSION`` (the extraction code, pinned by a
-golden-output test), the split's corpus file, the settings that shape candidates (minus the sliceable
+The key is a hash of CONTENTS, not mtimes: ``FEATURE_VERSION`` and its golden digest (the extraction
+code, pinned by a golden-output test), ``kb.ingest.INGEST_VERSION``, the split's corpus file, the settings that shape candidates (minus the sliceable
 groups), the KB fingerprint, and the cards of the artefacts the table was built with (dense encoder, FastRP, pruning model, ...).
 Sliceable groups carry their own artefact fingerprint inside the entry, so a different GNN (other card)
 is a miss for that group, never a silent reuse.
@@ -30,16 +30,18 @@ import numpy as np
 
 from lince.features.registry import LEAVES, feature_columns
 from lince.graph.signals import GROUPS as GRAPH_EXTRA_GROUPS
+from lince.kb.ingest import INGEST_VERSION
 
 # Settings that only add columns (groups); everything else shapes the rows or existing values
 SLICE_FIELDS = ("team_path", "type_path", "gnn_path", "doc_context", "graph_extra")
 # not part of feature extraction at all
 IGNORED_FIELDS = ("drop_features", "model_path", "model2_path", "second_pass")
-# The extraction code, as a number: bump it when feature output changes on purpose;
-# tests/test_feature_golden.py pins the output on a fixed fixture and fails until it is bumped. Not a
-# source hash: refactors would move it, and a miss re-extracts Wikidata5M for hours (decisions.md,
-# 2026-12-09).
-FEATURE_VERSION = 1
+# Digest of the extraction output on the golden fixture (tests/test_feature_golden.py), per feature
+# version. Append-only: changed output adds version N+1 with its digest. The key carries the digest,
+# so overwriting the current entry instead of adding one still moves every key. Not a source hash:
+# refactors would move it, and a miss re-extracts Wikidata5M for hours (decisions.md, 2026-12-09).
+FEATURE_DIGESTS = {1: "d602247909b83b1d"}
+FEATURE_VERSION = max(FEATURE_DIGESTS)
 DEFAULT_ROOT = ".tmp/featcache"
 AIDA_SPLITS = ("train", "testa", "testb", "validation", "test")
 
@@ -176,6 +178,8 @@ def key_parts(
     arte = {k: artefact_fp(d.pop(k, None)) for k in ("dense_path", "kge_path")}
     return {
         "feature_version": FEATURE_VERSION,
+        "feature_digest": FEATURE_DIGESTS[FEATURE_VERSION],
+        "kb_ingest": INGEST_VERSION,
         "split": spec,
         "corpus": file_hash(corpus_path(spec, root)),
         "gold_map": file_hash(Path(root) / "gold_wikidata.tsv")
@@ -224,7 +228,8 @@ class FeatureStore:
         need = group_fps(s) if stage != "cheap" else {}
         entry = None
         if cache and file.exists():
-            entry = Table(**pickle.loads(file.read_bytes()))  # noqa: S301 (the cache this module wrote)
+            entry = self._read(file)
+        if entry is not None:
             have = entry.meta["group_fps"]
             if all(have.get(g) == fp for g, fp in need.items()):
                 self.stats["hit" if set(have) == set(need) else "sliced"] += 1
@@ -248,6 +253,16 @@ class FeatureStore:
             )
             tmp.replace(file)
         return tab
+
+    def _read(self, file: Path) -> Table | None:
+        """The entry in ``file``, or None (a miss) when it is truncated or has other fields."""
+        try:
+            entry = Table(**pickle.loads(file.read_bytes()))  # noqa: S301 (the cache this module wrote)
+            _ = entry.meta["group_fps"], entry.meta["slice"]
+        except (pickle.UnpicklingError, EOFError, TypeError, KeyError, AttributeError) as exc:
+            self.log(f"warning: unreadable cache entry {file.name} ({exc!r}); re-extracting")
+            return None
+        return entry
 
     def _disambiguator(self, s):
         from lince.ranking.disambiguate import Disambiguator

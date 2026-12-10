@@ -29,6 +29,11 @@ from lince.kb.schema import (
 if TYPE_CHECKING:
     from lince.kb.store import KnowledgeBase
 
+# What ingest stores for a given input. Bump it when that changes: the feature cache keys on it,
+# because the KB fingerprint is row counts only, and the golden-output test sees only the ingest
+# paths the toy KG takes (decisions.md, 2026-12-09, "The feature cache keys on FEATURE_VERSION").
+INGEST_VERSION = 1
+
 _COLS = {
     "labels": "entity, kind, label",
     "label_tokens": "entity, kind, label, token",

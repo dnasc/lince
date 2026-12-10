@@ -51,19 +51,20 @@ artefacts, composites, canonical order, and with `--card` the active groups of t
 Extraction (candidate generation, BFS, graph features) is the expensive part of an ablation; fitting is not.
 So the cache holds, per split, **one superset table** and every variant selects its columns:
 
-* key = `features.cache.FEATURE_VERSION`, the *contents* of the split's corpus file (and the gold map), the
-  Settings that shape the candidates or existing columns (`prior_k`, `max_out_degree`, dense/kge encoder
-  cards, the pruning model's hash, ...), tag dropout, stage and the KB fingerprint (`kb.fingerprint()`).
-  Touching a file, renaming a model or refactoring the code does not invalidate it. Changing what extraction
-  computes does, through `FEATURE_VERSION`: `tests/test_feature_golden.py` extracts the toy KG with every
-  feature group on and fails until the version and its pinned digest are bumped together (decisions.md,
-  2026-12-09, "The feature cache keys on FEATURE_VERSION").
+* key = `features.cache.FEATURE_VERSION` and its golden digest, `kb.ingest.INGEST_VERSION`, the *contents*
+  of the split's corpus file (and the gold map), the Settings that shape the candidates or existing columns
+  (`prior_k`, `max_out_degree`, dense/kge encoder cards, the pruning model's hash, ...), tag dropout, stage
+  and the KB fingerprint (`kb.fingerprint()`, row counts). Touching a file, renaming a model or refactoring
+  the code does not invalidate it. Changing what extraction computes does: `tests/test_feature_golden.py`
+  extracts the toy KG with every feature group on and fails until a version with the new digest is appended
+  to `FEATURE_DIGESTS` (decisions.md, 2026-12-09, "The feature cache keys on FEATURE_VERSION"). An ingest
+  change the toy KG cannot show needs `INGEST_VERSION` bumped by hand.
 * optional groups (`team_path`, `type_path`, `gnn_path`, `doc_context`, `graph_extra`) are **not** in the key:
   the entry records which groups it holds and the fingerprint (card hash) of each group's artefact. Asking for
   a group the entry lacks (or whose artefact changed) re-extracts the *union* once; everything else is a slice.
 * settings that change the rows themselves (e.g. `coref`, which adds candidates) get their own entry.
 * location: `.tmp/featcache/<split>_<key>.pkl` (gitignored), the fields of `Table` pickled as a dict, so moving
-  the class does not orphan entries.
+  the class does not orphan entries; an unreadable entry is logged and re-extracted.
 
 ## Experiment YAML
 

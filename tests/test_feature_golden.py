@@ -3,8 +3,8 @@
 The feature cache keys on ``FEATURE_VERSION`` instead of the source text (decisions.md,
 2026-12-09), so a refactor keeps every cached table. This test is what catches a real change: it
 extracts the toy KG with every feature group switched on and compares a digest of the tables with
-``GOLDEN``. When it fails on purpose, bump ``FEATURE_VERSION`` in ``features/cache.py`` and put the
-new version and digest in ``GOLDEN`` in the same commit.
+``features.cache.FEATURE_DIGESTS``. When it fails on purpose, append the next version with the new
+digest there. The cache key carries the digest, so changed output moves every key either way.
 """
 
 from __future__ import annotations
@@ -21,23 +21,25 @@ import pytest
 
 from lince.core.settings import Settings
 from lince.features import cache
-from lince.features.cache import FEATURE_VERSION, FeatureStore, Table
+from lince.features.cache import FEATURE_DIGESTS, FEATURE_VERSION, FeatureStore, Table
 from lince.features.registry import LEAVES, SECOND_COLUMNS
+from lince.index.candidates import Candidates
 from lince.kb.store import KnowledgeBase
 from lince.project.project import build_project
 from lince.project.training import build_prior
 from lince.ranking.disambiguate import Disambiguator
-from lince.ranking.modelcard import model_card_path
+from lince.ranking.modelcard import load_catboost, model_card_path
 from lince.ranking.prune import keep_best
-
-GOLDEN = (1, "e253ba6e3e0d6fab")
 
 ROOT = Path(__file__).parent.parent
 TOY = ROOT / "examples" / "toy_kg"
-# 20 YetiRank trees over the cheap columns of the toy train split; any model over them prunes
+# 20 YetiRank trees over the cheap columns of the toy train split: scripts/make_prune_fixture.py
 PRUNE_MODEL = ROOT / "tests" / "fixtures" / "prune_toy.cbm"
 CLUB = "http://example.org/kg/resource/clube_clube_athletico_paranaense"
-# the toy corpus has no digits (doc_digits)
+EX = "http://example.org/kg/resource/"
+# Documents the toy corpus lacks: digits (doc_digits); name pools larger than the dense retrieval
+# headroom, so the popularity weight and the tie order decide candidates (golden.ttl); an
+# antecedent with more candidates than coref_k, so the borrowing slice decides them.
 EXTRA = [
     {
         "id": "golden0",
@@ -46,8 +48,70 @@ EXTRA = [
             {"start": 2, "end": 28, "surface": "Clube Athletico Paranaense", "entity": CLUB},
             {"start": 58, "end": 68, "surface": "Paranaense", "entity": CLUB, "tag": "ORG"},
         ],
-    }
+    },
+    {
+        "id": "golden1",
+        "text": "O Prata recebeu o Ouro no estádio, com torcida e elenco completo.",
+        "mentions": [
+            {"start": 2, "end": 7, "surface": "Prata", "entity": EX + "golden_prata_3"},
+            {"start": 18, "end": 22, "surface": "Ouro", "entity": EX + "golden_ouro_7"},
+        ],
+    },
+    {
+        "id": "golden2",
+        "text": "O Esporte Unido Clube venceu o clássico e o Unido comemorou com a torcida.",
+        "mentions": [
+            {
+                "start": 2,
+                "end": 21,
+                "surface": "Esporte Unido Clube",
+                "entity": EX + "golden_unido_1",
+            },
+            {"start": 44, "end": 49, "surface": "Unido", "entity": EX + "golden_unido_1"},
+        ],
+    },
 ]
+WORDS = ("torcida", "elenco", "estádio", "campeonato", "gramado", "técnico", "jogos", "cidade")
+NAMES = ("Alfa", "Beta", "Gama", "Delta", "Epsilon", "Zeta", "Eta", "Teta", "Iota", "Capa")
+
+
+def _golden_ttl() -> str:
+    """40 ``Ouro`` clubs alike in description and in-degree (ties), 30 ``Prata`` clubs with distinct
+    descriptions and in-degrees, and 3 clubs sharing the label ``Esporte Unido Clube``."""
+    rng = np.random.default_rng(1)
+    head = (
+        "@prefix ex: <http://example.org/kg/resource/> .\n"
+        "@prefix p: <http://example.org/kg/prop/> .\n"
+        "@prefix c: <http://example.org/kg/class/> .\n"
+        "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n"
+        "@prefix dct: <http://purl.org/dc/terms/> .\n"
+    )
+    out = [head]
+
+    def club(uri: str, label: str, desc: str, rivals=()) -> None:
+        edges = "".join(f" ;\n  p:rival ex:{r}" for r in rivals)
+        out.append(
+            f'ex:{uri} a c:Clube ;\n  rdfs:label "{label}"@pt ;\n  dct:description "{desc}"@pt{edges} .\n'
+        )
+
+    for i in range(40):
+        club(f"golden_ouro_{i}", f"Ouro {NAMES[i % 10]} {NAMES[i // 10]}", "Clube de futebol.")
+        # in-degree 1 each (still tied), from different Prata clubs: MW relatedness differs
+        out.append(f"ex:golden_prata_{i % 30} p:aliado ex:golden_ouro_{i} .\n")
+    for i in range(30):
+        words = " ".join(rng.choice(WORDS, size=3, replace=False))
+        rivals = [f"golden_prata_{j}" for j in rng.choice(30, size=rng.integers(0, 6)) if j != i]
+        club(
+            f"golden_prata_{i}",
+            f"Prata {NAMES[i % 10]} {NAMES[i // 10]}",
+            f"Clube com {words}.",
+            rivals,
+        )
+    for i in range(3):
+        club(f"golden_unido_{i}", "Esporte Unido Clube", "Clube de futebol unido.")
+        for j in range(i * 2):  # in-degree 2i: the prior ties, the degree orders them
+            out.append(f"ex:golden_prata_{j} p:aliado ex:golden_unido_{i} .\n")
+    return "".join(out)
 
 
 @dataclass
@@ -87,7 +151,14 @@ def _gnn(dst: Path, n: int, rng) -> None:
 @pytest.fixture(scope="module")
 def fx(tmp_path_factory) -> Iterator[Fixture]:
     root = tmp_path_factory.mktemp("golden")
-    proj, _ = build_project(TOY / "config.yaml", root / "project", log=lambda _m: None)
+    src = root / "kg_src"
+    (src / "kg").mkdir(parents=True)
+    (src / "kg" / "toy.ttl").write_bytes((TOY / "kg" / "toy.ttl").read_bytes())
+    (src / "kg" / "golden.ttl").write_text(_golden_ttl(), encoding="utf-8")
+    config = (TOY / "config.yaml").read_text()
+    assert "files: [kg/toy.ttl]" in config
+    (src / "config.yaml").write_text(config.replace("[kg/toy.ttl]", "[kg/toy.ttl, kg/golden.ttl]"))
+    proj, _ = build_project(src / "config.yaml", root / "project", log=lambda _m: None)
     build_prior(proj, [TOY / "corpus" / "train.jsonl"])
     kb = proj.kb()
     # the graph card is written before the prior; the prior adds pem rows to the fingerprint
@@ -115,7 +186,10 @@ def fx(tmp_path_factory) -> Iterator[Fixture]:
         proj.settings("classic"),
         dense_path=str(dense),
         kge_path=str(proj.path("kge")),
-        dense_k=5,
+        # 20 of the 30 Prata clubs, and an Ouro mention with more than the 16 candidates numpy
+        # sorts by insertion (stable whatever ``kind`` says): tie order decides
+        dense_k=20,
+        dense_pool=30,  # below the 40 Ouro clubs
         prior_k=3,
         partial_names_k=3,
         coref=True,
@@ -127,6 +201,12 @@ def fx(tmp_path_factory) -> Iterator[Fixture]:
         graph_dir=str(proj.path("graph")),
         tcoh_path=str(art / "types"),
     )
+    n_cheap = len(load_catboost(str(PRUNE_MODEL)).feature_names_ or ())
+    if n_cheap != len(Disambiguator.CHEAP_FEATURES):
+        pytest.fail(
+            f"{PRUNE_MODEL} has {n_cheap} columns, CHEAP_FEATURES {len(Disambiguator.CHEAP_FEATURES)}: "
+            "rerun scripts/make_prune_fixture.py"
+        )
     prune = root / "prune.cbm"
     prune.write_bytes(PRUNE_MODEL.read_bytes())
     prune_card = {
@@ -157,6 +237,7 @@ def extract(fx: Fixture) -> tuple[dict[str, Table], np.ndarray]:
         partial_names_k=0,
         dense_k=0,
         prior_k=0,
+        coref_k=1,
         max_out_degree=5,
         mw_hub_cap=2,
     )
@@ -194,11 +275,17 @@ def digest(fx: Fixture) -> str:
 
 def test_feature_output_is_pinned(fx):
     got = digest(fx)
-    assert (FEATURE_VERSION, got) == GOLDEN, (
-        f"feature extraction output changed (digest {got}). If the change is intended, bump "
-        f"FEATURE_VERSION in src/lince/features/cache.py and set GOLDEN = "
-        f"({FEATURE_VERSION + 1}, {got!r}) in tests/test_feature_golden.py; otherwise it is a bug."
+    assert FEATURE_DIGESTS[FEATURE_VERSION] == got, (
+        f"feature extraction output changed (digest {got}). If the change is intended, add "
+        f"{FEATURE_VERSION + 1}: {got!r} to FEATURE_DIGESTS in src/lince/features/cache.py (append, "
+        "never edit an entry); otherwise it is a bug."
     )
+
+
+def test_feature_digests_are_append_only():
+    """Versions run 1..N with N current, and no output repeats under a second version."""
+    assert list(FEATURE_DIGESTS) == list(range(1, FEATURE_VERSION + 1))
+    assert len(set(FEATURE_DIGESTS.values())) == len(FEATURE_DIGESTS)
 
 
 def test_fixture_exercises_every_feature_column(fx):
@@ -253,9 +340,47 @@ def test_a_changed_feature_computation_moves_the_digest(fx, monkeypatch, owner, 
     obj = pkgutil.resolve_name(owner)
     orig = getattr(obj, name)
     monkeypatch.setattr(obj, name, lambda *a, **k: change(orig(*a, **k)))
-    assert digest(fx) != GOLDEN[1]
+    assert digest(fx) != FEATURE_DIGESTS[FEATURE_VERSION]
 
 
 def test_a_changed_pruning_moves_the_digest(fx, monkeypatch):
     monkeypatch.setattr("lince.ranking.disambiguate.keep_best", _keep_one_less)
-    assert digest(fx) != GOLDEN[1]
+    assert digest(fx) != FEATURE_DIGESTS[FEATURE_VERSION]
+
+
+class _Numpy:
+    """``numpy`` with one function replaced, patched in as one module's ``np``."""
+
+    def __init__(self, **over):
+        self.over = over
+
+    def __getattr__(self, name):
+        return self.over.get(name) or getattr(np, name)
+
+
+def _quicksort(a, kind=None, **kw):
+    return np.argsort(a, kind="quicksort", **kw)
+
+
+@pytest.mark.parametrize(
+    ("module", "over"),
+    [
+        ("lince.index.candidates", {"log1p": lambda x: np.log(x + 2)}),  # dense popularity weight
+        ("lince.index.candidates", {"argsort": _quicksort}),  # dense pool and retrieval ties
+        ("lince.features.columns", {"argsort": _quicksort}),  # mw top-k ties
+    ],
+)
+def test_a_changed_order_or_weight_moves_the_digest(fx, monkeypatch, module, over):
+    monkeypatch.setattr(f"{module}.np", _Numpy(**over))
+    assert digest(fx) != FEATURE_DIGESTS[FEATURE_VERSION]
+
+
+def test_a_changed_coref_slice_moves_the_digest(fx, monkeypatch):
+    orig = Candidates._add_coref
+
+    def one_more(self, *args):
+        self.s = dataclasses.replace(self.s, coref_k=self.s.coref_k + 1)
+        return orig(self, *args)
+
+    monkeypatch.setattr(Candidates, "_add_coref", one_more)
+    assert digest(fx) != FEATURE_DIGESTS[FEATURE_VERSION]

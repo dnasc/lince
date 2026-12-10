@@ -17,28 +17,54 @@ incomplete: it left out `index/memindex.py` (candidate lookup), `artefacts/patch
 (`overlay_pagerank`, read by the `pr` columns) and the Rust kernel that `memindex` calls
 (`lince_core.postings_and`), so real changes there were silent stale reads (#68).
 
-Now the key carries `FEATURE_VERSION` (an int in `features/cache.py`) instead. What catches a
-real change is `tests/test_feature_golden.py`: it builds `examples/toy_kg` (about 6 s), adds
-synthetic artefacts (fine types with 0 to 3 classes per entity and a typer, a GNN index and
-tower, team flags, a dense copy with 20% of descriptions removed, a 10 KB stage-1 pruning model
-in `tests/fixtures/prune_toy.cbm`), extracts the toy train split plus one document with digits
-in four tables (BFS graph step with every group on; the fast graph step with pruning; a
-`plain` table without heuristic expansion, partial names, prior or dense retrieval, with hub
-caps and tag dropout, so coreference borrows candidates; the stage-1 table) and the second-pass
-columns, and compares a digest of columns, rounded values, labels, candidate ids and counts with
-`GOLDEN = (FEATURE_VERSION, digest)`. A failure prints the new digest and says to bump both in
-the same commit.
+The key now carries, in place of the source hash:
 
-Evidence (`uv run pytest tests/test_feature_golden.py`, 15 tests, about 20 s):
+- `FEATURE_VERSION` and its digest from `FEATURE_DIGESTS` (`features/cache.py`), an append-only
+  table of version to golden digest. `tests/test_feature_golden.py` fails when the output
+  differs from the current digest; the fix is to append version N+1 with the new digest.
+  Because the key holds the digest itself, overwriting the current entry instead of appending
+  still moves every key; a test checks that versions run 1..N and no digest repeats.
+- `kb.ingest.INGEST_VERSION`, bumped by hand when ingest stores something different for the
+  same input. The KB fingerprint (`KnowledgeBase.fingerprint`) is row counts only, and the
+  golden sees only the ingest paths the toy KG takes. A content hash of the KB would mean
+  reading the 5 GB DuckDB file. Changing the fingerprint itself would make every stored copy
+  of it stale (the graph card's `kb_fingerprint`, the `<db>.index` and `<db>.csr` caches, the
+  project manifest's per-artefact `kb`), which forces rebuilds. So it is a version constant.
+
+The golden test builds `examples/toy_kg` plus `golden.ttl`, written by the test: 40 `Ouro`
+clubs with equal descriptions and in-degree (ties), 30 `Prata` clubs with distinct descriptions
+and in-degrees, and 3 clubs sharing the label `Esporte Unido Clube`. It adds synthetic artefacts
+(fine types with 0 to 3 classes per entity and a typer, a GNN index and tower, team flags, a
+dense copy with 20% of descriptions removed, and a 10 KB stage-1 pruning model in
+`tests/fixtures/prune_toy.cbm`, made by `scripts/make_prune_fixture.py`). Then it extracts the
+toy train split plus three documents in four tables:
+
+- `bfs`: BFS graph step with every group on, `dense_k=20` and `dense_pool=30`;
+- `fast_pruned`: the fast graph step with pruning;
+- `plain`: no heuristic expansion, partial names, prior or dense retrieval, `coref_k=1`, hub
+  caps and tag dropout;
+- `cheap`: the stage-1 table.
+
+It also computes the second-pass columns. The pin is a digest of columns, values rounded to 6
+decimals, labels, candidate ids and order, and counts.
+
+Evidence (`uv run pytest tests/test_feature_golden.py`, 20 tests, about 20 s):
 
 - every column of every leaf group in `features/registry.py` and every `SECOND_COLUMNS` column
   takes more than one value in the fixture (a test asserts it; it failed on `coref_added` until
-  the `plain` table was added), so no group is invisible to the digest;
-- perturbing one computation per group moves the digest: string similarity (candidate
+  the `plain` table was added). Groups covered only this way, with no perturbation test of
+  their own: prior, string columns other than the similarity, popularity, mention, hits, kge,
+  coref columns, doc_context and the GNN coherence columns;
+- monkeypatching one computation moves the digest for: string similarity (candidate
   generation), CSR coherence, fast coherence, `pr`, `mw`, `ppr`, `tc`, types, GNN, dense query
-  vectors, team flags, the second-pass relation, and pruning (`keep_best`);
-- by hand: `mention_tokens + 1` in `features/columns.py` failed the pin; renaming
-  `_team_columns` and adding a comment did not;
+  vectors, team flags, the second-pass relation, pruning (`keep_best`), the dense popularity
+  weight, the coreference borrowing slice, and sort order under ties (`argsort` with
+  `quicksort` instead of `stable`, both in `index/candidates.py` and in the `mw` top-k of
+  `features/columns.py`);
+- by hand, each of these source edits fails the pin: `mention_tokens + 1`; `0.5 * dense_pop`
+  and `np.log(deg + 2)` in `_add_dense`; `ranked[: coref_k + 1]` in `_add_coref`; `quicksort`
+  in each of the three stable sorts (dense ranking, dense pool cap, `mw` top-k). Renaming
+  `_team_columns` and adding a comment passes;
 - the digest is the same with `LINCE_NO_RUST=1`, so the Python and Rust candidate lookups agree on
   the fixture.
 
@@ -51,27 +77,39 @@ changes output. A combination would add that machinery to catch only what the go
 and the golden's gaps (below) are fixture gaps, which an AST hash of the same code would cover
 only by chance.
 
-Not covered by the fixture, so a change there needs a `FEATURE_VERSION` bump by hand:
+Not covered by the fixture, so a change there needs a version appended by hand (or
+`INGEST_VERSION` for ingest):
 
 - corpus readers other than JSONL (`corpus/aida.py`, `corpus/nif.py`) and the NIF gold map;
 - the `Config` the KB is opened with (`kb.adapters.WIKIDATA`, `wikidata: true`), redirects and
   disambiguation pages (the toy KG has none), the DBpedia type whitelist
   (`common_entities=False`: it filters every toy entity) and KB deltas (patches, overlays);
 - real encoders: dense, types and GNN all use the offline `hash:256` encoder;
-- scale-only branches whose output equals the general path (`mw_hub_cap`, `dense_pool`,
-  `search_limit`): exercised but not distinguishable;
+- scale-only branches whose output equals the general path (`mw_hub_cap`, `search_limit`):
+  exercised but not distinguishable;
+- the stable sorts in `graph/csr.py` (BFS frontier order): no perturbation test;
 - the Rust engine (`rust/lince_core/src/engine.rs`): it serves predictions and never writes the
   feature cache; its parity with Python is `tests/test_rust_engine.py`. The only Rust code on the
   extraction path is `postings_and`, covered by behaviour when the extension is built from the
   current source (`make sync`).
 
-A cache entry now pickles the fields of `Table` as a dict, not the class, so moving `Table` to
-another module keeps entries readable (a test unpickles an entry and checks no `lince` module is
-named; it failed with the old pickling).
+These key parts predate this change and stay as they are. `graph_dir` and `tcoh_path` enter
+the key as path strings through `Settings`: rebuilding `graph/` or the class index in place is
+not seen, except that `GraphAux` checks its card against the KB fingerprint. Dense, FastRP and
+the pruning model enter by card or file hash.
+
+Changing the fixture (the toy KG, `golden.ttl`, the fixture settings or the pruning model)
+changes the digest too. It needs a new version, and that invalidates real caches once.
+
+A cache entry pickles the fields of `Table` as a dict, not the class, so moving `Table` to
+another module keeps entries readable. A test unpickles an entry and checks no `lince` module is
+named; it failed with the old pickling. An entry that is truncated, is not a pickle or has other
+fields is logged as unreadable and re-extracted, not a crash (tested).
 
 This change invalidates every existing table and run once: the key's `source` part is replaced
-by `feature_version`. `Settings`, model cards, the default-`Settings` hash, `config_hash` and the
-run-identity pins in `tests/test_config.py` are unchanged.
+by `feature_version`, `feature_digest` and `kb_ingest`. `Settings`, model cards, the
+default-`Settings` hash, `config_hash` and the run-identity pins in `tests/test_config.py` are
+unchanged.
 
 Found on the way: the toy project's `graph/card.json` records the KB fingerprint before the
 `pem` table exists (`pem: 0` in the card, 482 in `kb.fingerprint()` right after `build`), so
