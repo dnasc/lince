@@ -1,0 +1,195 @@
+{
+ "source": "bench/prune_s1.py perf: bench/rust_perf.py --model .tmp/prune_s1/models/<D|Ds1>_pk<k>_s0.cbm --prune-k <k> --threads 1 --profile --no-parity, AIDA testb (231 docs), rounds in the orders of PERF_ORDERS; other jobs loaded the machine (loadavg ~10-13)",
+ "stage2_stages": [
+  "s2_features",
+  "s2_coherence",
+  "s2_kge",
+  "s2_other_cols",
+  "s2_gbdt"
+ ],
+ "rounds": {
+  "pk10": [
+   {
+    "stage2_ms_doc": 3.28,
+    "s1_ms_doc": 0.84,
+    "total_ms_doc": 6.239,
+    "docs_s_1thread_cold": 160.6,
+    "loadavg": [
+     10.3,
+     13.8,
+     12.3
+    ]
+   },
+   {
+    "stage2_ms_doc": 3.24,
+    "s1_ms_doc": 0.76,
+    "total_ms_doc": 6.026,
+    "docs_s_1thread_cold": 162.6,
+    "loadavg": [
+     8.7,
+     12.2,
+     11.9
+    ]
+   },
+   {
+    "stage2_ms_doc": 21.84,
+    "s1_ms_doc": 1.03,
+    "total_ms_doc": 30.092,
+    "docs_s_1thread_cold": 125.5,
+    "loadavg": [
+     8.9,
+     12.0,
+     11.8
+    ]
+   }
+  ],
+  "pk10s1": [
+   {
+    "stage2_ms_doc": 3.13,
+    "s1_ms_doc": 0.43,
+    "total_ms_doc": 5.47,
+    "docs_s_1thread_cold": 178.1,
+    "loadavg": [
+     10.0,
+     13.6,
+     12.3
+    ]
+   },
+   {
+    "stage2_ms_doc": 3.07,
+    "s1_ms_doc": 0.45,
+    "total_ms_doc": 5.448,
+    "docs_s_1thread_cold": 182.7,
+    "loadavg": [
+     8.8,
+     12.3,
+     11.9
+    ]
+   },
+   {
+    "stage2_ms_doc": 5.16,
+    "s1_ms_doc": 0.9,
+    "total_ms_doc": 10.616,
+    "docs_s_1thread_cold": 147.4,
+    "loadavg": [
+     8.4,
+     11.4,
+     11.6
+    ]
+   }
+  ],
+  "pk30": [
+   {
+    "stage2_ms_doc": 6.74,
+    "s1_ms_doc": 0.4,
+    "total_ms_doc": 9.247,
+    "docs_s_1thread_cold": 110.2,
+    "loadavg": [
+     9.2,
+     13.2,
+     12.2
+    ]
+   },
+   {
+    "stage2_ms_doc": 6.34,
+    "s1_ms_doc": 0.4,
+    "total_ms_doc": 8.776,
+    "docs_s_1thread_cold": 114.8,
+    "loadavg": [
+     9.6,
+     12.7,
+     12.0
+    ]
+   },
+   {
+    "stage2_ms_doc": 6.65,
+    "s1_ms_doc": 0.39,
+    "total_ms_doc": 9.429,
+    "docs_s_1thread_cold": 57.6,
+    "loadavg": [
+     8.2,
+     11.1,
+     11.5
+    ]
+   }
+  ],
+  "pk30s1": [
+   {
+    "stage2_ms_doc": 6.64,
+    "s1_ms_doc": 0.46,
+    "total_ms_doc": 9.136,
+    "docs_s_1thread_cold": 108.2,
+    "loadavg": [
+     9.6,
+     13.0,
+     12.1
+    ]
+   },
+   {
+    "stage2_ms_doc": 6.53,
+    "s1_ms_doc": 0.47,
+    "total_ms_doc": 9.069,
+    "docs_s_1thread_cold": 112.5,
+    "loadavg": [
+     10.1,
+     12.9,
+     12.1
+    ]
+   },
+   {
+    "stage2_ms_doc": 10.07,
+    "s1_ms_doc": 0.68,
+    "total_ms_doc": 13.484,
+    "docs_s_1thread_cold": 82.2,
+    "loadavg": [
+     8.3,
+     11.6,
+     11.7
+    ]
+   }
+  ]
+ },
+ "median": {
+  "pk10": {
+   "stage2_ms_doc": 3.28,
+   "s1_ms_doc": 0.84,
+   "total_ms_doc": 6.24,
+   "docs_s_1thread_cold": 160.6
+  },
+  "pk10s1": {
+   "stage2_ms_doc": 3.13,
+   "s1_ms_doc": 0.45,
+   "total_ms_doc": 5.47,
+   "docs_s_1thread_cold": 178.1
+  },
+  "pk30": {
+   "stage2_ms_doc": 6.65,
+   "s1_ms_doc": 0.4,
+   "total_ms_doc": 9.25,
+   "docs_s_1thread_cold": 110.2
+  },
+  "pk30s1": {
+   "stage2_ms_doc": 6.64,
+   "s1_ms_doc": 0.47,
+   "total_ms_doc": 9.14,
+   "docs_s_1thread_cold": 108.2
+  }
+ },
+ "paired_total_vs_pk10_pct": {
+  "pk10s1": [
+   -12,
+   -10,
+   -65
+  ],
+  "pk30": [
+   48,
+   46,
+   -69
+  ],
+  "pk30s1": [
+   46,
+   50,
+   -55
+  ]
+ }
+}

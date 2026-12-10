@@ -1,0 +1,220 @@
+{
+ "testa_mentions_with_candidates": 5531,
+ "testa_mentions_below_10_candidates": 1931,
+ "t30_top10_rows": 40584,
+ "t10_rows": 40584,
+ "stage1_alone": {
+  "prune_k 10 train": {
+   "gold_in_candidates": 17927,
+   "top1": 16836,
+   "acc": 0.9391
+  },
+  "prune_k 10 testa": {
+   "gold_in_candidates": 4643,
+   "top1": 4183,
+   "acc": 0.9009
+  },
+  "prune_k 10 testb": {
+   "gold_in_candidates": 4325,
+   "top1": 3699,
+   "acc": 0.8553
+  },
+  "prune_k 10 kore50": {
+   "gold_in_candidates": 117,
+   "top1": 74,
+   "acc": 0.6325
+  },
+  "prune_k 30 train": {
+   "gold_in_candidates": 17958,
+   "top1": 16836,
+   "acc": 0.9375
+  },
+  "prune_k 30 testa": {
+   "gold_in_candidates": 4653,
+   "top1": 4183,
+   "acc": 0.899
+  },
+  "prune_k 30 testb": {
+   "gold_in_candidates": 4348,
+   "top1": 3699,
+   "acc": 0.8507
+  },
+  "prune_k 30 kore50": {
+   "gold_in_candidates": 127,
+   "top1": 74,
+   "acc": 0.5827
+  }
+ },
+ "stage1_importance": {
+  "prune_k=10 +stage1 seed 0": {
+   "stage1_score": 5.91,
+   "stage1_gap": 14.1
+  },
+  "prune_k=10 +stage1 seed 1": {
+   "stage1_score": 5.35,
+   "stage1_gap": 13.67
+  },
+  "prune_k=10 +stage1 seed 2": {
+   "stage1_score": 7.18,
+   "stage1_gap": 14.78
+  },
+  "prune_k=30 +stage1 seed 0": {
+   "stage1_score": 4.26,
+   "stage1_gap": 15.6
+  },
+  "prune_k=30 +stage1 seed 1": {
+   "stage1_score": 2.8,
+   "stage1_gap": 14.88
+  },
+  "prune_k=30 +stage1 seed 2": {
+   "stage1_score": 5.53,
+   "stage1_gap": 22.22
+  }
+ },
+ "cells": {
+  "base on T10": {
+   "correct": [
+    4313,
+    4332,
+    4309
+   ],
+   "correct_below_10": [
+    1466,
+    1468,
+    1468
+   ]
+  },
+  "base on T30|top10": {
+   "correct": [
+    4309,
+    4324,
+    4288
+   ],
+   "correct_below_10": [
+    1467,
+    1468,
+    1468
+   ]
+  },
+  "base on T30": {
+   "correct": [
+    4310,
+    4325,
+    4290
+   ],
+   "correct_below_10": [
+    1467,
+    1468,
+    1468
+   ]
+  },
+  "prune_k=10 +stage1 on T10": {
+   "correct": [
+    4308,
+    4310,
+    4309
+   ],
+   "correct_below_10": [
+    1467,
+    1467,
+    1466
+   ]
+  },
+  "prune_k=10 +stage1 on T30|top10": {
+   "correct": [
+    4299,
+    4302,
+    4306
+   ],
+   "correct_below_10": [
+    1466,
+    1467,
+    1465
+   ]
+  },
+  "prune_k=10 +stage1 on T30": {
+   "correct": [
+    4298,
+    4302,
+    4306
+   ],
+   "correct_below_10": [
+    1466,
+    1467,
+    1465
+   ]
+  },
+  "prune_k=30 on T10": {
+   "correct": [
+    4322,
+    4298,
+    4308
+   ],
+   "correct_below_10": [
+    1466,
+    1467,
+    1467
+   ]
+  },
+  "prune_k=30 on T30|top10": {
+   "correct": [
+    4301,
+    4293,
+    4300
+   ],
+   "correct_below_10": [
+    1466,
+    1467,
+    1468
+   ]
+  },
+  "prune_k=30 on T30": {
+   "correct": [
+    4303,
+    4294,
+    4302
+   ],
+   "correct_below_10": [
+    1466,
+    1467,
+    1468
+   ]
+  },
+  "prune_k=30 +stage1 on T10": {
+   "correct": [
+    4297,
+    4309,
+    4304
+   ],
+   "correct_below_10": [
+    1469,
+    1470,
+    1469
+   ]
+  },
+  "prune_k=30 +stage1 on T30|top10": {
+   "correct": [
+    4310,
+    4316,
+    4306
+   ],
+   "correct_below_10": [
+    1468,
+    1470,
+    1468
+   ]
+  },
+  "prune_k=30 +stage1 on T30": {
+   "correct": [
+    4310,
+    4316,
+    4306
+   ],
+   "correct_below_10": [
+    1468,
+    1470,
+    1468
+   ]
+  }
+ }
+}

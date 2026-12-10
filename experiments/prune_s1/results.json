@@ -1,0 +1,596 @@
+{
+ "experiment": "prune_s1",
+ "description": "Stage-1 score as a ranker column for config D (issue #85). prune_width (#81, docs/spikes/2026-12-10-prune-width.md) found prune_k 30 lifts KORE50 but costs 0.39 testa against prune_k 10. Each prune_k is retrained with D's 52 columns and with D plus the stage1 group (stage1_score, stage1_gap: the prune model's score of the candidate, computed on the whole pool before the cut, and its gap to the mention's best). Choice rule, fixed before the run: best mean testa over seeds; among the variants whose mean testa is within one seed sd (sample sd of the best variant) of the best, choose the simplest, in this order: base (prune_k 10, 52 columns) < prune_k=10 +stage1 < prune_k=30 < prune_k=30 +stage1.\n",
+ "corpora": [
+  "testa",
+  "testb",
+  "kore50",
+  "reuters128"
+ ],
+ "ood": [
+  "kore50",
+  "reuters128"
+ ],
+ "catboost": {
+  "iterations": 1500,
+  "depth": 6,
+  "learning_rate": 0.05,
+  "loss": "YetiRank",
+  "od_wait": 100,
+  "threads": 8
+ },
+ "tag_dropout": 0.3,
+ "base_settings_changed_by_variant": {
+  "prune_k=10 +stage1": {
+   "stage1_score": true
+  },
+  "prune_k=30": {
+   "prune_k": 30
+  },
+  "prune_k=30 +stage1": {
+   "prune_k": 30,
+   "stage1_score": true
+  }
+ },
+ "variants": [
+  {
+   "name": "base",
+   "ops": [],
+   "n_features": 52,
+   "removed": [],
+   "added": [],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "base",
+     "seed": 0,
+     "n_features": 52,
+     "best_iteration": 314,
+     "early_stop_acc_given_gold": 0.9289,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4313,
+       "acc": 0.9186368477103302
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3972,
+       "acc": 0.8986425339366516
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 83,
+       "acc": 0.5886524822695035
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 493,
+       "acc": 0.7964458804523424
+      }
+     },
+     "seconds": 16.1
+    },
+    {
+     "variant": "base",
+     "seed": 1,
+     "n_features": 52,
+     "best_iteration": 652,
+     "early_stop_acc_given_gold": 0.933,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4332,
+       "acc": 0.9226837060702875
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3994,
+       "acc": 0.9036199095022625
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 80,
+       "acc": 0.5673758865248227
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 497,
+       "acc": 0.802907915993538
+      }
+     },
+     "seconds": 31.2
+    },
+    {
+     "variant": "base",
+     "seed": 2,
+     "n_features": 52,
+     "best_iteration": 311,
+     "early_stop_acc_given_gold": 0.9298,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4309,
+       "acc": 0.9177848775292865
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3970,
+       "acc": 0.8981900452488688
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 82,
+       "acc": 0.5815602836879432
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 487,
+       "acc": 0.7867528271405493
+      }
+     },
+     "seconds": 13.9
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 91.97018104366347,
+     "sd": 0.2617296214578127,
+     "delta": 0.0
+    },
+    "testb": {
+     "mean": 90.01508295625943,
+     "sd": 0.30128181531580855,
+     "delta": 0.0
+    },
+    "kore50": {
+     "mean": 57.919621749408975,
+     "sd": 1.0833512281219435,
+     "delta": 0.0
+    },
+    "reuters128": {
+     "mean": 79.53688745288098,
+     "sd": 0.8131216408476827,
+     "delta": 0.0
+    },
+    "ood_pooled": {
+     "mean": 75.5263157894737,
+     "sd": 0.5735393346764011,
+     "delta": 0.0
+    }
+   },
+   "best_iteration_mean": 425.7
+  },
+  {
+   "name": "prune_k=10 +stage1",
+   "ops": [
+    "+stage1"
+   ],
+   "n_features": 54,
+   "removed": [],
+   "added": [
+    "stage1_gap",
+    "stage1_score"
+   ],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "prune_k=10 +stage1",
+     "seed": 0,
+     "n_features": 54,
+     "best_iteration": 422,
+     "early_stop_acc_given_gold": 0.9291,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4308,
+       "acc": 0.9175718849840255
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3889,
+       "acc": 0.8798642533936651
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 82,
+       "acc": 0.5815602836879432
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 482,
+       "acc": 0.778675282714055
+      }
+     },
+     "seconds": 17.2
+    },
+    {
+     "variant": "prune_k=10 +stage1",
+     "seed": 1,
+     "n_features": 54,
+     "best_iteration": 537,
+     "early_stop_acc_given_gold": 0.9298,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4310,
+       "acc": 0.9179978700745474
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3903,
+       "acc": 0.8830316742081448
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 81,
+       "acc": 0.574468085106383
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 487,
+       "acc": 0.7867528271405493
+      }
+     },
+     "seconds": 25.3
+    },
+    {
+     "variant": "prune_k=10 +stage1",
+     "seed": 2,
+     "n_features": 54,
+     "best_iteration": 343,
+     "early_stop_acc_given_gold": 0.9287,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4309,
+       "acc": 0.9177848775292865
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3898,
+       "acc": 0.8819004524886878
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 80,
+       "acc": 0.5673758865248227
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 489,
+       "acc": 0.789983844911147
+      }
+     },
+     "seconds": 17.9
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 91.77848775292864,
+     "sd": 0.021299254526091493,
+     "delta": -0.19169329073483254
+    },
+    "testb": {
+     "mean": 88.15987933634992,
+     "sd": 0.1605112869818453,
+     "delta": -1.855203619909517
+    },
+    "kore50": {
+     "mean": 57.44680851063829,
+     "sd": 0.7092198581560238,
+     "delta": -0.4728132387706836
+    },
+    "reuters128": {
+     "mean": 78.51373182552504,
+     "sd": 0.5824800121912744,
+     "delta": -1.0231556273559335
+    },
+    "ood_pooled": {
+     "mean": 74.60526315789474,
+     "sd": 0.34812517250850195,
+     "delta": -0.9210526315789593
+    }
+   },
+   "best_iteration_mean": 434.0
+  },
+  {
+   "name": "prune_k=30",
+   "ops": [],
+   "n_features": 52,
+   "removed": [],
+   "added": [],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "prune_k=30",
+     "seed": 0,
+     "n_features": 52,
+     "best_iteration": 416,
+     "early_stop_acc_given_gold": 0.9261,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4303,
+       "acc": 0.916506922257721
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3993,
+       "acc": 0.903393665158371
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 90,
+       "acc": 0.6382978723404256
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 495,
+       "acc": 0.7996768982229402
+      }
+     },
+     "seconds": 41.0
+    },
+    {
+     "variant": "prune_k=30",
+     "seed": 1,
+     "n_features": 52,
+     "best_iteration": 354,
+     "early_stop_acc_given_gold": 0.9256,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4294,
+       "acc": 0.9145899893503727
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3982,
+       "acc": 0.9009049773755656
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 89,
+       "acc": 0.6312056737588653
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 496,
+       "acc": 0.8012924071082391
+      }
+     },
+     "seconds": 33.5
+    },
+    {
+     "variant": "prune_k=30",
+     "seed": 2,
+     "n_features": 52,
+     "best_iteration": 375,
+     "early_stop_acc_given_gold": 0.9259,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4302,
+       "acc": 0.91629392971246
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3987,
+       "acc": 0.9020361990950226
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 88,
+       "acc": 0.624113475177305
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 487,
+       "acc": 0.7867528271405493
+      }
+     },
+     "seconds": 34.3
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 91.57969471068513,
+     "sd": 0.10506672763187037,
+     "delta": -0.390486332978341
+    },
+    "testb": {
+     "mean": 90.21116138763198,
+     "sd": 0.12460566849063535,
+     "delta": 0.19607843137254122
+    },
+    "kore50": {
+     "mean": 63.12056737588653,
+     "sd": 0.7092198581560294,
+     "delta": 5.200945626477555
+    },
+    "reuters128": {
+     "mean": 79.59073774905762,
+     "sd": 0.7969116094210412,
+     "delta": 0.05385029617664827
+    },
+    "ood_pooled": {
+     "mean": 76.53508771929825,
+     "sd": 0.7596714068284574,
+     "delta": 1.0087719298245474
+    }
+   },
+   "best_iteration_mean": 381.7
+  },
+  {
+   "name": "prune_k=30 +stage1",
+   "ops": [
+    "+stage1"
+   ],
+   "n_features": 54,
+   "removed": [],
+   "added": [
+    "stage1_gap",
+    "stage1_score"
+   ],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "prune_k=30 +stage1",
+     "seed": 0,
+     "n_features": 54,
+     "best_iteration": 295,
+     "early_stop_acc_given_gold": 0.9276,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4310,
+       "acc": 0.9179978700745474
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3890,
+       "acc": 0.8800904977375565
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 85,
+       "acc": 0.6028368794326241
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 484,
+       "acc": 0.7819063004846527
+      }
+     },
+     "seconds": 29.1
+    },
+    {
+     "variant": "prune_k=30 +stage1",
+     "seed": 1,
+     "n_features": 54,
+     "best_iteration": 344,
+     "early_stop_acc_given_gold": 0.9278,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4316,
+       "acc": 0.9192758253461129
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3892,
+       "acc": 0.8805429864253393
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 81,
+       "acc": 0.574468085106383
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 486,
+       "acc": 0.7851373182552503
+      }
+     },
+     "seconds": 32.8
+    },
+    {
+     "variant": "prune_k=30 +stage1",
+     "seed": 2,
+     "n_features": 54,
+     "best_iteration": 149,
+     "early_stop_acc_given_gold": 0.9265,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4306,
+       "acc": 0.9171458998935037
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3887,
+       "acc": 0.8794117647058823
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 84,
+       "acc": 0.5957446808510638
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 483,
+       "acc": 0.7802907915993538
+      }
+     },
+     "seconds": 18.5
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 91.81398651047212,
+     "sd": 0.10720389684445461,
+     "delta": -0.15619453319135346
+    },
+    "testb": {
+     "mean": 88.00150829562594,
+     "sd": 0.05693691127655145,
+     "delta": -2.0135746606334948
+    },
+    "kore50": {
+     "mean": 59.101654846335705,
+     "sd": 1.4763588648695936,
+     "delta": 1.1820330969267303
+    },
+    "reuters128": {
+     "mean": 78.2444803446419,
+     "sd": 0.24677305842519096,
+     "delta": -1.2924071082390753
+    },
+    "ood_pooled": {
+     "mean": 74.69298245614034,
+     "sd": 0.15193428136569145,
+     "delta": -0.833333333333357
+    }
+   },
+   "best_iteration_mean": 262.7
+  }
+ ],
+ "meta": {
+  "commit": "052d2ee",
+  "dirty": true,
+  "config_hash": "3858f9261c80ff61",
+  "created": "2026-12-10T08:47:29-0300",
+  "seconds": 415.5,
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "kb": {
+   "version": 0,
+   "entities": 4818311,
+   "labels": 24014973,
+   "edges": 16686993,
+   "types": 3937582,
+   "redirects": 0,
+   "label_chars": 479820872,
+   "pem": 16081769
+  },
+  "cache": {
+   "hit": 0,
+   "extract": 12,
+   "sliced": 0
+  },
+  "select_only": false,
+  "splits": {
+   "train": "train",
+   "select": "testa",
+   "report": [
+    "testb",
+    "kore50",
+    "reuters128"
+   ]
+  }
+ }
+}
