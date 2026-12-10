@@ -37,8 +37,10 @@ python:3.12-slim with the two wheels, the `api` extra and no compiler, running a
 user). The project directory is mounted, never copied into the image:
 
 ```bash
-docker run -p 8080:8080 -v "$PWD/build/kg:/project:ro" -e LINCE_WORKERS=4 lince:dev
+docker run -p 127.0.0.1:8080:8080 -v "$PWD/build/kg:/project:ro" -e LINCE_WORKERS=4 lince:dev
 ```
+
+The API has no authentication: `-p 8080:8080` would publish it on every interface of the host.
 
 `LINCE_PROJECT` (`/project`), `LINCE_PROFILE` (`fast`), `LINCE_HOST` (`0.0.0.0`), `LINCE_PORT`
 (`8080`) and `LINCE_WORKERS` (`1`) configure it; arguments after the image name are appended to

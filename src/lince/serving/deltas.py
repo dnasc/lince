@@ -152,6 +152,10 @@ def apply_spec(
         shutil.rmtree(workdir, ignore_errors=True)
 
 
+class JobStoreError(OSError):
+    """The job records cannot be written: the KB directory is read-only or not a directory."""
+
+
 class DeltaJobs:
     def __init__(
         self,
@@ -173,10 +177,13 @@ class DeltaJobs:
 
     def _save(self, rec: dict) -> None:
         # Made on the first job, not at startup: a read-only server runs on a read-only mount.
-        self.root.mkdir(parents=True, exist_ok=True)
-        tmp = self.root / f"{rec['id']}.{threading.get_ident()}.tmp"
-        tmp.write_text(json.dumps(rec))
-        tmp.replace(self._path(rec["id"]))
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            tmp = self.root / f"{rec['id']}.{threading.get_ident()}.tmp"
+            tmp.write_text(json.dumps(rec))
+            tmp.replace(self._path(rec["id"]))
+        except OSError as exc:
+            raise JobStoreError(f"KB directory is not writable ({self.root}): {exc}") from exc
 
     def get(self, job_id: str) -> dict | None:
         if not re.fullmatch(r"[0-9a-f]{16}", job_id):
