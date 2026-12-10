@@ -994,5 +994,13 @@
   "train_top1_given_gold_refit": 0.9385,
   "train_top1_given_gold_oof": 0.9114,
   "train_mentions": 21732
- }
+ },
+ "models_sha256": {
+  "fold0.cbm": "8a08d39859c981084f353049b662b9f3ec0f769ec9f006329723d93d3b7086c8",
+  "fold1.cbm": "6ac570bd68d91a6ab36994f0326162f21f40c7b11a147f887dc9d91d53c8cbee",
+  "fold2.cbm": "dea1097a9e7f480a4c20e58b8c19891103ae97a8eb55a0c1616975bb62945a72",
+  "fold3.cbm": "6392500220c812e5c353f01ce477f4c7cccd448015fa2b514efc329ae2c3b59b",
+  "fold4.cbm": "d75ceeba0fe0b715225fe7c129e673641e1035e274f1ff1615a69be2f00be57c"
+ },
+ "tag_dropout": 0.3
 }

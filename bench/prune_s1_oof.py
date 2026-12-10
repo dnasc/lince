@@ -2,6 +2,7 @@
 
     uv run python bench/prune_s1_oof.py check   # no KB: results.json files only
     uv run python bench/prune_s1_oof.py diag    # opens the KB for its fingerprint; tables from the cache
+    uv run python bench/prune_s1_oof.py scales  # loads the KB (cheap tables, cached after the first run)
 
 ``check`` exits non-zero unless the control (``base``) has config D's published correct counts
 (``bench/results/combo/eval.json``, D@0/1/2) on every split. It applies the YAML's choice rule
@@ -13,6 +14,14 @@ cut and scored by the shipped (in-sample) prune model.
 unless each refit reproduces the runner's correct counts, and writes ``diag.json``: top-1 accuracy of
 the stage-1 score alone over the mentions with the gold among the candidates (train out-of-fold,
 testa and testb from the shipped model, ``prune_k`` 10) and the importance of the stage1 columns.
+
+``scales`` (loads the KB: cheap tables of train, testa, testb) scores every candidate of the full
+pool with the shipped prune model and with each fold model, and writes ``scales.json``: per model and
+split, mean and sd of ``stage1_score`` (raw logit) and ``stage1_gap`` (mention best minus the row),
+over all rows and over the model's own top 10 per mention (the rows a ``prune_k`` 10 table keeps),
+top-1 agreement with the shipped model, and top-1 accuracy over the mentions with the gold in the
+pool. ``train oof`` is each document scored by the fold model that held it out, as the ranker's
+training rows are; train is read with tag dropout 0.3 (as the models and rankers were fitted) and 0.0.
 """
 
 from __future__ import annotations
@@ -160,6 +169,105 @@ def diag(args) -> None:
         sys.exit(1)
 
 
+def _bounds(groups):
+    import numpy as np
+
+    g = np.asarray(groups)
+    lo = np.flatnonzero(np.r_[True, g[1:] != g[:-1]])
+    return lo, np.r_[lo[1:], len(g)]
+
+
+def score_stats(tab, score, ref) -> dict:
+    """Scale of ``score`` and its gap on ``tab``; top-1 agreement with ``ref`` and top-1 accuracy."""
+    import numpy as np
+
+    from lince.experiments.scoring import score_accuracy_given_gold
+
+    gap = np.empty_like(score)
+    top10 = np.zeros(len(score), dtype=bool)
+    agree = []
+    for lo, hi in zip(*_bounds(tab.groups), strict=True):
+        gap[lo:hi] = score[lo:hi].max() - score[lo:hi]
+        top10[lo + np.argsort(-score[lo:hi], kind="stable")[:10]] = True
+        agree.append(np.argmax(score[lo:hi]) == np.argmax(ref[lo:hi]))
+
+    def ms(x):
+        return [round(float(np.mean(x)), 3), round(float(np.std(x)), 3)]
+
+    return {
+        "score_mean_sd": ms(score),
+        "gap_mean_sd": ms(gap),
+        "top10_score_mean_sd": ms(score[top10]),
+        "top10_gap_mean_sd": ms(gap[top10]),
+        "top1_agreement_with_shipped": round(float(np.mean(agree)), 4),
+        "top1_given_gold": round(score_accuracy_given_gold(tab, score), 4),
+    }
+
+
+def scales(args) -> None:
+    import numpy as np
+
+    from lince.core.settings import Settings
+    from lince.features.cache import FeatureStore
+    from lince.kb.adapters import WIKIDATA
+    from lince.kb.store import KnowledgeBase
+    from lince.ranking.modelcard import load_catboost, model_card_path
+    from lince.ranking.prune import oof_bundle_card
+
+    card = oof_bundle_card(args.bundle)
+    pcard = json.loads(Path(model_card_path(card["parent"])).read_text())
+    fields = Settings.__dataclass_fields__
+    s = Settings(
+        **{
+            k: tuple(v) if isinstance(v, list) else v
+            for k, v in pcard["settings"].items()
+            if k in fields
+        }
+    )
+    s = dataclasses.replace(s, prune_model_path=None)
+    kb = KnowledgeBase(args.kb, WIKIDATA, read_only=True)
+    store = FeatureStore(kb)
+    reads = {
+        "train@0.3": ("train", 0.3),
+        "train@0.0": ("train", 0.0),
+        "testa": ("testa", 0.0),
+        "testb": ("testb", 0.0),
+    }
+    tabs = {k: store.table(s, sp, td, stage="cheap") for k, (sp, td) in reads.items()}
+    kb.close()
+    cols = list(pcard["features"])
+    shipped = load_catboost(card["parent"])
+    folds = [load_catboost(str(Path(args.bundle) / m)) for m in card["models"]]
+    fold_of = {d: f for f, docs in enumerate(card["held_out"]) for d in docs}
+    out: dict = {"bundle": args.bundle, "parent": card["parent"]}
+    for name, tab in tabs.items():
+        x = tab.select(cols)
+        ref = shipped.predict(x, prediction_type="RawFormulaVal")
+        preds = {
+            f"fold{f}": m.predict(x, prediction_type="RawFormulaVal") for f, m in enumerate(folds)
+        }
+        res = {"shipped": score_stats(tab, ref, ref)}
+        res |= {k: score_stats(tab, p, ref) for k, p in preds.items()}
+        if name.startswith("train"):
+            row_fold = np.empty(len(tab.y), dtype=np.int64)
+            for lo, hi, _ in tab.segs:
+                row_fold[lo:hi] = fold_of[tab.keys[lo][0]]
+            oof = np.choose(row_fold, [preds[f"fold{f}"] for f in range(len(folds))])
+            res["train oof"] = score_stats(tab, oof, ref)
+        out[name] = res
+        print(
+            name,
+            json.dumps(
+                {
+                    k: [v["score_mean_sd"], v["gap_mean_sd"], v["top1_given_gold"]]
+                    for k, v in res.items()
+                }
+            ),
+            flush=True,
+        )
+    Path(args.out).write_text(json.dumps(out, indent=1))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -171,8 +279,12 @@ def main() -> None:
     d.add_argument("--file", default="experiments/prune_s1_oof.yaml")
     d.add_argument("--results", default=str(RESULTS))
     d.add_argument("--out", default="experiments/prune_s1_oof/diag.json")
+    sc = sub.add_parser("scales")
+    sc.add_argument("--bundle", default="data/kb/prune_potion_oof")
+    sc.add_argument("--kb", default="data/kb/wd5m.duckdb")
+    sc.add_argument("--out", default="experiments/prune_s1_oof/scales.json")
     args = ap.parse_args()
-    {"check": check, "diag": diag}[args.cmd](args)
+    {"check": check, "diag": diag, "scales": scales}[args.cmd](args)
 
 
 if __name__ == "__main__":

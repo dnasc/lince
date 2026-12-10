@@ -30,7 +30,11 @@ def _table(docs: dict[str, int], fill=lambda d, i: (float(i), 0.0)) -> Table:
             ys.append(int(i == 0))
             groups.append(f"{d}:0")
             keys.append((d, 0, "g"))
-    meta = {"key": {"split": "train"}, "slice": {}, "group_fps": {"stage1": "x"}}
+    meta = {
+        "key": {"split": "train", "tag_dropout": 0.3},
+        "slice": {},
+        "group_fps": {"stage1": "x"},
+    }
     return Table(np.array(xs), np.array(ys), groups, keys, segs, COLS, len(docs), len(docs), meta)
 
 
@@ -50,6 +54,11 @@ def test_fit_bundle_holds_each_document_out_of_its_fold_model(tmp_path):
     out = tmp_path / "oof"
     card, oof = fit_bundle(train, str(parent), out, 3, 5, params, extra={"check": {"x": 1}})
     assert card["oof_for"] == ["train"] and card["check"] == {"x": 1}
+    assert (
+        card["models_sha256"]["fold2.cbm"]
+        == hashlib.sha256((out / "fold2.cbm").read_bytes()).hexdigest()
+    )
+    assert card["tag_dropout"] == 0.3
     assert card["parent_sha256"] == hashlib.sha256(b"shipped model").hexdigest()
     assert json.loads((out / "card.json").read_text()) == card
     fold = doc_folds(train, 3)
@@ -83,17 +92,25 @@ class FoldStore:
         return t
 
 
-def _bundle(tmp_path, held_out) -> Path:
-    b = tmp_path / "bundle"
+def _bundle(b: Path, held_out, tag_dropout=0.3) -> Path:
     b.mkdir()
-    card = {"oof_for": ["train"], "models": [f"fold{f}.cbm" for f in range(len(held_out))]}
-    (b / "card.json").write_text(json.dumps({**card, "held_out": held_out}))
+    models = [f"fold{f}.cbm" for f in range(len(held_out))]
+    for m in models:
+        (b / m).write_bytes(m.encode())
+    card = {
+        "oof_for": ["train"],
+        "models": models,
+        "models_sha256": {m: hashlib.sha256(m.encode()).hexdigest() for m in models},
+        "tag_dropout": tag_dropout,
+        "held_out": held_out,
+    }
+    (b / "card.json").write_text(json.dumps(card))
     return b
 
 
 def test_oof_table_takes_each_document_from_the_model_that_held_it_out(tmp_path):
     docs = ["d0", "d1", "d2", "d3", "d4"]
-    bundle = _bundle(tmp_path, [["d0", "d3"], ["d1", "d4"], ["d2"]])
+    bundle = _bundle(tmp_path / "bundle", [["d0", "d3"], ["d1", "d4"], ["d2"]])
     store = FoldStore(docs)
     s = Settings(prune_model_path="full.cbm", stage1_score=True)
     t = oof_table(store, s, "train", 0.3, str(bundle), cache=False)
@@ -116,19 +133,21 @@ def test_oof_table_takes_each_document_from_the_model_that_held_it_out(tmp_path)
         oof_table(store, s, "testa", 0.0, str(bundle))
     with pytest.raises(ValueError, match="other documents"):
         oof_table(FoldStore(docs, extra_doc="d9"), s, "train", 0.3, str(bundle))
-    lost = tmp_path / "lost"
-    lost.mkdir()
-    (lost / "card.json").write_text(
-        json.dumps({"oof_for": ["train"], "models": ["fold0.cbm"], "held_out": [["d0"]]})
-    )
-    (lost / "empty").mkdir()
-    (lost / "empty" / "card.json").write_text(
-        json.dumps({"oof_for": ["train"], "models": [], "held_out": []})
-    )
-    with pytest.raises(ValueError, match="no fold models"):
-        oof_table(store, s, "train", 0.3, str(lost / "empty"))
+    with pytest.raises(ValueError, match="tag dropout 0.3, the train table asks for 0.0"):
+        oof_table(store, s, "train", 0.0, str(bundle))
+    lost = _bundle(tmp_path / "lost", [["d0"]])
     with pytest.raises(ValueError, match="in no fold"):
         oof_table(FoldStore(["d0", "d1"]), s, "train", 0.3, str(lost))
+    with pytest.raises(ValueError, match="no fold models"):
+        oof_table(store, s, "train", 0.3, str(_bundle(tmp_path / "empty", [])))
+    (lost / "fold0.cbm").write_bytes(b"another model")  # swapped after the card was written
+    with pytest.raises(ValueError, match="not the fold model"):
+        oof_table(FoldStore(["d0"]), s, "train", 0.3, str(lost))
+    (lost / "fold0.cbm").unlink()
+    with pytest.raises(ValueError, match="missing or not the fold model"):
+        check_stage1_training(
+            Settings(prune_model_path="p.cbm", stage1_score=True), "train", prune_oof=str(lost)
+        )
 
 
 def test_guard_accepts_a_bundle_fitted_for_the_prune_model(tmp_path):

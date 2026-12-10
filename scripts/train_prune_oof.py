@@ -8,15 +8,16 @@ and the held-out documents). An experiment variant uses it with ``prune_oof:``.
 
 Recipe: ``bench/train_ranker.py --stage cheap`` as of commit 2597ddf, which trained the shipped
 model (Logloss, depth 6, learning rate 0.05, seed 0, AUC on testa with tag dropout 0.3, od_wait 100).
-Today's cheap train table is not the one of 2026-12-08 (408,468 pairs against the card's 408,464),
-so a refit is close to the shipped model, not equal to it. The script refits all of train with the
-fold recipe and exits non-zero unless it picks the shipped model's top candidate on at least 95% of
-the testa mentions and its testa top-1 is within 1 point of the shipped model's.
+The cheap train table this code extracts has 408,468 pairs, the card's 408,464, so a refit is close
+to the shipped model, not equal to it. The script refits all of train with the fold recipe and exits
+non-zero unless it picks the shipped model's top candidate on at least 95% of the testa mentions and
+its testa top-1 is within 1 point of the shipped model's. These bounds were set after an exploratory
+refit had shown 97.65% and 89.68 against 89.43: a recorded bound, not a test fixed in advance.
 
-The folds do not early-stop: testa early-stopped the full model and later selects the ranker, so
-a fold model tuned on it would carry testa into the ranker's training rows. Each fold fits the full
-model's tree count (``best_iteration + 1``); with 4/5 of the rows the best count would be a little
-lower, a difference the flat end of a 1500-tree, 0.05-rate curve hardly shows.
+No per-fold selection on testa: a fold model early-stopped there would carry testa into the ranker's
+training rows. Each fold fits the shipped card's tree count (``best_iteration + 1``), one scalar that
+testa chose when it early-stopped the shipped model; with 4/5 of the rows the best count would be a
+little lower, a difference the flat end of a 1500-tree, 0.05-rate curve hardly shows.
 """
 
 from __future__ import annotations

@@ -78,11 +78,19 @@ def keep_best(
 
 
 def oof_bundle_card(bundle: str) -> dict:
-    """The card of a bundle of fold prune models (``scripts/train_prune_oof.py``)."""
+    """The card of a bundle of fold prune models (``scripts/train_prune_oof.py``); refuses a fold model
+    whose bytes are not the ones the card recorded."""
     path = Path(bundle) / OOF_BUNDLE_CARD
     if not path.exists():
         raise ValueError(f"{path} missing: build the bundle with scripts/train_prune_oof.py")
-    return json.loads(path.read_text())
+    card = json.loads(path.read_text())
+    shas = card.get("models_sha256", {})
+    for name in card.get("models", []):
+        model = Path(bundle) / name
+        sha = hashlib.sha256(model.read_bytes()).hexdigest() if model.exists() else None
+        if sha is None or shas.get(name) != sha:
+            raise ValueError(f"{model}: missing or not the fold model {path} recorded")
+    return card
 
 
 def check_stage1_training(

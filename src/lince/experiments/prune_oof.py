@@ -89,6 +89,8 @@ def fit_bundle(
         "iterations": iterations,
         "params": params,
         "models": models,
+        "models_sha256": {m: _sha256(out / m) for m in models},
+        "tag_dropout": train.meta.get("key", {}).get("tag_dropout"),
         "held_out": [doc_ids[f::folds] for f in range(folds)],
         "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         **(extra or {}),
@@ -97,12 +99,22 @@ def fit_bundle(
     return bundle, oof
 
 
-def oof_table(store, s, split: str, tag_dropout: float, bundle: str, cache: bool = True) -> Table:
-    """The table of ``split`` whose rows for each document come from the extraction with the fold
-    model that held the document out (``s.prune_model_path`` replaced by it)."""
+def _bundle_for(bundle: str, split: str, tag_dropout: float) -> dict:
     card = oof_bundle_card(bundle)
     if split not in card["oof_for"]:
         raise ValueError(f"prune_oof {bundle} is out-of-fold for {card['oof_for']}, not {split!r}")
+    if card.get("tag_dropout") != tag_dropout:
+        raise ValueError(
+            f"prune_oof {bundle} was fitted on tag dropout {card.get('tag_dropout')}, the {split} "
+            f"table asks for {tag_dropout}"
+        )
+    return card
+
+
+def oof_table(store, s, split: str, tag_dropout: float, bundle: str, cache: bool = True) -> Table:
+    """The table of ``split`` whose rows for each document come from the extraction with the fold
+    model that held the document out (``s.prune_model_path`` replaced by it)."""
+    card = _bundle_for(bundle, split, tag_dropout)
     fold_of = {d: f for f, docs in enumerate(card["held_out"]) for d in docs}
     blocks: dict = {}
     order: list = []
