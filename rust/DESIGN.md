@@ -17,6 +17,7 @@ All snapshots are already flat arrays, built by Python and cached on disk:
 | `KnowledgeBase` | `in_degree` (int64), `coarse_types` (int8) |
 | dense (`data/kb/dense/<model>/`) | `vectors` (f16 [n, d]), `has` (bool) + the model2vec model files |
 | graph embeddings (`data/kb/kge/<name>/`) | `vectors` (f16 [n, d]) |
+| optional groups (ranker card) | `team/flags.npy`; `graph/pagerank.npy`, `rev_indptr/rev_indices`; GNN `vectors`/`has` + `tower.npz`; `types/indptr/indices` + `typer/weights.npz` |
 | models | stage-1 and stage-2 GBDT (format: see [research/gbdt-in-rust/notes.md](../research/gbdt-in-rust/notes.md)) |
 
 Phase 1 passes numpy/Arrow buffers from Python into a `#[pyclass] Engine` that keeps borrowed
@@ -44,6 +45,11 @@ graph_mode=fast, max_out_degree=200, kge=fastrp64`.
 5. Stage-1 features (`CHEAP_FEATURES`) → GBDT → keep `prune_k` per mention.
 6. Graph features: `candidate_coherence` (global CSR, hub cap), FastRP coherence (kge_coh,
    kge_coh_w, kge_gap), HITS/PageRank columns are zero in fast mode.
+   Optional groups, each on when its arrays are passed (`extras.rs`): `pagerank`, `ppr` (walk on the
+   candidates' neighbourhood, `graph_extra.rs`), `gnn_coh` (`coh.rs`, as kge), `gnn_sim` and `types`
+   (`mention.rs`: window, surface and near words encoded with model2vec, then the float32 context tower
+   or typer MLP; `context_cols.rs`). Sums of more than seven values that numpy reduces pairwise use the
+   same order (`npsum.rs`); the MLPs and dot products differ from BLAS by float32 rounding (<= 2.5e-5).
 7. Stage-2 features (`FEATURES`) → GBDT → argmax per mention (ties: candidate insertion order).
 
 Deltas: the engine reads flat arrays only. For a KB with a delta, Python folds the overlay into them

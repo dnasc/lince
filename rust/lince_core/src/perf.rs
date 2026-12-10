@@ -24,7 +24,11 @@ pub const S2_KGE: usize = 11;
 pub const S2_OTHER: usize = 12;
 pub const S2_GBDT: usize = 13;
 pub const TOTAL: usize = 14;
-const NAMES: [&str; 15] = [
+/// inside s2_other_cols
+pub const S2_GRAPH_EXTRA: usize = 15;
+pub const S2_GNN: usize = 16;
+pub const S2_TYPES: usize = 17;
+const NAMES: [&str; 18] = [
     "dense_encode_ctx",
     "dense_encode_doc",
     "labels",
@@ -40,10 +44,13 @@ const NAMES: [&str; 15] = [
     "s2_other_cols",
     "s2_gbdt",
     "total_annotate",
+    "s2_graph_extra",
+    "s2_gnn",
+    "s2_types",
 ];
 
 static ON: AtomicBool = AtomicBool::new(false);
-static NS: [AtomicU64; 15] = [const { AtomicU64::new(0) }; 15];
+static NS: [AtomicU64; 18] = [const { AtomicU64::new(0) }; 18];
 
 #[inline]
 pub fn start() -> Option<Instant> {

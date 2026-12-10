@@ -4,7 +4,9 @@
 //! The arrays are owned by Python (numpy arrays / Arrow buffers viewed as numpy arrays); the engine
 //! keeps strong references to them and reads them through `&'static` slices. They must not be
 //! mutated or resized while the engine lives (the MemIndex arrays are immutable snapshots).
+use crate::coh::{self, Emb};
 use crate::digits::py_isdigit;
+use crate::extras::{Ctx, ExtraCfg, Extras};
 use crate::gbdt::Gbdt;
 use crate::perf::{self, Caches, PoolEnt};
 use crate::text::{
@@ -117,7 +119,7 @@ struct Pipe {
     indptr: &'static [i32],
     indices: &'static [i32],
     coarse: &'static [i8],
-    kge: Option<(&'static [f16], usize, usize)>,
+    kge: Option<Emb>,
     prune: Option<Gbdt>,
     ranker: Gbdt,
     /// feature order of each model (from its card), all resolved against the columns the engine computes
@@ -127,6 +129,8 @@ struct Pipe {
     team: Option<&'static [u8]>,
     /// DOC columns: similarity of the whole document to the entity descriptions
     doc_context: bool,
+    /// pagerank, ppr, gnn and fine-type groups
+    extras: Extras,
     prune_k: usize,
     max_out_degree: Option<usize>,
 }
@@ -136,7 +140,7 @@ fn get_arr<'py>(d: &Bound<'py, PyDict>, name: &str) -> PyResult<Bound<'py, PyAny
         .ok_or_else(|| PyValueError::new_err(format!("missing array '{name}'")))
 }
 
-fn view<T: Element>(
+pub(crate) fn view<T: Element>(
     d: &Bound<'_, PyDict>,
     name: &str,
     keep: &mut Vec<Py<PyAny>>,
@@ -157,7 +161,7 @@ fn view<T: Element>(
     Ok(s)
 }
 
-fn view2<T: Element>(
+pub(crate) fn view2<T: Element>(
     d: &Bound<'_, PyDict>,
     name: &str,
     keep: &mut Vec<Py<PyAny>>,
@@ -193,7 +197,7 @@ fn utf8(d: &Bound<'_, PyDict>, name: &str, keep: &mut Vec<Py<PyAny>>) -> PyResul
 /// shifted into the f32 mantissa/exponent and rescaled by 2^112 (this also handles f16 subnormals); Inf/NaN are
 /// selected explicitly.
 #[inline(always)]
-fn h2f(h: f16) -> f32 {
+pub(crate) fn h2f(h: f16) -> f32 {
     let b = h.to_bits() as u32;
     let mag = f32::from_bits((b & 0x7fff) << 13) * f32::from_bits(0x7780_0000);
     let special = f32::from_bits(0x7f80_0000 | ((b & 0x3ff) << 13));
@@ -912,7 +916,8 @@ impl Engine {
                         threshold_trigram=0.87, search_limit=100, fuzzy_kind=0, model_dir=None, dense_k=0,
                         dense_pool=50_000, dense_pop=0.05, dense_gate=0.9, context_chars=150, ranker_json=None,
                         prune_json=None, prune_k=10, max_out_degree=None, ranker_features=None,
-                        prune_features=None, doc_context=false))]
+                        prune_features=None, doc_context=false, ppr_iters=8, ppr_alpha=0.85,
+                        gnn_window=150, type_window=150, mention_model_dir=None))]
     fn new(
         arrays: &Bound<'_, PyDict>,
         prior_k: usize,
@@ -934,7 +939,13 @@ impl Engine {
         ranker_features: Option<Vec<String>>,
         prune_features: Option<Vec<String>>,
         doc_context: bool,
+        ppr_iters: usize,
+        ppr_alpha: f64,
+        gnn_window: usize,
+        type_window: usize,
+        mention_model_dir: Option<String>,
     ) -> PyResult<Self> {
+        let reuse_window = mention_model_dir.is_some() && mention_model_dir == model_dir;
         let mut k: Vec<Py<PyAny>> = Vec::new();
         let a = Arrays {
             key_hash: view(arrays, "key_hash", &mut k)?,
@@ -999,7 +1010,8 @@ impl Engine {
             None => None,
             Some(rj) => {
                 let kge = if arrays.contains("kge_vectors")? {
-                    Some(view2::<f16>(arrays, "kge_vectors", &mut k)?)
+                    let (vecs, rows, d) = view2::<f16>(arrays, "kge_vectors", &mut k)?;
+                    Some(Emb { vecs, rows, d })
                 } else {
                     None
                 };
@@ -1025,6 +1037,19 @@ impl Engine {
                 if doc_context {
                     avail.extend(DOC);
                 }
+                let extras = Extras::new(
+                    arrays,
+                    ExtraCfg {
+                        ppr_iters,
+                        ppr_alpha,
+                        gnn_window,
+                        type_window,
+                        mention_model_dir,
+                        reuse_window,
+                    },
+                    &mut k,
+                )?;
+                avail.extend(extras.names());
                 let ranker_names = resolve(ranker_features, &FULL, &avail, "ranker")?;
                 let prune_names = resolve(prune_features, &CHEAP, &CHEAP, "prune")?;
                 if ranker.n_features() > ranker_names.len()
@@ -1047,6 +1072,7 @@ impl Engine {
                     ranker_names,
                     team,
                     doc_context,
+                    extras,
                     prune_k,
                     max_out_degree,
                 })
@@ -1805,87 +1831,6 @@ impl Engine {
             .collect()
     }
 
-    /// kge_coh, kge_coh_w, kge_gap (zeros unless a KGE is loaded and there are >= 2 mentions).
-    fn kge_cols(&self, pipe: &Pipe, ps: &Pairs, pv: &[f64], n_mentions: usize) -> [Vec<f64>; 3] {
-        let m = ps.pairs.len();
-        let (mut coh, mut cw, mut gap) = (vec![0.0; m], vec![0.0; m], vec![0.0; m]);
-        let Some((vecs, rows, d)) = pipe.kge else {
-            return [coh, cw, gap];
-        };
-        if n_mentions <= 1 {
-            return [coh, cw, gap];
-        }
-        let emb: Vec<f32> = ps
-            .pairs
-            .iter()
-            .flat_map(|&(_, e)| {
-                let r = e as usize;
-                let row: Vec<f32> = if e >= 0 && r < rows {
-                    vecs[r * d..(r + 1) * d].iter().map(|&x| h2f(x)).collect()
-                } else {
-                    vec![0.0; d]
-                };
-                row
-            })
-            .collect();
-        let dotf = |a: usize, b: usize| -> f32 {
-            let (x, y) = (&emb[a * d..(a + 1) * d], &emb[b * d..(b + 1) * d]);
-            let mut acc = [0f32; 8];
-            let mut xc = x.chunks_exact(8);
-            let mut yc = y.chunks_exact(8);
-            for (p, q) in (&mut xc).zip(&mut yc) {
-                for j in 0..8 {
-                    acc[j] += p[j] * q[j];
-                }
-            }
-            let mut s: f32 = acc.iter().sum();
-            for (p, q) in xc.remainder().iter().zip(yc.remainder()) {
-                s += p * q;
-            }
-            s
-        };
-        let mut cos = vec![0f32; m * m];
-        for a in 0..m {
-            for b in a..m {
-                let v = dotf(a, b);
-                cos[a * m + b] = v;
-                cos[b * m + a] = v;
-            }
-        }
-        let w: Vec<f32> = pv.iter().map(|&p| p.max(1e-3) as f32).collect();
-        for i in 0..m {
-            let own = ps.pairs[i].0;
-            let (mut s, mut sw, mut cnt) = (0f64, 0f64, 0usize);
-            for &(lo, hi) in &ps.groups {
-                if ps.pairs[lo].0 == own {
-                    continue;
-                }
-                let (mut b, mut bw) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
-                for k in lo..hi {
-                    let c = cos[i * m + k];
-                    b = b.max(c);
-                    bw = bw.max(c * w[k]);
-                }
-                s += b as f64;
-                sw += bw as f64;
-                cnt += 1;
-            }
-            let cnt = cnt.max(1) as f64;
-            coh[i] = s / cnt;
-            cw[i] = sw / cnt;
-        }
-        for &(lo, hi) in &ps.groups {
-            let mx = coh[lo..hi]
-                .iter()
-                .cloned()
-                .fold(f64::NEG_INFINITY, f64::max);
-            for i in lo..hi {
-                gap[i] = mx - coh[i];
-            }
-        }
-        [coh, cw, gap]
-    }
-
     /// `Disambiguator.run` for the ranker/fast configuration; `trace` also keeps the intermediates.
     fn annotate_impl(
         &self,
@@ -2031,7 +1976,10 @@ impl Engine {
             }
             let pv = cols.get("prior").to_vec();
             let t = perf::start();
-            let [kc, kw, kg] = self.kge_cols(pipe, &ps, &pv, n);
+            let [kc, kw, kg] = match &pipe.kge {
+                Some(emb) => coh::coherence(emb, &ps.pairs, &ps.groups, &pv, n),
+                None => [vec![0.0; m], vec![0.0; m], vec![0.0; m]],
+            };
             perf::end(perf::S2_KGE, t);
             let t = perf::start();
             cols.put("coherence", coh);
@@ -2084,6 +2032,22 @@ impl Engine {
                 }
                 cols.put("doc_sim", ds);
                 cols.put("doc_sim_gap", dg);
+            }
+            let cx = Ctx {
+                text,
+                mentions,
+                n_mentions: n,
+                window_vecs: qv.as_deref(),
+                dense_chars: self.dense.as_ref().map_or(0, |dn| dn.chars),
+                pairs: &ps.pairs,
+                groups: &ps.groups,
+                pv: &pv,
+                indptr: pipe.indptr,
+                indices: pipe.indices,
+                max_out_degree: pipe.max_out_degree,
+            };
+            for (name, v) in pipe.extras.columns(&cx, &pipe.ranker_names) {
+                cols.put(name, v);
             }
             let block = perf::BLOCK_GBDT.load(Relaxed) && pipe.ranker.block_ok();
             let x = if trace || !block {

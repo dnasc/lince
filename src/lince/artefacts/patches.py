@@ -154,6 +154,36 @@ def solid_dense(path: str | Path):
     return solid
 
 
+def solid_gnn(path: str | Path):
+    """``GnnIndex.load(path)`` with its row overlay folded into plain arrays (as ``solid_dense``).
+
+    The cached index keeps the folded arrays, so each refresh delta is copied once (1.2 GB at
+    Wikidata5M size) and Python reads the buffer the engine holds."""
+    from lince.artefacts.gnn import GnnIndex
+
+    gi = GnnIndex.load(path)
+    with _LOCK:
+        if isinstance(gi.vectors, PatchedRows) or isinstance(gi.has, PatchedRows):
+            gi.vectors, gi.has = np.asarray(gi.vectors), np.asarray(gi.has)
+    return gi
+
+
+_SOLID_PAGERANK: dict[str, tuple[int, np.ndarray]] = {}
+
+
+def solid_pagerank(base: np.ndarray, graph_dir: str | Path) -> np.ndarray:
+    """``overlay_pagerank`` as one array, folded once per ``generation``."""
+    key, gen = _key(graph_dir), _generation
+    got = _SOLID_PAGERANK.get(key)
+    if got is not None and got[0] == gen and len(got[1]) >= len(base):
+        return got[1]
+    pr = overlay_pagerank(base, graph_dir)
+    if isinstance(pr, PatchedRows):
+        pr = pr.materialize()
+        _SOLID_PAGERANK[key] = (gen, pr)
+    return pr
+
+
 def overlay_pagerank(base: np.ndarray, graph_dir: str | Path) -> np.ndarray:
     """PageRank with the refreshed rows of ``graph_dir`` (``base`` as loaded when there are none)."""
     got = _PAGERANK.get(_key(graph_dir))
@@ -182,10 +212,11 @@ def apply_patch(kb, patch: dict) -> None:
                         patched(di.has, ids, has, n + 1),
                         di.card,
                     )
-        for key, gi in list(GnnIndex._cache.items()):
-            if _key(key) == want:
-                gi.vectors = patched(gi.vectors, ids, vec, n + 1)
-                gi.has = patched(gi.has, ids, has, n + 1)
+        with _LOCK:  # solid_gnn folds under the same lock
+            for key, gi in list(GnnIndex._cache.items()):
+                if _key(key) == want:
+                    gi.vectors = patched(gi.vectors, ids, vec, n + 1)
+                    gi.has = patched(gi.has, ids, has, n + 1)
     c = patch.get("coarse")
     if c is not None and getattr(kb, "_coarse", None) is not None:
         arr = np.zeros(max(n + 1, len(kb._coarse)), dtype=np.int8)
@@ -213,6 +244,7 @@ def reset(kb) -> None:
     GnnIndex._cache.clear()
     TypeIndex.forget_shared()
     _PAGERANK.clear()
+    _SOLID_PAGERANK.clear()
     _bump()
 
 
