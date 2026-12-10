@@ -5,6 +5,55 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-10: A new optional feature group gets its own `GROUP_DIGESTS` fingerprint, not a `FEATURE_VERSION` bump
+
+Status: active (amends 2026-12-09 "The feature cache keys on `FEATURE_VERSION`...")
+
+A group that only adds columns, is off by default and changes no existing value (first case:
+`stage1`, #85) is pinned on its own:
+
+- its switch is a `SLICE_FIELDS` entry, so cache keys and extraction groups do not move. The dry
+  run of `experiments/prune_width.yaml` still gives `4970f6ceac` and `a72b734cb1`, pinned in
+  `tests/test_config.py`;
+- the golden tables do not switch it on, so `FEATURE_DIGESTS` stays at version 1. A separate
+  test pins a digest of the group's columns in `GROUP_DIGESTS[name]` (`features/cache.py`), and
+  perturbation tests check that a changed computation moves it;
+- each cache entry stores that digest as the group's fingerprint (`group_fps`). A changed group
+  re-extracts only the entries that hold it;
+- `test_stage1_group_only_adds_columns` checks the claim the rule rests on: the same rows and
+  existing values with the group on as with it off.
+
+A version bump instead would have moved every cache key and re-extracted every cached table for a
+group that no cached table holds.
+
+Cost: adding a group to an existing entry extracts the union into the same file, and the entry's
+`group_fps` grows. A run's identity (`runner.run_ident`) includes the tables' ids (`_tab_id`:
+key and `group_fps`), so runs cached on the old entry miss and are refitted. This is a refit with
+the same result (prune_s1's control reproduced `bench/results/combo/eval.json` D@0/1/2 exactly from
+the union tables), not a wrong result.
+
+Reopen if: a group changes rows or existing values (then it is a `FEATURE_VERSION` bump), or a
+stale group is traced to a change its digest did not catch.
+
+## 2026-12-10: The stage1 ranker group stays in the code, off, and training refuses it without out-of-fold prune scores
+
+Status: active
+
+`stage1` (`Settings.stage1_score`: the prune model's score and its gap to the mention's best) cost
+about 2 testb points at `prune_k` 10 and 30 (`docs/spikes/2026-12-10-prune-s1.md`). The prune model
+(`data/kb/prune_potion.cbm`) was fitted on AIDA train, so its score may be in-sample on the ranker's
+training rows. The data are consistent with that but do not isolate it (#87).
+
+- The group stays: both engines compute it and it is covered by the parity tests.
+- `ranking.prune.check_stage1_training` refuses to train with it (`lince experiment`, through
+  `run_experiment`) unless the prune model's card has `oof_for`: a list of the split names (as
+  `splits.train` gives them) on which its scores are out-of-fold.
+- `run_experiment(allow_in_sample_stage1=True)` lifts the check. Only `bench/prune_s1.py run` sets
+  it, to reproduce #85.
+- Serving a model whose card lists the columns is not checked. No shipped model has them.
+
+Reopen if: #87 gives out-of-fold scores that win on testa, or the group is removed.
+
 ## 2026-12-09: The feature cache keys on `FEATURE_VERSION`, pinned by a golden-output test, not on source text
 
 Status: active

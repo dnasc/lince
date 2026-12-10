@@ -18,3 +18,6 @@ D_TOL = FLOAT_TOL | dict.fromkeys(
 )
 D_TOL |= dict.fromkeys(("type_mean", "type_cos", "type_max", "type_cos_gap"), 1e-5)
 D_TOL |= {"gnn_rank": 1.0, "type_sum": 1e-4, "type_ll": 1e-4, "type_ll_gap": 1e-4}
+# the stage-1 GBDT over the cheap columns: a dense_sim within 1e-6 can fall on the other side of a
+# border; on AIDA testb 1 of 38,752 rows moved (0.0099) at prune_k 10, 6 of 94,645 (<= 0.077) at 30
+D_TOL |= dict.fromkeys(("stage1_score", "stage1_gap"), 0.1)

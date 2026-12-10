@@ -20,6 +20,7 @@ from lince.project.builder import build_project
 from lince.project.project import Project
 from lince.project.training import build_prior, train_project
 from lince.ranking.disambiguate import Settings
+from lince.ranking.prune import check_stage1_training
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
 
@@ -188,6 +189,52 @@ def test_ablation_variants_reuse_the_superset_table(store, tmp_path):
     (art / "card.json").write_text('{"v": 2}')
     store.table(g1, store.corpus)
     assert len(store.calls) == n + 1
+
+
+def test_stage1_group_is_a_slice_of_the_same_entry(store, monkeypatch):
+    """Switching the stage1 group on keeps the key (tables without it stay valid); the entry that
+    lacks it is extracted once as the union; a new GROUP_DIGESTS value re-extracts it."""
+    s = Settings(prune_model_path="p.cbm")
+    on = switch_on(s, "stage1")
+    assert on.stage1_score and store.key(on, store.corpus)[0] == store.key(s, store.corpus)[0]
+    store.table(s, store.corpus)
+    t = store.table(on, store.corpus)
+    assert len(store.calls) == 2 and t.columns[-2:] == ("stage1_score", "stage1_gap")
+    store.table(s, store.corpus)
+    store.table(on, store.corpus)
+    assert len(store.calls) == 2
+    monkeypatch.setitem(cache.GROUP_DIGESTS, "stage1", "changed")
+    store.table(on, store.corpus)
+    assert len(store.calls) == 3
+
+
+def test_stage1_training_needs_out_of_fold_prune_scores(store, tmp_path):
+    """#87: the stage1 group is refused for training unless the prune model's card declares its
+    scores out-of-fold for the training split; the experiment refuses before touching the KB."""
+    prune = tmp_path / "prune.cbm"
+    card = Path(str(prune) + ".json")
+    s = Settings(prune_model_path=str(prune), stage1_score=True)
+    with pytest.raises(ValueError, match="#87"):
+        check_stage1_training(s, "train")  # no card at all
+    for declared in ({}, {"oof_for": ["testa"]}):
+        card.write_text(json.dumps(declared))
+        with pytest.raises(ValueError, match="'train' in oof_for"):
+            check_stage1_training(s, "train")
+    check_stage1_training(s, "train", allow_in_sample=True)
+    check_stage1_training(dataclasses.replace(s, stage1_score=False), "train")
+    card.write_text(json.dumps({"oof_for": ["train"]}))
+    check_stage1_training(s, "train")
+    card.write_text("{}")
+    exp = parse_experiment(
+        {
+            "name": "x",
+            "base": {"settings": {"prune_model_path": str(prune)}},
+            "variants": ["+stage1"],
+        }
+    )
+    with pytest.raises(ValueError, match="#87"):
+        run_experiment(exp, kb=FakeKB(), store=store, work_dir=tmp_path)
+    assert store.calls == []
 
 
 def test_parse_variants_and_noops():

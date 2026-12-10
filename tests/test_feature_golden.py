@@ -21,8 +21,14 @@ import pytest
 
 from lince.core.settings import Settings
 from lince.features import cache
-from lince.features.cache import FEATURE_DIGESTS, FEATURE_VERSION, FeatureStore, Table
-from lince.features.registry import LEAVES, SECOND_COLUMNS
+from lince.features.cache import (
+    FEATURE_DIGESTS,
+    FEATURE_VERSION,
+    GROUP_DIGESTS,
+    FeatureStore,
+    Table,
+)
+from lince.features.registry import LEAVES, SECOND_COLUMNS, STAGE1_COLUMNS, feature_columns
 from lince.index.candidates import Candidates
 from lince.kb.store import KnowledgeBase
 from lince.project.builder import build_project
@@ -258,6 +264,25 @@ def extract(fx: Fixture) -> tuple[dict[str, Table], np.ndarray]:
     return tabs, second
 
 
+def stage1_tables(fx: Fixture) -> dict[str, Table]:
+    """The ``fast_pruned`` table with the stage1 group on, and the same with no mention cut."""
+    store = FeatureStore(
+        fx.kb, root=fx.root / "cache", corpus_root=str(fx.root), log=lambda *_: None
+    )
+    cut = dataclasses.replace(fx.full, graph_mode="fast", prune_k=2, stage1_score=True)
+    return {
+        "cut": store.table(cut, fx.corpus, cache=False),
+        "uncut": store.table(dataclasses.replace(cut, prune_k=1000), fx.corpus, cache=False),
+    }
+
+
+def stage1_digest(fx: Fixture) -> str:
+    parts = {}
+    for name, t in stage1_tables(fx).items():
+        parts[name] = [[list(k) for k in t.keys], _canon(t.select(STAGE1_COLUMNS))]
+    return cache.sha1_hex(json.dumps(parts, sort_keys=True))[:16]
+
+
 def _canon(x: np.ndarray) -> list:
     return (np.round(np.asarray(x, dtype=np.float64), 6) + 0.0).tolist()
 
@@ -282,6 +307,64 @@ def test_feature_output_is_pinned(fx):
     )
 
 
+def test_stage1_group_output_is_pinned(fx):
+    """The stage1 group is not in the tables ``FEATURE_DIGESTS`` pins (switching it on there would
+    move every cache key for a group no cached table holds), so its own digest is the fingerprint
+    cache entries carry for it (``group_fps``): a changed value re-extracts only tables with it."""
+    got = stage1_digest(fx)
+    assert GROUP_DIGESTS["stage1"] == got, (
+        f"stage1 column output changed (digest {got}): set GROUP_DIGESTS['stage1'] in "
+        "src/lince/features/cache.py if intended"
+    )
+
+
+@pytest.mark.parametrize(
+    ("owner", "name"),
+    [
+        ("lince.features.columns:Columns", "_stage1_columns"),  # the columns
+        ("lince.ranking.disambiguate:Disambiguator", "cheap_features"),  # the scored rows
+    ],
+)
+def test_a_changed_stage1_computation_moves_its_digest(fx, monkeypatch, owner, name):
+    obj = pkgutil.resolve_name(owner)
+    orig = getattr(obj, name)
+    monkeypatch.setattr(obj, name, lambda *a, **k: _bump(orig(*a, **k)))
+    assert stage1_digest(fx) != GROUP_DIGESTS["stage1"]
+
+
+def test_stage1_group_only_adds_columns(fx):
+    """Same rows and existing values as the table without the group; scores do not depend on the
+    cut (rows kept at prune_k 2 have the values they have with no cut)."""
+    tabs, _ = extract(fx)
+    st = stage1_tables(fx)
+    off, on, uncut = tabs["fast_pruned"], st["cut"], st["uncut"]
+    assert on.columns == off.columns + STAGE1_COLUMNS
+    assert on.keys == off.keys and on.segs == off.segs
+    assert np.array_equal(on.select(off.columns), off.X)
+    wide = uncut.select(["stage1_score"]).ravel()
+    rows = {
+        (uncut.keys[lo + j][0], mi, e): wide[lo + j]
+        for lo, _, pairs in uncut.segs
+        for j, (mi, e) in enumerate(pairs)
+    }
+    score = on.select(["stage1_score"]).ravel()
+    same = [
+        rows[(on.keys[lo + j][0], mi, e)] == score[lo + j]
+        for lo, _, pairs in on.segs
+        for j, (mi, e) in enumerate(pairs)
+    ]
+    assert all(same) and len(uncut.y) > len(score)
+    assert (on.select(["stage1_gap"]) >= 0).all()
+
+
+def test_stage1_group_needs_the_prune_model(fx):
+    s = dataclasses.replace(fx.full, prune_model_path=None, stage1_score=True, graph_mode="fast")
+    assert feature_columns(s)[-2:] == STAGE1_COLUMNS
+    doc = cache.load_docs(fx.corpus, str(fx.root))[0]
+    with pytest.raises(ValueError, match="prune_model_path"):
+        Disambiguator(fx.kb, s).features(doc)
+
+
 def test_feature_digests_are_append_only():
     """Versions run 1..N with N current, and no output repeats under a second version."""
     assert list(FEATURE_DIGESTS) == list(range(1, FEATURE_VERSION + 1))
@@ -292,7 +375,7 @@ def test_fixture_exercises_every_feature_column(fx):
     """A column the fixture leaves constant is a change the golden digest cannot see."""
     tabs, second = extract(fx)
     varied = {c for i, c in enumerate(SECOND_COLUMNS) if np.ptp(second[:, i]) > 0}
-    for t in tabs.values():
+    for t in [*tabs.values(), *stage1_tables(fx).values()]:
         varied |= {c for i, c in enumerate(t.columns) if np.ptp(t.X[:, i]) > 0}
     assert {c for g in LEAVES.values() for c in g.columns} - varied == set()
     assert len(tabs["fast_pruned"].y) < len(tabs["bfs"].y)  # pruning dropped candidates

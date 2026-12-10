@@ -9,6 +9,7 @@ use crate::digits::py_isdigit;
 use crate::extras::{Ctx, ExtraCfg, Extras};
 use crate::gbdt::Gbdt;
 use crate::perf::{self, Caches, PoolEnt};
+use crate::stage1;
 use crate::text::{
     clean_affix_impl, duck_hash_bytes, duck_key_impl, duck_tokens_impl, ngram_impl, preprocess_impl,
 };
@@ -133,6 +134,8 @@ struct Pipe {
     extras: Extras,
     prune_k: usize,
     max_out_degree: Option<usize>,
+    /// STAGE1 columns requested: stage 1 scores every pair, also when no mention needs a cut
+    stage1: bool,
 }
 
 fn get_arr<'py>(d: &Bound<'py, PyDict>, name: &str) -> PyResult<Bound<'py, PyAny>> {
@@ -1050,6 +1053,9 @@ impl Engine {
                     &mut k,
                 )?;
                 avail.extend(extras.names());
+                if pr.is_some() {
+                    avail.extend(STAGE1);
+                }
                 let ranker_names = resolve(ranker_features, &FULL, &avail, "ranker")?;
                 let prune_names = resolve(prune_features, &CHEAP, &CHEAP, "prune")?;
                 if ranker.n_features() > ranker_names.len()
@@ -1061,6 +1067,7 @@ impl Engine {
                         "model uses more features than its card lists",
                     ));
                 }
+                let stage1 = ranker_names.iter().any(|n| STAGE1.contains(n));
                 Some(Pipe {
                     indptr: view(arrays, "indptr", &mut k)?,
                     indices: view(arrays, "indices", &mut k)?,
@@ -1075,6 +1082,7 @@ impl Engine {
                     extras,
                     prune_k,
                     max_out_degree,
+                    stage1,
                 })
             }
         };
@@ -1507,6 +1515,7 @@ const TEAM: [&str; 4] = [
     "doc_digits",
 ];
 const DOC: [&str; 2] = ["doc_sim", "doc_sim_gap"];
+const STAGE1: [&str; 2] = ["stage1_score", "stage1_gap"];
 
 /// Feature list of a model card (default `dflt`), each name must be one of `avail`; unknown names are refused.
 fn resolve(
@@ -1880,13 +1889,14 @@ impl Engine {
         };
 
         // stage 1: keep the prune_k best candidates per mention
+        let mut s1: HashMap<(usize, i32), f64> = HashMap::new();
         if let Some(pm) = &pipe.prune {
-            if per.iter().any(|c| c.len() > pipe.prune_k) {
+            let cut = per.iter().any(|c| c.len() > pipe.prune_k);
+            if cut || (pipe.stage1 && per.iter().any(|c| !c.is_empty())) {
                 let t = perf::start();
                 let (ps, cols) =
                     self.cheap_cols(pipe, &per, &pr, &meta, &surf, tags, qv.as_deref());
                 let m = ps.pairs.len();
-                let nf1 = pipe.prune_names.len();
                 let block = perf::BLOCK_GBDT.load(Relaxed) && pm.block_ok();
                 let x = if trace || !block {
                     cols.matrix(&pipe.prune_names, m)
@@ -1895,52 +1905,21 @@ impl Engine {
                 };
                 perf::end(perf::S1_FEAT, t);
                 let t = perf::start();
+                let colv: Vec<&[f64]> = pipe.prune_names.iter().map(|nm| cols.get(nm)).collect();
+                let k = pipe.prune_k;
+                let (kept, sc) = stage1::prune(pm, &colv, &x, &ps.groups, k, block, pipe.stage1);
                 let mut keep_set: HashSet<i32> = HashSet::new();
-                if block {
-                    let colv: Vec<&[f64]> =
-                        pipe.prune_names.iter().map(|nm| cols.get(nm)).collect();
-                    let skip = perf::PRUNE_SKIP.load(Relaxed);
-                    let early = perf::PRUNE_EARLY_EXIT.load(Relaxed);
-                    for &(lo, hi) in &ps.groups {
-                        perf::PRUNE_ROWS_TOTAL.fetch_add((hi - lo) as u64, Relaxed);
-                        let rows: Vec<usize> = if skip || hi - lo > pipe.prune_k {
-                            let (r, trees) = pm.topk_group(&colv, lo, hi, pipe.prune_k, early);
-                            // rows decided before all trees ran still cost a fraction of the model
-                            perf::PRUNE_ROWS_SCORED.fetch_add(
-                                ((hi - lo) * trees / pm.n_trees_total().max(1)) as u64,
-                                Relaxed,
-                            );
-                            r
-                        } else {
-                            let sc = pm.predict_cols(&colv, Some(&(lo..hi).collect::<Vec<_>>()), 0);
-                            perf::PRUNE_ROWS_SCORED.fetch_add((hi - lo) as u64, Relaxed);
-                            let mut o: Vec<usize> = (0..hi - lo).collect();
-                            o.sort_by(|&a, &b| sc[b].total_cmp(&sc[a]).then(a.cmp(&b)));
-                            o.into_iter().take(pipe.prune_k).map(|k| lo + k).collect()
-                        };
-                        let keep: HashSet<i32> = rows.iter().map(|&k| ps.pairs[k].1).collect();
-                        let mi = ps.pairs[lo].0;
-                        per[mi].retain(|e| keep.contains(e));
-                        keep_set.extend(keep);
-                    }
-                } else {
-                    let sc: Vec<f64> = (0..m)
-                        .map(|r| pm.predict_row(&x[r * nf1..(r + 1) * nf1]))
-                        .collect();
-                    for &(lo, hi) in &ps.groups {
-                        let mut o: Vec<usize> = (lo..hi).collect();
-                        o.sort_by(|&a, &b| sc[b].total_cmp(&sc[a]).then(a.cmp(&b)));
-                        let keep: HashSet<i32> = o
-                            .iter()
-                            .take(pipe.prune_k)
-                            .map(|&k| ps.pairs[k].1)
-                            .collect();
-                        let mi = ps.pairs[lo].0;
-                        per[mi].retain(|e| keep.contains(e));
-                        keep_set.extend(keep);
-                    }
+                for (&(lo, _), rows) in ps.groups.iter().zip(&kept) {
+                    let keep: HashSet<i32> = rows.iter().map(|&r| ps.pairs[r].1).collect();
+                    per[ps.pairs[lo].0].retain(|e| keep.contains(e));
+                    keep_set.extend(keep);
                 }
-                seeds.retain(|e| keep_set.contains(e));
+                if cut {
+                    seeds.retain(|e| keep_set.contains(e));
+                }
+                if let Some(sc) = sc {
+                    s1 = ps.pairs.iter().copied().zip(sc).collect();
+                }
                 perf::end(perf::S1_GBDT, t);
                 if trace {
                     tr.pairs1 = ps.pairs.clone();
@@ -1989,6 +1968,11 @@ impl Engine {
             cols.put("kge_coh", kc);
             cols.put("kge_coh_w", kw);
             cols.put("kge_gap", kg);
+            if pipe.stage1 {
+                let [v, g] = stage1::columns(&s1, &ps.pairs, &ps.groups);
+                cols.put("stage1_score", v);
+                cols.put("stage1_gap", g);
+            }
             if let Some(flags) = pipe.team {
                 let ent: Vec<i32> = ps.pairs.iter().map(|p| p.1).collect();
                 let team: Vec<f64> = ent

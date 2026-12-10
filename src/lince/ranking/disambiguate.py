@@ -177,13 +177,28 @@ class Disambiguator:
     def _prune(
         self, doc: Document, per_mention: list[list[int]], seeds: list[int], priors: dict
     ) -> tuple[list[list[int]], list[int]]:
-        """Keep the ``prune_k`` best candidates per mention by the stage-1 model."""
-        if not needs_pruning(self.s, per_mention):
+        """Keep the ``prune_k`` best candidates per mention by the stage-1 model.
+
+        With ``stage1_score`` every pair is scored, also when no mention needs a cut, and the scores
+        are kept for the ranker columns (``self._tl.s1``)."""
+        self._tl.s1 = None
+        if self.s.stage1_score and not self.s.prune_model_path:
+            raise ValueError("stage1_score needs prune_model_path (the stage-1 model)")
+        cut = needs_pruning(self.s, per_mention)
+        if not cut and not self.s.stage1_score:
             return per_mention, seeds
         pairs, x = self.cheap_features(doc, per_mention, priors)
-        score = self._prune_model().predict(
-            x, prediction_type="RawFormulaVal", thread_count=predict_threads()
+        score = (
+            self._prune_model().predict(
+                x, prediction_type="RawFormulaVal", thread_count=predict_threads()
+            )
+            if pairs
+            else np.empty(0)
         )
+        if self.s.stage1_score:
+            self._tl.s1 = {pr: float(v) for pr, v in zip(pairs, score, strict=True)}
+        if not cut:
+            return per_mention, seeds
         coref = self._tl.coref if self.s.coref else None
         return keep_best(self.s, per_mention, seeds, pairs, score, coref)
 

@@ -69,6 +69,7 @@ COREF_COLUMNS = (
 )
 TEAM_COLUMNS = ("cand_is_team", "mention_team_share", "doc_sportiness", "doc_digits")
 DOC_COLUMNS = ("doc_sim", "doc_sim_gap")
+STAGE1_COLUMNS = ("stage1_score", "stage1_gap")
 SECOND_COLUMNS = (
     "s1",
     "s1_gap",
@@ -217,7 +218,14 @@ def _leaf() -> dict[str, Group]:
     return g
 
 
-LEAVES: dict[str, Group] = _leaf()
+LEAVES: dict[str, Group] = _leaf() | {
+    "stage1": Group(
+        "stage1",
+        STAGE1_COLUMNS,
+        setting="stage1_score",
+        doc="stage-1 (prune model) score and gap to the mention's best (needs prune_model_path)",
+    )
+}
 COMPOSITES: dict[str, tuple[str, ...]] = {
     "base": ("prior", "string", "popularity", "mention"),
     "graph": ("csr_coherence", "hits", "kge", "gnn_coh", "pagerank", "mw", "ppr", "tc"),
@@ -247,6 +255,7 @@ _OPTIONAL_ORDER = (
     "mw",
     "ppr",
     "tc",
+    "stage1",
 )
 _GRAPH_EXTRA_ORDER = {g.member_of: g.name for g in LEAVES.values() if g.member_of}
 
@@ -257,7 +266,7 @@ def _check() -> None:
         raise RuntimeError("a column belongs to two groups")
     if set(BASE_COLUMNS) | set(COREF_COLUMNS) | set(TEAM_COLUMNS) | set(DOC_COLUMNS) | set(
         SECOND_COLUMNS
-    ) | set(TYPE_FEATURES) | set(GNN_FEATURES) | {
+    ) | set(STAGE1_COLUMNS) | set(TYPE_FEATURES) | set(GNN_FEATURES) | {
         c for v in GRAPH_EXTRA_GROUPS.values() for c in v
     } != set(cols):
         raise RuntimeError("feature groups and column lists disagree")
@@ -370,7 +379,7 @@ def switch_on(s, name: str, artefacts: dict[str, str] | None = None):
             changes[g.setting] = tuple(
                 sorted({*cur, g.member_of}, key=list(GRAPH_EXTRA_GROUPS).index)
             )
-        elif g.setting == "doc_context" or g.setting == "coref":
+        elif g.setting in ("doc_context", "coref", "stage1_score"):
             changes[g.setting] = True
         else:
             path = artefacts.get(g.setting) or artefacts.get(leaf) or g.default_artefact

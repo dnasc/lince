@@ -13,6 +13,7 @@ mod matmul;
 mod mention;
 mod npsum;
 mod perf;
+mod stage1;
 mod text;
 use half::f16;
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};

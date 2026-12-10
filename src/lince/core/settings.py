@@ -50,6 +50,10 @@ class Settings:
     # prune_k candidates per mention before the BFS and graph features.
     prune_model_path: str | None = None
     prune_k: int = 10
+    # IMPROVEMENT (off): the stage-1 score of each candidate and its gap to the mention's best as
+    # ranker columns (group "stage1"). Scored on the whole candidate pool before the cut, so the
+    # values do not depend on prune_k; needs prune_model_path.
+    stage1_score: bool = False
     # "bfs": local subgraph (coherence + HITS + PageRank features); "fast": coherence straight
     # from the global CSR between candidates (identical values, no subgraph, no HITS/PageRank)
     graph_mode: str = "bfs"

@@ -4,9 +4,11 @@ before the graph step."""
 from __future__ import annotations
 
 import dataclasses
+import json
+from pathlib import Path
 
 from lince.core.settings import Settings
-from lince.ranking.modelcard import check_model_card, load_catboost
+from lince.ranking.modelcard import check_model_card, load_catboost, model_card_path
 
 # stage 1 runs before the graph step: graph settings don't bind it
 PRUNE_UNBOUND_SETTINGS = (
@@ -70,3 +72,24 @@ def keep_best(
     # keep the original insertion order of candidates and seeds
     kept = [[e for e in c if e in set(k_)] for c, k_ in zip(per_mention, kept, strict=True)]
     return kept, [e for e in seeds if e in keep]
+
+
+def check_stage1_training(
+    settings: Settings, train_split: str, allow_in_sample: bool = False
+) -> None:
+    """Refuse to train a ranker on the stage1 columns when the prune model's scores are in-sample on
+    the training split (#87). The prune model's card declares the splits its scores are out-of-fold
+    for in ``oof_for`` (split names as the experiment's ``splits.train`` gives them). Serving a model
+    that has the columns is not checked."""
+    if not settings.stage1_score or allow_in_sample:
+        return
+    card = {}
+    if settings.prune_model_path and Path(model_card_path(settings.prune_model_path)).exists():
+        card = json.loads(Path(model_card_path(settings.prune_model_path)).read_text())
+    if train_split not in card.get("oof_for", []):
+        raise ValueError(
+            f"stage1_score: the prune model's card does not list {train_split!r} in oof_for, so its "
+            "scores may be in-sample on the ranker's training rows (#87; the group cost about 2 "
+            "testb points in docs/spikes/2026-12-10-prune-s1.md). Train the prune model "
+            "out-of-fold for that split and declare it in its card."
+        )

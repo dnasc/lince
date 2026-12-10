@@ -2,6 +2,7 @@
 a tiny model2vec model written by the test, synthetic artefacts)."""
 
 import dataclasses
+import hashlib
 import json
 from pathlib import Path
 
@@ -12,7 +13,7 @@ rc = pytest.importorskip("lince_core")
 
 from lince.core.document import Document
 from lince.engines.rust import _types_csr, annotate_args, make_engine
-from lince.features.registry import feature_columns
+from lince.features.registry import CHEAP_COLUMNS, STAGE1_COLUMNS, feature_columns
 from lince.kb.store import KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
 from tests.test_columns import BERLIN_NH, DIM, MERKEL, _dense_dir, _fit, _gnn_dir, _graph_dir
@@ -110,6 +111,10 @@ def ranker(s, path):
     model = _fit(path, len(feats), 0)
     card = {"features": list(feats), "settings": dataclasses.asdict(s), "kge": True}
     card |= {"gnn": {"tower_sha256": "t"}, "dense_model": ENC}
+    if s.prune_model_path:
+        card["prune_model_sha256"] = hashlib.sha256(
+            Path(s.prune_model_path).read_bytes()
+        ).hexdigest()
     Path(model + ".json").write_text(json.dumps(card))
     return dataclasses.replace(s, model_path=model)
 
@@ -133,7 +138,7 @@ def engine(kb, s, model_dir, **kw):
     )
 
 
-def compare(kb, s, eng):
+def compare(kb, s, eng, min_pairs=2):
     """Feature columns over TEXTS, asserting Rust == Python (pairs, winners, values within D_TOL)."""
     d = Disambiguator(kb, s)
     feats = feature_columns(s)
@@ -147,7 +152,7 @@ def compare(kb, s, eng):
         kept, _ = d._prune(doc, per, seeds, priors)
         d._tl.graph = kb.graph
         pairs, x = d._features(doc, kept, priors, None, {})
-        assert dbg["pairs2"] == pairs and len(pairs) > 1
+        assert dbg["pairs2"] == pairs and len(pairs) >= min_pairs
         mx = np.maximum(mx, np.abs(x - dbg["x2"]).max(0))
         xs.append(x)
         assert [u for u, _ in eng.annotate_uris(text, ments)] == [r.uri for r in d.run(doc)[0]]
@@ -207,6 +212,58 @@ def test_rebuilt_engine_serves_refreshed_rows(setup):
         assert ve.get() is eng
     finally:
         patches.reset(kb)
+
+
+def stage1_settings(s, tmp_path, prune_k):
+    """``s`` with a tiny stage-1 model over the cheap columns (and its card) and the stage1 group."""
+    prune = _fit(tmp_path / "prune.cbm", len(CHEAP_COLUMNS), 1)
+    ps = dataclasses.replace(s, prune_k=prune_k, model_path=None, gnn_path=None)
+    card = {"features": list(CHEAP_COLUMNS), "settings": dataclasses.asdict(ps), "kge": True}
+    Path(prune + ".json").write_text(json.dumps(card | {"dense_model": ENC}))
+    s1 = dataclasses.replace(s, prune_k=prune_k, prune_model_path=prune, stage1_score=True)
+    return ranker(s1, tmp_path / "ranker_s1.cbm")
+
+
+# prune_k 1 cuts every mention with two candidates; 50 cuts none, so stage 1 runs for the
+# columns only (the Rust engine skips it then without the group)
+@pytest.mark.parametrize("prune_k", [1, 50])
+def test_stage1_group_matches_python(setup, tmp_path, prune_k):
+    kb, s, model_dir = setup
+    s1 = stage1_settings(s, tmp_path, prune_k)
+    assert feature_columns(s1)[-2:] == STAGE1_COLUMNS
+    eng = engine(kb, s1, model_dir, prune_model_path=s1.prune_model_path)
+    cols = compare(kb, s1, eng, min_pairs=1)
+    assert np.ptp(cols["stage1_score"]) > 0
+    doc = Document.from_annotated("<entity>Qzxv Wplk</entity> said nothing .")  # no candidates
+    assert eng.annotate_uris(*annotate_args(doc)) == [(None, 0.0)]
+    assert [r.uri for r in Disambiguator(kb, s1).run(doc)[0]] == [None]
+    assert (cols["stage1_gap"] == 0).any() and (cols["stage1_gap"] > 0).any() == (prune_k > 1)
+
+
+def test_stage1_runs_only_when_needed(setup, tmp_path):
+    """Without the group, stage 1 is skipped when no mention has more than prune_k candidates (the
+    engine's prune row counter stays 0); a cut or the group makes it run."""
+    kb, s, model_dir = setup
+    rows = {}
+    for name, k, group in (("off_uncut", 50, False), ("off_cut", 1, False), ("on_uncut", 50, True)):
+        (tmp_path / name).mkdir()
+        s1 = stage1_settings(s, tmp_path / name, k)
+        if not group:
+            s1 = ranker(dataclasses.replace(s1, stage1_score=False), tmp_path / name / "r.cbm")
+        eng = engine(kb, s1, model_dir, prune_model_path=s1.prune_model_path)
+        rc.counters(reset=True)
+        for t in TEXTS:
+            eng.annotate(*annotate_args(Document.from_annotated(t)))
+        rows[name] = rc.counters(reset=True)["prune_rows_total"]
+    assert rows["off_uncut"] == 0 < rows["off_cut"]
+    assert rows["on_uncut"] > 0
+
+
+def test_stage1_group_needs_the_prune_model(setup, tmp_path):
+    kb, s, model_dir = setup
+    s1 = stage1_settings(s, tmp_path, 10)
+    with pytest.raises(ValueError, match="stage1_score"):
+        engine(kb, s1, model_dir)
 
 
 def test_refusals(setup, tmp_path):
