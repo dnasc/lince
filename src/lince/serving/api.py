@@ -13,6 +13,7 @@ from lince.artefacts.patches import attach
 from lince.core.document import Document
 from lince.core.env import WorkerEnv, read
 from lince.kb.store import KnowledgeBase
+from lince.kb.versions import ignore_patch
 from lince.ranking.disambiguate import Disambiguator, Settings
 from lince.serving.deltas import DeltaJobs, DeltaSpec, spec_from_ops, spec_from_paths
 
@@ -161,8 +162,9 @@ def create_app(
     used instead of one built from ``settings``. ``refresher`` (``Project.refresher()``) lets a
     delta ask for ``refresh: true``: the derived artefacts of the touched entities are refreshed
     in the same version."""
-    app = FastAPI(title="lince")
     dis = disambiguator or Disambiguator(kb, settings or Settings())
+    _require_patch_hooks(kb, getattr(dis, "s", None), refresher)
+    app = FastAPI(title="lince")
     dis.warm()  # load lazy resources before the thread pool serves requests concurrently
     routes = _Routes(kb, dis, writable, serialize, refresher)
     app.post("/disambiguate")(routes.disambiguate)
@@ -173,6 +175,22 @@ def create_app(
     app.get("/kb/stats")(routes.stats)
     app.router.on_shutdown.append(routes.jobs.close)
     return app
+
+
+_PATCHED_ARTEFACTS = ("dense_path", "kge_path", "gnn_path", "type_path")
+
+
+def _require_patch_hooks(kb: KnowledgeBase, settings: Settings | None, refresher) -> None:
+    """Refuse to serve per-entity artefacts that delta records would patch while ``kb`` ignores
+    the patches: the server would answer from stale rows without any error."""
+    if kb.on_patch is not ignore_patch:
+        return
+    used = [f for f in _PATCHED_ARTEFACTS if settings is not None and getattr(settings, f)]
+    if refresher is not None or used:
+        raise ValueError(
+            f"the KB ignores delta patches but the server uses {used or ['a refresher']}: "
+            "open it with artefacts.patches.attach(kb) (Project.kb does)"
+        )
 
 
 def prewarm_mapped(kb: KnowledgeBase, settings: Settings) -> float:

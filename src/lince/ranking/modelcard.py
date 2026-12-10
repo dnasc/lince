@@ -92,7 +92,7 @@ def check_model_card(
         if (card.get("gnn") or {}).get("tower_sha256") != now:
             raise ValueError("gnn embedding / context tower differs from training")
     if card.get("dense_model") or settings.dense_path:
-        now = _artefact_card(settings.dense_path).get("model")
+        now = _artefact_card(settings.dense_path)["model"] if settings.dense_path else None
         if card.get("dense_model") != now:
             raise ValueError(
                 f"dense encoder differs from training (card {card.get('dense_model')}, now {now})"

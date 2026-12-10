@@ -185,6 +185,7 @@ class _Corpora:
     dev: list[Document]
     train_sha: str
     crossfit: bool
+    train_aug: list[Document]  # ``train`` with NER tags dropped (``TrainConfig.tag_dropout``)
 
 
 def _read_corpora(
@@ -202,7 +203,8 @@ def _read_corpora(
     crossfit = cfg.prior_folds >= 2 and any(
         s["sha256"] == train_sha for s in _prior_sources(project)
     )
-    return _Corpora(train_docs, dev_docs, train_sha, crossfit)
+    train_aug = drop_tags(train_docs, cfg.tag_dropout, cfg.seed)
+    return _Corpora(train_docs, dev_docs, train_sha, crossfit, train_aug)
 
 
 def _base_settings(project: Project, cfg: TrainConfig) -> Settings:
@@ -244,7 +246,7 @@ class _Trainer:
     def features(self, settings: Settings, stage: str) -> tuple[Rows, Rows]:
         """(train rows, dev rows); train rows use the cross-fitted prior when it applies."""
         make = functools.partial(Disambiguator, self.kb, settings)
-        train_aug = drop_tags(self.corpora.train, self.cfg.tag_dropout, self.cfg.seed)
+        train_aug = self.corpora.train_aug
         if self.corpora.crossfit:
             tr = self._crossfit_rows(make, train_aug, stage)
         else:
