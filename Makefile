@@ -1,4 +1,4 @@
-.PHONY: help sync lint format typecheck deadcode test diffcov process-test secrets audit hooks hooks-installed check rust-lint
+.PHONY: help sync lint format typecheck deadcode test diffcov process-test secrets audit hooks hooks-installed check rust-lint docker docker-smoke
 
 help:  ## List targets
 	@grep -E '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /: /'
@@ -56,6 +56,16 @@ audit:  ## Known vulnerabilities and licences in dependencies (network; not part
 	else \
 		echo "audit: cargo-deny not installed, skipping Rust: cargo install --locked cargo-deny" >&2; \
 	fi
+
+IMAGE ?= lince:dev
+TOY = examples/toy_kg/build/toy
+
+docker:  ## Build the serving image (IMAGE=lince:dev; PLATFORM=linux/amd64 for another arch)
+	docker build $(if $(PLATFORM),--platform $(PLATFORM)) -t $(IMAGE) .
+
+docker-smoke: docker  ## The image serves the toy project with the same entities as a local server
+	$(MAKE) -C examples/toy_kg build prior train LINCE="uv run lince"
+	sh docker/smoke.sh $(IMAGE) $(TOY)
 
 hooks:  ## Install the versioned git hooks
 	git config core.hooksPath .githooks

@@ -164,7 +164,6 @@ class DeltaJobs:
         self.root = (
             d if d is not None else Path(tempfile.mkdtemp(prefix="lince-deltas-"))
         ) / "jobs"
-        self.root.mkdir(parents=True, exist_ok=True)
         self._apply = apply or (lambda spec, wd: apply_spec(kb, spec, wd, refresher=refresher))
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kb-delta")
         self._lock = threading.Lock()
@@ -173,6 +172,8 @@ class DeltaJobs:
         return self.root / f"{job_id}.json"
 
     def _save(self, rec: dict) -> None:
+        # Made on the first job, not at startup: a read-only server runs on a read-only mount.
+        self.root.mkdir(parents=True, exist_ok=True)
         tmp = self.root / f"{rec['id']}.{threading.get_ident()}.tmp"
         tmp.write_text(json.dumps(rec))
         tmp.replace(self._path(rec["id"]))
