@@ -9,9 +9,9 @@ drops columns reads it by column selection (``Table.select``) instead of re-extr
     tab = store.table(settings, "train", tag_dropout=0.3)      # extracts once, then cache hits
     x = tab.select(feature_columns(variant_settings))            # an ablation is a slice
 
-The key is a hash of CONTENTS, not mtimes: the source files that compute features, the split's corpus
-file, the settings that shape candidates (minus the sliceable groups), the KB fingerprint, and the
-cards of the artefacts the table was built with (dense encoder, FastRP, pruning model, ...).
+The key is a hash of CONTENTS, not mtimes: ``FEATURE_VERSION`` (the extraction code, pinned by a
+golden-output test), the split's corpus file, the settings that shape candidates (minus the sliceable
+groups), the KB fingerprint, and the cards of the artefacts the table was built with (dense encoder, FastRP, pruning model, ...).
 Sliceable groups carry their own artefact fingerprint inside the entry, so a different GNN (other card)
 is a miss for that group, never a silent reuse.
 """
@@ -35,31 +35,11 @@ from lince.graph.signals import GROUPS as GRAPH_EXTRA_GROUPS
 SLICE_FIELDS = ("team_path", "type_path", "gnn_path", "doc_context", "graph_extra")
 # not part of feature extraction at all
 IGNORED_FIELDS = ("drop_features", "model_path", "model2_path", "second_pass")
-SOURCE_FILES = (
-    "ranking/disambiguate.py",
-    "core/settings.py",
-    "index/candidates.py",
-    "ranking/prune.py",
-    "features/columns.py",
-    "ranking/modelcard.py",
-    "features/registry.py",
-    "features/cache.py",
-    "graph/signals.py",
-    "artefacts/gnn.py",
-    "artefacts/types.py",
-    "graph/fastcoh.py",
-    "graph/csr.py",
-    "index/dense.py",
-    "core/text.py",
-    "kb/store.py",
-    "kb/schema.py",
-    "kb/ingest.py",
-    "kb/versions.py",
-    "kb/sql_lookup.py",
-    "corpus/nif.py",
-    "corpus/aida.py",
-    "corpus/format.py",
-)
+# The extraction code, as a number: bump it when feature output changes on purpose;
+# tests/test_feature_golden.py pins the output on a fixed fixture and fails until it is bumped. Not a
+# source hash: refactors would move it, and a miss re-extracts Wikidata5M for hours (decisions.md,
+# 2026-12-09).
+FEATURE_VERSION = 1
 DEFAULT_ROOT = ".tmp/featcache"
 AIDA_SPLITS = ("train", "testa", "testb", "validation", "test")
 
@@ -68,14 +48,6 @@ def sha1_hex(data: bytes | str) -> str:
     return hashlib.sha1(
         data if isinstance(data, bytes) else data.encode(), usedforsecurity=False
     ).hexdigest()
-
-
-SOURCE_ROOT = Path(__file__).parents[1]
-
-
-def source_hash() -> str:
-    """Hash of the contents of the files that decide feature values."""
-    return sha1_hex("".join(sha1_hex((SOURCE_ROOT / f).read_bytes()) for f in SOURCE_FILES))[:16]
 
 
 def file_hash(path: str | Path) -> str:
@@ -203,7 +175,7 @@ def key_parts(
     prune = d.pop("prune_model_path", None)
     arte = {k: artefact_fp(d.pop(k, None)) for k in ("dense_path", "kge_path")}
     return {
-        "source": source_hash(),
+        "feature_version": FEATURE_VERSION,
         "split": spec,
         "corpus": file_hash(corpus_path(spec, root)),
         "gold_map": file_hash(Path(root) / "gold_wikidata.tsv")
@@ -252,7 +224,7 @@ class FeatureStore:
         need = group_fps(s) if stage != "cheap" else {}
         entry = None
         if cache and file.exists():
-            entry = pickle.loads(file.read_bytes())  # noqa: S301 (the cache this module wrote)
+            entry = Table(**pickle.loads(file.read_bytes()))  # noqa: S301 (the cache this module wrote)
             have = entry.meta["group_fps"]
             if all(have.get(g) == fp for g, fp in need.items()):
                 self.stats["hit" if set(have) == set(need) else "sliced"] += 1
@@ -270,7 +242,10 @@ class FeatureStore:
         if cache:
             self.root.mkdir(parents=True, exist_ok=True)
             tmp = file.with_suffix(".tmp")
-            tmp.write_bytes(pickle.dumps(tab))
+            # plain fields, not the class: moving ``Table`` to another module keeps every entry readable
+            tmp.write_bytes(
+                pickle.dumps({f.name: getattr(tab, f.name) for f in dataclasses.fields(tab)})
+            )
             tmp.replace(file)
         return tab
 

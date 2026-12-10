@@ -5,6 +5,83 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-09: The feature cache keys on `FEATURE_VERSION`, pinned by a golden-output test, not on source text
+
+Status: active
+
+The feature-cache key (`features.cache.key_parts`) had a `source` part: a hash of 23 whole files
+(`SOURCE_FILES`). Every refactor moved it (#51, #60, #65, #67), and since a run's identity
+(`runner.run_ident`) includes the tables' keys, every cached table and run was thrown away and
+the next experiment re-extracted Wikidata5M (hours, about 5 GB held). The list was also
+incomplete: it left out `index/memindex.py` (candidate lookup), `artefacts/patches.py`
+(`overlay_pagerank`, read by the `pr` columns) and the Rust kernel that `memindex` calls
+(`lince_core.postings_and`), so real changes there were silent stale reads (#68).
+
+Now the key carries `FEATURE_VERSION` (an int in `features/cache.py`) instead. What catches a
+real change is `tests/test_feature_golden.py`: it builds `examples/toy_kg` (about 6 s), adds
+synthetic artefacts (fine types with 0 to 3 classes per entity and a typer, a GNN index and
+tower, team flags, a dense copy with 20% of descriptions removed, a 10 KB stage-1 pruning model
+in `tests/fixtures/prune_toy.cbm`), extracts the toy train split plus one document with digits
+in four tables (BFS graph step with every group on; the fast graph step with pruning; a
+`plain` table without heuristic expansion, partial names, prior or dense retrieval, with hub
+caps and tag dropout, so coreference borrows candidates; the stage-1 table) and the second-pass
+columns, and compares a digest of columns, rounded values, labels, candidate ids and counts with
+`GOLDEN = (FEATURE_VERSION, digest)`. A failure prints the new digest and says to bump both in
+the same commit.
+
+Evidence (`uv run pytest tests/test_feature_golden.py`, 15 tests, about 20 s):
+
+- every column of every leaf group in `features/registry.py` and every `SECOND_COLUMNS` column
+  takes more than one value in the fixture (a test asserts it; it failed on `coref_added` until
+  the `plain` table was added), so no group is invisible to the digest;
+- perturbing one computation per group moves the digest: string similarity (candidate
+  generation), CSR coherence, fast coherence, `pr`, `mw`, `ppr`, `tc`, types, GNN, dense query
+  vectors, team flags, the second-pass relation, and pruning (`keep_best`);
+- by hand: `mention_tokens + 1` in `features/columns.py` failed the pin; renaming
+  `_team_columns` and adding a comment did not;
+- the digest is the same with `LINCE_NO_RUST=1`, so the Python and Rust candidate lookups agree on
+  the fixture.
+
+Why not an AST-normalised hash of the extraction code (strip docstrings, comments, imports,
+annotations; hash per function by qualified name): it keys on what the code says, not on what it
+computes. It still moves on a renamed local variable, a reordered expression or an extracted
+helper; it needs a hand-kept list of functions that misses callees the same way `SOURCE_FILES`
+did, and it cannot see the Rust kernel or a dependency upgrade (numpy, scipy, catboost) that
+changes output. A combination would add that machinery to catch only what the golden misses,
+and the golden's gaps (below) are fixture gaps, which an AST hash of the same code would cover
+only by chance.
+
+Not covered by the fixture, so a change there needs a `FEATURE_VERSION` bump by hand:
+
+- corpus readers other than JSONL (`corpus/aida.py`, `corpus/nif.py`) and the NIF gold map;
+- the `Config` the KB is opened with (`kb.adapters.WIKIDATA`, `wikidata: true`), redirects and
+  disambiguation pages (the toy KG has none), the DBpedia type whitelist
+  (`common_entities=False`: it filters every toy entity) and KB deltas (patches, overlays);
+- real encoders: dense, types and GNN all use the offline `hash:256` encoder;
+- scale-only branches whose output equals the general path (`mw_hub_cap`, `dense_pool`,
+  `search_limit`): exercised but not distinguishable;
+- the Rust engine (`rust/lince_core/src/engine.rs`): it serves predictions and never writes the
+  feature cache; its parity with Python is `tests/test_rust_engine.py`. The only Rust code on the
+  extraction path is `postings_and`, covered by behaviour when the extension is built from the
+  current source (`make sync`).
+
+A cache entry now pickles the fields of `Table` as a dict, not the class, so moving `Table` to
+another module keeps entries readable (a test unpickles an entry and checks no `lince` module is
+named; it failed with the old pickling).
+
+This change invalidates every existing table and run once: the key's `source` part is replaced
+by `feature_version`. `Settings`, model cards, the default-`Settings` hash, `config_hash` and the
+run-identity pins in `tests/test_config.py` are unchanged.
+
+Found on the way: the toy project's `graph/card.json` records the KB fingerprint before the
+`pem` table exists (`pem: 0` in the card, 482 in `kb.fingerprint()` right after `build`), so
+`GraphAux.load` refuses it ("built for another KB") and `graph_extra` columns cannot be extracted
+on a freshly built toy project; the fixture rewrites the card. Not fixed here.
+
+Reopen if: a stale table is traced to a change the golden did not catch (then widen the fixture
+first), or the golden fails without any feature change (platform or library noise beyond the 6
+decimals it rounds to).
+
 ## 2026-12-09: Config files are pydantic models with unknown keys forbidden; `Settings` stays a dataclass
 
 Status: active
