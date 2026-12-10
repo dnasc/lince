@@ -2,7 +2,7 @@
 
 Stage-1 score as a ranker column for config D (issue #85). prune_width (#81, docs/spikes/2026-12-10-prune-width.md) found prune_k 30 lifts KORE50 but costs 0.39 testa against prune_k 10. Each prune_k is retrained with D's 52 columns and with D plus the stage1 group (stage1_score, stage1_gap: the prune model's score of the candidate, computed on the whole pool before the cut, and its gap to the mention's best). Choice rule, fixed before the run: best mean testa over seeds; among the variants whose mean testa is within one seed sd (sample sd of the best variant) of the best, choose the simplest, in this order: base (prune_k 10, 52 columns) < prune_k=10 +stage1 < prune_k=30 < prune_k=30 +stage1.
 
-commit `052d2ee` (dirty) | config `3858f9261c80ff61` | 2026-12-10T08:47:29-0300 | seeds [0, 1, 2] | 416s | feature cache {'hit': 0, 'extract': 12, 'sliced': 0}
+commit `7d102dc` | config `3858f9261c80ff61` | 2026-12-10T09:00:10-0300 | seeds [0, 1, 2] | 1s | feature cache {'hit': 12, 'extract': 0, 'sliced': 0}
 
 Train: `train` (tag dropout 0.3). **Select**: `testa` (early stopping and model choice; scored here with the tags as given). **Report**: `testb`, `kore50`, `reuters128` (scored once after the configuration is fixed, never used to choose).
 CatBoost {"iterations": 1500, "depth": 6, "learning_rate": 0.05, "loss": "YetiRank", "od_wait": 100, "threads": 8}. Cells: in-KB accuracy in points, mean ± sample sd over 3 seeds, (Δ vs base).

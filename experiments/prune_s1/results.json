@@ -557,11 +557,11 @@
   }
  ],
  "meta": {
-  "commit": "052d2ee",
-  "dirty": true,
+  "commit": "7d102dc",
+  "dirty": false,
   "config_hash": "3858f9261c80ff61",
-  "created": "2026-12-10T08:47:29-0300",
-  "seconds": 415.5,
+  "created": "2026-12-10T09:00:10-0300",
+  "seconds": 0.6,
   "seeds": [
    0,
    1,
@@ -578,8 +578,8 @@
    "pem": 16081769
   },
   "cache": {
-   "hit": 0,
-   "extract": 12,
+   "hit": 12,
+   "extract": 0,
    "sliced": 0
   },
   "select_only": false,
