@@ -19,6 +19,7 @@ import os
 import pickle
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import numpy as np
 
@@ -28,13 +29,13 @@ from lince.kb.adapters import WIKIDATA
 from lince.kb.store import KnowledgeBase
 
 
-def build(kb, model_path="data/kb/ranker_team_yeti.cbm", prune_k=10, **extra):
+def build(kb, model="data/kb/ranker_team_yeti.cbm", prune_k=10, **extra):
     return make_engine(
         kb,
         dense_path="data/kb/dense/potion-base-8M",
         model_dir="data/raw/models/potion-base-8M",
         kge_path="data/kb/kge/fastrp64",
-        model_path=model_path,
+        model_path=model,
         prune_model_path="data/kb/prune_potion.cbm",
         prior_k=30,
         dense_k=10,
@@ -56,9 +57,11 @@ def trace(eng, work):
     return out
 
 
-def compare(a, b):
+def compare(a, b, cols=None):
+    """Identical structure and best, max |diff| of x1 / x2 / scores, and per x2 column when named."""
     same = True
     mx = {"x1": 0.0, "x2": 0.0, "scores": 0.0}
+    per = np.zeros(len(cols)) if cols else None
     for da, db in zip(a, b):
         for k in ("pairs1", "kept", "pairs2", "best"):
             if k == "best":
@@ -70,16 +73,37 @@ def compare(a, b):
                 mx[k] = max(mx[k], float(np.abs(da[k] - db[k]).max()))
             elif da[k].shape != db[k].shape:
                 same = False
+        x2a, x2b = da["x2"], db["x2"]
+        if per is not None and x2a.shape == x2b.shape and x2a.size and x2a.shape[1] == len(per):
+            per = np.maximum(per, np.abs(x2a - x2b).max(0))
+    if per is not None:
+        mx["x2_cols"] = {c: float(f"{v:.3g}") for c, v in zip(cols, per, strict=True) if v > 0}
     return same, mx
 
 
-def timeit(fn, repeats):
-    best = float("inf")
+def times(fn, repeats, before=None):
+    out = []
     for _ in range(repeats):
+        if before is not None:
+            before()
         t = time.perf_counter()
         fn()
-        best = min(best, time.perf_counter() - t)
-    return best
+        out.append(time.perf_counter() - t)
+    return out
+
+
+def timeit(fn, repeats):
+    return min(times(fn, repeats))
+
+
+def spread(xs, scale=1.0):
+    """min / median / max of ``xs`` times ``scale``."""
+    a = np.asarray(xs) * scale
+    return {
+        "min": round(float(a.min()), 3),
+        "median": round(float(np.median(a)), 3),
+        "max": round(float(a.max()), 3),
+    }
 
 
 def prefix_check(core, eng, res):
@@ -140,6 +164,46 @@ def batch_check(core, eng, work, args, res):
         print("batch", json.dumps(r), flush=True)
     core.set_opts(cache=True)
     res["batch"] = out
+
+
+def parity(eng, work, args, res):
+    tr = trace(eng, work)
+    if args.save_ref:
+        with open(args.ref, "wb") as f:
+            pickle.dump(tr, f)
+        print("reference saved", flush=True)
+    else:
+        with open(args.ref, "rb") as f:
+            ref = pickle.load(f)
+        card = json.loads(Path(args.model + ".json").read_text())
+        same, mx = compare(tr, ref, card.get("features"))
+        res["parity"] = {"identical_structure_and_best": same, **mx}
+        print("parity:", res["parity"], flush=True)
+    del tr
+
+
+def groups(core, eng, work, args):
+    """Wall seconds over testb and stage seconds (CPU time summed over threads), cold cache, as
+    min / median / max over --repeats passes per thread count."""
+    out = []
+    for nt in [int(x) for x in args.threads.split(",")]:
+        walls, stages = [], []
+        for _ in range(args.repeats):
+            eng.clear_cache()
+            core.profile_enable(True)
+            core.profile_take()
+            t = time.perf_counter()
+            with ThreadPoolExecutor(nt) as ex:
+                list(ex.map(lambda w: eng.annotate(*w), work))
+            walls.append(time.perf_counter() - t)
+            core.profile_enable(False)
+            stages.append(core.profile_take())
+        row = {"threads": nt, "load": [round(x, 1) for x in os.getloadavg()]}
+        row["wall_s"] = spread(walls)
+        row["stage_s"] = {k: spread([s[k] for s in stages]) for k in stages[0]}
+        out.append(row)
+        print("groups", json.dumps(row), flush=True)
+    return out
 
 
 STEPS = [  # name, switches (cumulative)
@@ -239,8 +303,17 @@ def main() -> None:
     ap.add_argument(
         "--batch-check", action="store_true", help="annotate_batch vs ThreadPoolExecutor scaling"
     )
+    ap.add_argument(
+        "--model",
+        default="data/kb/ranker_team_yeti.cbm",
+        help="ranker; its card selects the optional groups (config D: ranker_combo_D_s0.cbm)",
+    )
+    ap.add_argument(
+        "--groups",
+        action="store_true",
+        help="per thread count: --repeats cold-cache passes, wall and stage seconds (min/median/max)",
+    )
     ap.add_argument("--json", default=None)
-    ap.add_argument("--model", default="data/kb/ranker_team_yeti.cbm", help="stage-2 ranker (.cbm)")
     ap.add_argument("--prune-k", type=int, default=10)
     args = ap.parse_args()
     print("core:", core.__file__, "load:", [round(x, 1) for x in os.getloadavg()], flush=True)
@@ -253,18 +326,7 @@ def main() -> None:
     work = [annotate_args(d) for d in docs]
     res: dict = {"tag": args.tag, "core": core.__file__}
     if not args.no_parity and args.ref:
-        tr = trace(eng, work)
-        if args.save_ref:
-            with open(args.ref, "wb") as f:
-                pickle.dump(tr, f)
-            print("reference saved", flush=True)
-        else:
-            with open(args.ref, "rb") as f:
-                ref = pickle.load(f)
-            same, mx = compare(tr, ref)
-            res["parity"] = {"identical_structure_and_best": same, **mx}
-            print("parity:", res["parity"], flush=True)
-        del tr
+        parity(eng, work, args, res)
     if hasattr(eng, "clear_cache"):
         eng.clear_cache()
     for w in work:  # warm-up (page in the mapped indexes)
@@ -308,6 +370,8 @@ def main() -> None:
             )
         res["levels"].append(row)
         print(json.dumps(row), flush=True)
+    if args.groups and prof:
+        res["groups"] = groups(core, eng, work, args)
     if args.profile and prof:
         for nt in (1,):
             if hasattr(eng, "clear_cache"):

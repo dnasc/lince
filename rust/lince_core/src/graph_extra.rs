@@ -144,55 +144,161 @@ fn ppr_mass(
     nodes.sort_unstable();
     nodes.dedup();
     let n = nodes.len();
-    // undirected binary adjacency from the out-edges of the non-hub nodes inside the neighbourhood
-    let mut adj: Vec<Vec<u32>> = vec![Vec::new(); n];
+    let (ptr, adj) = neighbourhood_csr(g, &nodes);
+    let inv_deg: Vec<f64> = ptr
+        .windows(2)
+        .map(|w| 1.0 / ((w[1] - w[0]).max(1) as f64))
+        .collect();
+    let ci: Vec<usize> = cands
+        .iter()
+        .map(|c| nodes.binary_search(c).unwrap())
+        .collect();
+    // columns in blocks of B (zero padded), each block a (n, B) slab: the B sums of a row stay in
+    // registers over its edges. Per (row, column) the terms and their order are those of `pt @ x`
+    // (1/deg[j] * x[j] over sorted j), so the values do not change.
+    let nb = nc.div_ceil(B);
+    let at = |b: usize, i: usize| b * n + i;
+    let mut r = vec![[0.0f64; B]; nb * n];
+    for (k, &i) in ci.iter().enumerate() {
+        for c in 0..nc {
+            r[at(c / B, i)][c % B] = restart[k * nc + c];
+        }
+    }
+    let mut x = r.clone();
+    let mut xs = vec![[0.0f64; B]; nb * n];
+    let keep = 1.0 - alpha;
+    for _ in 0..iters {
+        for b in 0..nb {
+            for (i, &a) in inv_deg.iter().enumerate() {
+                let (src, dst) = (&x[at(b, i)], &mut xs[at(b, i)]);
+                for t in 0..B {
+                    dst[t] = a * src[t];
+                }
+            }
+        }
+        for b in 0..nb {
+            let slab = &xs[at(b, 0)..at(b + 1, 0)];
+            for i in 0..n {
+                let mut acc = [0.0f64; B];
+                for &j in &adj[ptr[i]..ptr[i + 1]] {
+                    let v = &slab[j as usize];
+                    for t in 0..B {
+                        acc[t] += v[t];
+                    }
+                }
+                let (xi, ri) = (&mut x[at(b, i)], &r[at(b, i)]);
+                for t in 0..B {
+                    xi[t] = keep * ri[t] + alpha * acc[t];
+                }
+            }
+        }
+    }
+    let mut out = vec![0.0f64; cands.len() * nc];
+    for (k, &i) in ci.iter().enumerate() {
+        for c in 0..nc {
+            out[k * nc + c] = x[at(c / B, i)][c % B];
+        }
+    }
+    out
+}
+
+const B: usize = 8;
+
+/// Open-addressing map from node id (non-negative; -1 marks an empty slot) to its row in the
+/// sorted neighbourhood.
+struct Rows {
+    keys: Vec<i64>,
+    rows: Vec<u32>,
+    mask: usize,
+}
+
+impl Rows {
+    fn new(nodes: &[i64]) -> Self {
+        let cap = (2 * nodes.len()).next_power_of_two().max(2);
+        let mut t = Rows {
+            keys: vec![-1; cap],
+            rows: vec![0; cap],
+            mask: cap - 1,
+        };
+        for (i, &v) in nodes.iter().enumerate().filter(|p| *p.1 >= 0) {
+            let mut h = Self::slot(v, t.mask);
+            while t.keys[h] >= 0 {
+                h = (h + 1) & t.mask;
+            }
+            t.keys[h] = v;
+            t.rows[h] = i as u32;
+        }
+        t
+    }
+    fn slot(v: i64, mask: usize) -> usize {
+        ((v as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32) as usize & mask
+    }
+    fn get(&self, v: i64) -> Option<u32> {
+        if v < 0 {
+            return None;
+        }
+        let mut h = Self::slot(v, self.mask);
+        loop {
+            match self.keys[h] {
+                k if k == v => return Some(self.rows[h]),
+                -1 => return None,
+                _ => h = (h + 1) & self.mask,
+            }
+        }
+    }
+}
+
+/// Undirected binary adjacency among `nodes` (sorted, unique, non-negative) from the out-edges of
+/// its non-hub nodes, as a CSR with sorted rows. Rows are looked up in a hash table and bucketed
+/// by a counting sort: with a binary search per out-edge and a global sort of the edge list this
+/// step took as long as the eight walk iterations.
+fn neighbourhood_csr(g: &Graphs, nodes: &[i64]) -> (Vec<usize>, Vec<u32>) {
+    let n = nodes.len();
+    let rows = Rows::new(nodes);
+    let mut edges: Vec<(u32, u32)> = Vec::new();
     for (a, &s) in nodes.iter().enumerate() {
         let o = g.out(s);
         if !g.ok(o.len()) {
             continue;
         }
         for &d in o {
-            if let Ok(b) = nodes.binary_search(&(d as i64)) {
-                adj[a].push(b as u32);
-                adj[b].push(a as u32);
+            if let Some(b) = rows.get(d as i64) {
+                edges.push((a as u32, b));
             }
         }
     }
-    for r in adj.iter_mut() {
-        r.sort_unstable();
-        r.dedup();
+    let mut cnt = vec![0usize; n + 1];
+    for &(a, b) in &edges {
+        cnt[a as usize + 1] += 1;
+        cnt[b as usize + 1] += 1;
     }
-    let inv_deg: Vec<f64> = adj.iter().map(|r| 1.0 / (r.len().max(1) as f64)).collect();
-    let mut r = vec![0.0f64; n * nc];
-    let ci: Vec<usize> = cands
-        .iter()
-        .map(|c| nodes.binary_search(c).unwrap())
-        .collect();
-    for (k, &i) in ci.iter().enumerate() {
-        r[i * nc..(i + 1) * nc].copy_from_slice(&restart[k * nc..(k + 1) * nc]);
+    for i in 0..n {
+        cnt[i + 1] += cnt[i];
     }
-    let mut x = r.clone();
-    let mut y = vec![0.0f64; n * nc];
-    let keep = 1.0 - alpha;
-    for _ in 0..iters {
-        for (i, nb) in adj.iter().enumerate() {
-            let yi = &mut y[i * nc..(i + 1) * nc];
-            yi.fill(0.0);
-            for &j in nb {
-                let j = j as usize;
-                let a = inv_deg[j];
-                for (o, &xv) in yi.iter_mut().zip(&x[j * nc..(j + 1) * nc]) {
-                    *o += a * xv;
-                }
+    let mut fill = cnt.clone();
+    let mut adj = vec![0u32; cnt[n]];
+    for &(a, b) in &edges {
+        adj[fill[a as usize]] = b;
+        fill[a as usize] += 1;
+        adj[fill[b as usize]] = a;
+        fill[b as usize] += 1;
+    }
+    let mut ptr = vec![0usize; n + 1];
+    let mut w = 0;
+    for i in 0..n {
+        let (lo, hi) = (cnt[i], cnt[i + 1]);
+        adj[lo..hi].sort_unstable();
+        let mut last = None;
+        for k in lo..hi {
+            let v = adj[k];
+            if last != Some(v) {
+                adj[w] = v;
+                w += 1;
+                last = Some(v);
             }
         }
-        for ((xv, &rv), &yv) in x.iter_mut().zip(&r).zip(&y) {
-            *xv = keep * rv + alpha * yv;
-        }
+        ptr[i + 1] = w;
     }
-    let mut out = vec![0.0f64; cands.len() * nc];
-    for (k, &i) in ci.iter().enumerate() {
-        out[k * nc..(k + 1) * nc].copy_from_slice(&x[i * nc..(i + 1) * nc]);
-    }
-    out
+    adj.truncate(w);
+    (ptr, adj)
 }

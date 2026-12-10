@@ -378,6 +378,7 @@ name = "lince_core"
 version = "0.0.1"
 dependencies = [
  "half",
+ "matrixmultiply",
  "mimalloc",
  "model2vec-rs",
  "numpy",
