@@ -183,14 +183,99 @@ def test_toy_project_rust_and_python_batches_equal_single_requests(toy, tmp_path
     kb.close()
 
 
-def test_project_batch_engine_choice(toy, caplog):
+def test_project_batch_engine_choice(toy, tmp_path, caplog):
+    import dataclasses
+
+    from lince.project.project import ProjectError
+
     pytest.importorskip("lince_core")
     kb = toy.kb(read_only=True)
     s = toy.settings("fast")
+    rust = BatchEnv(batch_engine="rust")
     assert project_batch_engine(toy, kb, "fast", s, BatchEnv(batch_engine="python")) is None
-    assert project_batch_engine(toy, kb, "fast", s, BatchEnv()) is not None
+    lazy = project_batch_engine(toy, kb, "fast", s, BatchEnv())
+    assert lazy is not None and lazy.versioned._state is None  # built on the first batch
     assert project_batch_engine(toy, kb, "quality", s, BatchEnv()) is None
     assert "runs in Python only" in caplog.text
-    with pytest.raises(ValueError, match="runs in Python only"):
-        project_batch_engine(toy, kb, "quality", s, BatchEnv(batch_engine="rust"))
+    with pytest.raises(ProjectError, match="LINCE_BATCH_ENGINE=rust is not possible: profile"):
+        project_batch_engine(toy, kb, "quality", s, rust)
+    # a dense stage needs the local model2vec directory (serve --model-dir)
+    dense = dataclasses.replace(s, dense_path=str(tmp_path / "dense"))
+    assert project_batch_engine(toy, kb, "fast", dense, BatchEnv()) is None
+    with pytest.raises(ProjectError, match=r"--model-dir"):
+        project_batch_engine(toy, kb, "fast", dense, rust)
+    assert project_batch_engine(toy, kb, "fast", dense, rust, model_dir=str(tmp_path)) is not None
     kb.close()
+    no_index = toy.kb(read_only=True, load_index=False)
+    with pytest.raises(ProjectError, match="in-memory index"):
+        project_batch_engine(toy, no_index, "fast", s, rust)
+    no_index.close()
+
+
+class FakeRust:
+    """A batch engine whose ``annotate`` fails on documents that mention Obama."""
+
+    def __init__(self, build_error=None):
+        self.calls, self.build_error = [], build_error
+
+    def snapshot(self):
+        if self.build_error:
+            raise ValueError(self.build_error)
+        return 7, "engine"
+
+    def annotate(self, eng, docs):
+        self.calls.append(len(docs))
+        if any("Obama" in d.text for d in docs):
+            raise RuntimeError("engine fault")
+        return [[("urn:x", 0.5, None) for _ in d.mentions] for d in docs]
+
+
+def test_a_failing_document_on_the_rust_path_does_not_fail_the_batch(kb):
+    fake = FakeRust()
+    client = TestClient(create_app(kb, writable=False, batch_engine=fake))
+    body = batch(client, TEXTS).json()
+    assert body["kb_version"] == 7
+    res = body["results"]
+    assert res[1] == {"id": "1", "error": {"status": 500, "detail": "engine fault"}}
+    assert [e["disambiguatedURL"] for e in res[0]["entities"]] == ["urn:x", "urn:x"]
+    assert res[2]["entities"] == []
+    assert fake.calls == [3, 1, 1, 1]  # the batch, then each document on the same engine
+
+
+def test_an_engine_that_cannot_be_built(kb, caplog):
+    fake = FakeRust(build_error="no artefacts")
+    auto = TestClient(create_app(kb, writable=False, batch_engine=fake))
+    res = batch(auto, TEXTS[:1]).json()["results"]
+    assert res[0]["entities"][1]["disambiguatedURL"] == R + "Berlin"  # the Python pool answered
+    assert "Python engine from now on (no artefacts)" in caplog.text
+    forced = create_app(kb, writable=False, batch_engine=fake, limits=BatchEnv(batch_engine="rust"))
+    r = batch(TestClient(forced), TEXTS[:1])
+    assert r.status_code == 500 and "cannot be built: no artefacts" in r.json()["detail"]
+
+
+def test_versioned_engine_builds_once_for_concurrent_callers(tmp_path):
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from lince.engines.rust import VersionedEngine
+
+    kb, _, _ = make_kb(tmp_path)
+    kb.load_index(cache=None)
+    builds = []
+    gate = threading.Event()
+
+    def build():
+        builds.append(1)
+        gate.wait(5)
+        time.sleep(0.05)
+        return object()
+
+    ve = VersionedEngine(kb, build, lazy=True)
+    assert builds == []
+    with ThreadPoolExecutor(8) as ex:
+        futs = [ex.submit(ve.snapshot) for _ in range(8)]
+        time.sleep(0.1)
+        gate.set()
+        got = {f.result()[1] for f in futs}
+    assert len(builds) == 1 and len(got) == 1

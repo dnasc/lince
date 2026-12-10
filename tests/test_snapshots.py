@@ -634,7 +634,7 @@ usage: lince serve [-h] [--host HOST] [--port PORT]
                    [--project PROJECT] [--profile {classic,fast,quality}] [--no-index]
                    [--workers WORKERS] [--mmap | --no-mmap] [--serialize]
                    [--threads-per-worker THREADS_PER_WORKER] [--dense DENSE] [--dense-k DENSE_K]
-                   [--kge KGE] [--writable]
+                   [--kge KGE] [--model-dir MODEL_DIR] [--writable]
 
 options:
   -h, --help            show this help message and exit
@@ -662,6 +662,9 @@ options:
   --dense DENSE         dense index dir
   --dense-k DENSE_K
   --kge KGE             graph embedding dir
+  --model-dir MODEL_DIR
+                        local model2vec directory: the Rust engine of /disambiguate/batch with a
+                        dense stage (with --project)
   --writable            enable /kb/delta (and /kb/compact with one worker). One worker holds the
                         DuckDB file read-write; with --workers > 1 each delta opens it briefly and
                         every worker follows the new version

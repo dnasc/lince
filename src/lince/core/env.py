@@ -58,6 +58,7 @@ class WorkerEnv(MmapEnv):
     profile: str = "fast"  # project profile
     settings: dict[str, Any] = {}  # JSON of Settings fields (overrides with a project)
     writable: bool = False  # enable /kb/delta
+    model_dir: str | None = None  # local model2vec directory (Rust batch engine, dense stage)
 
 
 def read[E: _Env](cls: type[E]) -> E:

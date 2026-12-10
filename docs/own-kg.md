@@ -52,21 +52,25 @@ your editors' tags in front.
 | Request | Body | Answer |
 |---|---|---|
 | `POST /disambiguate` | `{"text": "<entity>Santos</entity> venceu."}` | `{"kb_version", "entities": [{"namedEntity", "start", "offset", "disambiguatedURL", "score"}]}`; `400` for malformed marks |
-| `POST /disambiguate/batch` | `{"documents": [{"id": "a1", "text": "..."}, ...]}` (`id` optional, default the position) | `200 {"kb_version", "results": [...]}` in input order: per document `{"id", "kb_version", "entities"}`, or `{"id", "error": {"status", "detail"}}` with the status `/disambiguate` would have answered |
+| `POST /disambiguate/batch` | `{"documents": [{"id": "a1", "text": "..."}, ...]}` (`id` optional, echoed as given, duplicates allowed; default the position) | `200 {"kb_version", "results": [...]}`, positional (the k-th result is the k-th document): per document `{"id", "kb_version", "entities"}`, or `{"id", "error": {"status", "detail"}}` with the status `/disambiguate` would have answered |
 | `POST /AGDISTIS` | form `text=...&type=agdistis` (the original API) | the `entities` list |
 
-A batch is linked against one KB version, and one bad document does not fail the others. Its
-documents run in parallel: with `--project` and a profile the Rust engine can run (see
-`lince annotate`), in one `annotate_batch` call on the engine's threads; otherwise on a thread pool
-over the Python disambiguator (one at a time with `--serialize` or `--no-index`). Answers are those of
-one `/disambiguate` request per document. The `LINCE_BATCH_*` variables bound it:
+One bad document does not fail the others. The documents run in parallel: with `--project` and a
+profile the Rust engine can run (see `lince annotate`; a dense stage needs `--model-dir`, the local
+model2vec directory), in one `annotate_batch` call on the engine's threads, against one consistent
+KB snapshot. The engine is built on the first batch. Otherwise they run on a thread pool over the
+Python disambiguator (one at a time with `--serialize` or `--no-index`) with one graph version per
+batch; the index and artefact rows follow live state, as for single requests. Answers are those of
+one `/disambiguate` request per document. The `LINCE_BATCH_*` variables bound it; the limits count
+characters, not bytes, and are checked after the JSON body is parsed (a cap on body size belongs in
+a reverse proxy):
 
 | Variable | Default | |
 |---|---|---|
 | `LINCE_BATCH_MAX_DOCS` | 256 | documents per request; more answers `413` |
 | `LINCE_BATCH_MAX_CHARS` | 1000000 | characters of all texts together; more answers `413` |
-| `LINCE_BATCH_THREADS` | 0 (all cores; 1 per worker with `--workers N`, or `--threads-per-worker`) | documents linked in parallel, shared by concurrent batches |
-| `LINCE_BATCH_ENGINE` | `auto` | `python` keeps the batch on the Python pool; `rust` makes a profile the engine refuses a startup error |
+| `LINCE_BATCH_THREADS` | 0: all cores; with `--workers N`, `--threads-per-worker` (default 1) unless set | documents linked in parallel, shared by concurrent batches |
+| `LINCE_BATCH_ENGINE` | `auto` | `python` keeps the batch on the Python pool; `rust` makes a profile or setting the engine refuses (or a missing `--model-dir`) a startup error |
 
 ## 3. Config reference (`config.yaml`)
 

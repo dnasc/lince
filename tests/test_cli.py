@@ -197,6 +197,10 @@ def test_project_delta_refresh_and_serve(built, tmp_path, capsys, served):
     # the delta refreshed the artefacts in the same version, so nothing is left to refresh
     assert run(["refresh", str(root)], capsys) == {"mode": "current"}
 
+    os.environ["LINCE_BATCH_ENGINE"] = "rust"
+    with pytest.raises(SystemExit, match="LINCE_BATCH_ENGINE=rust is not possible: algorithm"):
+        main(["--project", str(root), "--profile", "classic", "serve", "--model-dir", "m"])
+    del os.environ["LINCE_BATCH_ENGINE"]
     main(["--project", str(root), "--profile", "classic", "serve"])
     [(app, _kw)] = served
     r = TestClient(app).post("/disambiguate", json={"text": "<entity>Santos</entity> venceu."})
@@ -208,9 +212,12 @@ def test_project_delta_refresh_and_serve(built, tmp_path, capsys, served):
 
 def test_project_serve_workers(built, served):
     argv = ["--project", str(built), "--profile", "classic", "serve", "--workers", "2"]
+    os.environ["LINCE_BATCH_THREADS"] = "3"
     main([*argv, "--dense", "d", "--dense-k", "4", "--kge", "g", "--max-depth", "1"])
     app, kw = served[-1]
     assert app == "lince.serving.api:app_from_env" and kw["workers"] == 2
+    assert os.environ["LINCE_BATCH_THREADS"] == "3"  # the user's value, not the per-worker cap
+    assert os.environ["LINCE_MODEL_DIR"] == ""
     assert os.environ["LINCE_PROJECT"] == str(built) and os.environ["LINCE_PROFILE"] == "classic"
     assert json.loads(os.environ["LINCE_SETTINGS"]) == {
         "max_depth": 1,
@@ -219,6 +226,8 @@ def test_project_serve_workers(built, served):
         "dense_pool": 5000,
         "kge_path": "g",
     }
+    main([*argv, "--model-dir", "m2v"])
+    assert os.environ["LINCE_MODEL_DIR"] == "m2v"
     with pytest.raises(SystemExit, match="needs the in-memory index"):
         main(["--project", str(built), "serve", "--workers", "2", "--serialize"])
     with pytest.raises(SystemExit, match="ranker"):
