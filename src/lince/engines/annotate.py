@@ -73,16 +73,24 @@ class _PythonEngine:
             self.pool.shutdown()
 
 
-class _RustEngine:
+class RustEngine:
     name = "rust"
 
     def __init__(self, versioned, threads: int):
         self.versioned, self.threads = versioned, threads
 
     def predict(self, docs: list[Document]) -> list[list[tuple[str | None, float, int | None]]]:
+        return self.annotate(self.snapshot()[1], docs)
+
+    def snapshot(self):
+        """``(kb version, engine)``: pass the engine to ``annotate`` to stay on that version."""
+        return self.versioned.snapshot()
+
+    def annotate(
+        self, eng, docs: list[Document]
+    ) -> list[list[tuple[str | None, float, int | None]]]:
         from lince.engines.rust import annotate_args
 
-        eng = self.versioned.get()
         out = eng.annotate_batch([annotate_args(d) for d in docs], self.threads)
         return [[(eng.uri(e) if e >= 0 else None, float(s), None) for e, s in r] for r in out]
 
@@ -106,15 +114,28 @@ def rust_blockers(settings) -> list[str]:
     return why
 
 
-def make_rust_engine(proj: Project, kb, settings, model_dir: str | None):
-    """A ``lince_core.Engine`` for ``settings`` or ``ValueError`` saying why not (callers fall back)."""
+def rust_refusal(proj: Project, settings, model_dir: str | None) -> str | None:
+    """Why the Rust engine cannot be built for ``settings``, from cheap checks (None: try it)."""
     try:
         import lince_core  # noqa: F401
-    except ImportError as exc:
-        raise ValueError("lince_core (Rust extension) is not installed") from exc
+    except ImportError:
+        return "lince_core (Rust extension) is not installed"
     why = rust_blockers(settings)
     if why:
-        raise ValueError("; ".join(why))
+        return "; ".join(why)
+    if settings.dense_path and (not model_dir or not Path(model_dir).is_dir()):
+        return (
+            "the dense stage needs a local model2vec directory (--model-dir); "
+            f"encoder {proj.config.encoder.model!r} runs in Python only"
+        )
+    return None
+
+
+def make_rust_engine(proj: Project, kb, settings, model_dir: str | None):
+    """A ``lince_core.Engine`` for ``settings`` or ``ValueError`` saying why not (callers fall back)."""
+    why = rust_refusal(proj, settings, model_dir)
+    if why:
+        raise ValueError(why)
     from lince.engines.rust import make_engine
 
     s = settings
@@ -132,11 +153,6 @@ def make_rust_engine(proj: Project, kb, settings, model_dir: str | None):
     }
     over["max_out_degree"] = s.max_out_degree if s.max_out_degree is not None else 200
     if s.dense_path:
-        if not model_dir or not Path(model_dir).is_dir():
-            raise ValueError(
-                "the dense stage needs a local model2vec directory (--model-dir); "
-                f"encoder {proj.config.encoder.model!r} runs in Python only"
-            )
         over.update(
             dense_k=s.dense_k,
             dense_pool=s.dense_pool,
@@ -182,7 +198,7 @@ def open_engine(
             from lince.engines.rust import VersionedEngine
 
             build = lambda: make_rust_engine(proj, kb, settings, model_dir)  # noqa: E731
-            return _RustEngine(VersionedEngine(kb, build), threads)
+            return RustEngine(VersionedEngine(kb, build), threads)
         except ValueError as exc:
             if engine == "rust":
                 raise ProjectError(f"--engine rust is not possible: {exc}") from exc

@@ -46,6 +46,9 @@ Accuracy on AIDA testb in any file here is superseded by config D, 90.11 ± 0.35
 | `load_threads.json` | load test, one process with threads; overwritten in `b4d8dab` | 2026-12-08 (`980a7ae`, `b4d8dab`) | `docs/spikes/2026-12-08-http-concurrency.md` (version at `980a7ae`), `docs/spikes/2026-12-08-multiprocess-serving.md` (current) |
 | `load_workers2.json` | load test, 2 workers; overwritten in `b4d8dab` | 2026-12-08 (`980a7ae`, `b4d8dab`) | same two spikes |
 | `load_workers4.json` | load test, 4 workers, shared mmap | 2026-12-08 (`b4d8dab`) | `docs/spikes/2026-12-08-multiprocess-serving.md` |
+| `batch_toy.json` | `/disambiguate/batch` vs N single requests, toy project (`bench/batch_throughput.py toy`) | 2026-12-10 (#70) | `docs/decisions.md`, 2026-12-10 batch route |
+| `batch_toy_t1.json` | same, one batch thread (`--threads 1`) | 2026-12-10 (#70) | same |
+| `batch_testb.json` | same, AIDA testb on wd5m with config D (`bench/batch_throughput.py testb`) | 2026-12-10 (#70) | same |
 | `load_workers6.json` | load test, 6 workers, shared mmap | 2026-12-08 (`b4d8dab`) | same |
 | `rust_spike.json` | Rust vs Python for BFS, posting-list AND and dense top-k (`bench/rust_spike.py`) | 2026-12-08 (`2597ddf`) | commit message `2597ddf` only |
 | `compare_systems.json` | ReFinED (and DBpedia Spotlight, not run) against Lince on AIDA testb | 2026-12-08 (`5984679`) | commit message `5984679` only |

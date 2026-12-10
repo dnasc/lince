@@ -5,6 +5,69 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-10: `POST /disambiguate/batch` links a list of documents in one request, on the Rust engine when the profile allows it
+
+Status: active
+
+Issue #70. Route and schema: `{"documents": [{"id"?, "text"}]}` in, `{"kb_version", "results"}`
+out. Results are positional (the k-th result is the k-th document); `id` is echoed as given,
+duplicates allowed, and defaults to the position. Each result is the `/disambiguate` answer plus
+`id`, or `{"id", "error": {"status", "detail"}}` with the status the single route would have given
+(400 for malformed marks, 500 for an engine exception in that document). The batch answers 200
+whenever its body is valid, so one bad document never costs the others. `/disambiguate`, `/AGDISTIS`
+and their OpenAPI schemas did not change: compared against `main` before the change, and pinned since
+in `tests/test_snapshots.py::test_openapi_of_the_link_routes`, which pins the batch schema too.
+
+Parallelism: with `--project` (one process or `--workers N`) the server uses a `RustEngine`
+(`engines/annotate.py`, the one `lince annotate` uses), and a batch is one `annotate_batch` call
+on the engine's rayon pool of `LINCE_BATCH_THREADS` threads. The engine is built on the first
+batch, not at startup, and rebuilt after a delta by one caller while the others wait
+(`VersionedEngine`, single-flight). A dense stage needs the local model2vec directory, as for
+`lince annotate`: `serve --model-dir` (`LINCE_MODEL_DIR` for the workers). If `annotate_batch`
+raises, the batch is retried one document at a time on the same engine, so only the documents that
+fail get a 500 item. Startup runs the cheap checks only (extension installed, profile and settings
+the engine runs, model directory, in-memory index): with `LINCE_BATCH_ENGINE=rust` a refusal is a
+startup error; with `auto` it, or a failed first build, leaves the batch on Python. Otherwise
+(`--kb`, profile `quality`, a setting the engine refuses, `LINCE_BATCH_ENGINE=python`) the
+documents run on one thread pool
+over the Python `Disambiguator`, shared by every batch so concurrent batches cannot multiply the
+threads. With `--serialize` or `--no-index` they run one at a time: the read lock, and DuckDB
+refuses concurrent calls on its one connection (a test hit `connection is busy`). Versions: the
+Rust path takes one `VersionedEngine.snapshot()`, a consistent snapshot of graph, index and
+artefact rows for the whole batch. The Python path calls `kb.refresh()` once and pins that graph
+version for every document; the index and the artefact overlays follow live state, as a single
+request does. The version is reported once and in every result.
+
+Throughput, `bench/batch_throughput.py` (one process, uvicorn on localhost, httpx, batches of 64,
+10 cores, best of 3 (toy) or 2 (testb)). There is no Wikidata5M project, so `lince serve --project`
+cannot serve config D, and `--kb` has no flags for its groups: the testb app is built in the bench
+process with `create_app` and a `RustEngine` over the card's settings, the same route code. Every batch mode returned the single requests' answers
+(URIs and scores to 6 decimals):
+
+| corpus | N sequential `/disambiguate` | batch, Python pool | batch, Rust | file |
+|---|---|---|---|---|
+| toy project, 220 docs, no KB | 694.5 docs/s | 1299.5 (1.9x) | 34858.2 (50x) | `bench/results/batch_toy.json` |
+| toy, `--threads 1` | 628.4 | 1311.6 (2.1x) | 33836.4 (54x) | `bench/results/batch_toy_t1.json` |
+| AIDA testb, 231 docs, wd5m KB, config D | 67.3 | 77.4 (1.15x) | 766.3 (11.4x) | `bench/results/batch_testb.json` |
+
+The toy numbers moved by a factor of 2 between runs on the shared machine (single 302 to 694
+docs/s); compare the ratios within a run. On the Python path a batch saves the HTTP round trips
+(the same gain with one thread as with ten), but its threads do not help: the request path holds
+the GIL, as in `docs/spikes/2026-12-08-http-concurrency.md`. The Rust path is where the gain is.
+
+Limits (`core.env.BatchEnv`, read at startup, `413` when exceeded): `LINCE_BATCH_MAX_DOCS` (256)
+and `LINCE_BATCH_MAX_CHARS` (1,000,000 characters, not bytes, over all texts). They are checked
+after FastAPI has parsed the JSON body and before any `<entity>` markup is parsed, so they bound
+the linking work, not the request size: a cap on body bytes belongs in a reverse proxy, and the
+per-document bound of issue #80 (memory per long document) in this same class, where the single
+route can read it too. A body that does not fit the schema answers FastAPI's `422`.
+`LINCE_BATCH_THREADS` defaults to all cores; with `--workers N` the server sets it to the per-worker
+cap (`--threads-per-worker`, default 1) unless the user set it.
+
+Reopen if: the Rust engine's memory next to the Python disambiguator in a server is too much for
+a deployment (`LINCE_BATCH_ENGINE=python` is the way out today), or clients need streaming
+results for batches larger than the limits.
+
 ## 2026-12-10: A new optional feature group gets its own `GROUP_DIGESTS` fingerprint, not a `FEATURE_VERSION` bump
 
 Status: active (amends 2026-12-09 "The feature cache keys on `FEATURE_VERSION`...")

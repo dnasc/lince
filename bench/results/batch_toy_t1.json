@@ -1,0 +1,25 @@
+{
+ "corpus": "toy",
+ "docs": 220,
+ "batch_size": 64,
+ "threads": 1,
+ "repeats": 3,
+ "single": {
+  "seconds": 0.35,
+  "docs_per_s": 628.4
+ },
+ "batch_python": {
+  "seconds": 0.168,
+  "docs_per_s": 1311.6,
+  "speedup_vs_single": 2.09,
+  "same_answers_as_single": true,
+  "docs_differing": 0
+ },
+ "batch_rust": {
+  "seconds": 0.007,
+  "docs_per_s": 33836.4,
+  "speedup_vs_single": 53.83,
+  "same_answers_as_single": true,
+  "docs_differing": 0
+ }
+}

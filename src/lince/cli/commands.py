@@ -315,6 +315,8 @@ def _thread_env(args) -> dict[str, str]:
         "MKL_NUM_THREADS": t,
         "RAYON_NUM_THREADS": t,
         "LINCE_PREDICT_THREADS": t,
+        # a LINCE_BATCH_THREADS the user set wins: it is the batch route's own knob
+        "LINCE_BATCH_THREADS": os.environ.get("LINCE_BATCH_THREADS") or t,
     }
 
 
@@ -383,7 +385,7 @@ def _serve_kb(args, mmap: bool) -> None:
 def _serve_project(args, mmap: bool) -> None:
     import uvicorn
 
-    from lince.serving.api import create_app, prewarm_mapped
+    from lince.serving.api import create_app, prewarm_mapped, project_batch_engine
 
     over = _overrides(args)
     if args.dense:
@@ -398,6 +400,7 @@ def _serve_project(args, mmap: bool) -> None:
         os.environ.update(
             _thread_env(args),
             LINCE_PROJECT=str(proj.root),
+            LINCE_MODEL_DIR=args.model_dir or "",
             LINCE_PROFILE=args.profile,
             LINCE_MMAP="1" if mmap else "0",
             LINCE_WRITABLE="1" if args.writable else "0",
@@ -414,7 +417,15 @@ def _serve_project(args, mmap: bool) -> None:
     if mmap:
         prewarm_mapped(kb, dis.s)
     uvicorn.run(
-        create_app(kb, writable=args.writable, serialize=args.serialize, disambiguator=dis),
+        create_app(
+            kb,
+            writable=args.writable,
+            serialize=args.serialize,
+            disambiguator=dis,
+            batch_engine=project_batch_engine(
+                proj, kb, args.profile, dis.s, model_dir=args.model_dir
+            ),
+        ),
         host=args.host,
         port=args.port,
     )

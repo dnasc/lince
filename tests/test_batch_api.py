@@ -1,0 +1,281 @@
+"""POST /disambiguate/batch: same answers as one request per document, per-document errors, limits."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from lince.core.env import BatchEnv, EnvError, read
+from lince.kb.store import KnowledgeBase
+from lince.serving.api import create_app, project_batch_engine
+from tests.test_concurrency import docs as random_docs
+from tests.test_kb import BASE, R, nt
+from tests.test_memindex import make_kb
+
+TEXTS = [
+    "<entity>Angela Merkel</entity> lives in <entity>Berlin</entity>.",
+    "<entity>Obama</entity> visited <entity>Japan</entity>.",
+    "No marks at all.",
+]
+
+
+@pytest.fixture
+def kb(tmp_path):
+    f = tmp_path / "base.nt"
+    f.write_text(nt(BASE), encoding="utf-8")
+    kb = KnowledgeBase(tmp_path / "kb.duckdb")
+    kb.ingest([f])
+    yield kb
+    kb.close()
+
+
+def batch(client, texts, ids=None):
+    documents = [
+        {"text": t} if ids is None else {"id": i, "text": t} for t, i in zip(texts, ids or texts)
+    ]
+    return client.post("/disambiguate/batch", json={"documents": documents})
+
+
+def singles(client, texts):
+    return [client.post("/disambiguate", json={"text": t}).json() for t in texts]
+
+
+def test_batch_equals_single_requests_with_errors_in_place(kb):
+    client = TestClient(create_app(kb, writable=False))
+    texts = [*TEXTS[:2], "<entity>open", TEXTS[2]]
+    r = batch(client, texts)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["kb_version"] == 0
+    ok = [x for x in body["results"] if "error" not in x]
+    assert [x["id"] for x in body["results"]] == ["0", "1", "2", "3"]
+    assert body["results"][2] == {
+        "id": "2",
+        "error": {"status": 400, "detail": "unclosed <entity> tag"},
+    }
+    want = singles(client, [t for k, t in enumerate(texts) if k != 2])
+    assert [{"kb_version": x["kb_version"], "entities": x["entities"]} for x in ok] == want
+    assert ok[0]["entities"][1]["disambiguatedURL"] == R + "Berlin"
+    named = batch(client, TEXTS[:1], ids=["a/1"]).json()["results"]
+    assert named[0]["id"] == "a/1"
+
+
+def test_a_failing_document_does_not_fail_the_batch(kb):
+    from lince.ranking.disambiguate import Disambiguator, Settings
+
+    real = Disambiguator(kb, Settings())
+
+    class Flaky:
+        s = real.s
+
+        def warm(self):
+            real.warm()
+
+        def run(self, doc, graph=None):
+            if "Obama" in doc.text:
+                raise RuntimeError("boom")
+            return real.run(doc, graph)
+
+    client = TestClient(create_app(kb, writable=False, disambiguator=Flaky()))
+    res = batch(client, TEXTS).json()["results"]
+    assert res[1] == {"id": "1", "error": {"status": 500, "detail": "boom"}}
+    assert res[0]["entities"] and res[2]["entities"] == []
+
+
+def test_limits(kb):
+    lim = BatchEnv(batch_max_docs=2, batch_max_chars=80)
+    client = TestClient(create_app(kb, writable=False, limits=lim))
+    r = batch(client, TEXTS)
+    assert r.status_code == 413 and "LINCE_BATCH_MAX_DOCS" in r.json()["detail"]
+    r = batch(client, ["x" * 50, "y" * 31])
+    assert r.status_code == 413 and "LINCE_BATCH_MAX_CHARS" in r.json()["detail"]
+    assert batch(client, ["x" * 50, "y" * 30]).status_code == 200
+    assert client.post("/disambiguate/batch", json={"documents": [{"id": "a"}]}).status_code == 422
+    assert client.post("/disambiguate/batch", json={"text": "x"}).status_code == 422
+    empty = client.post("/disambiguate/batch", json={"documents": []}).json()
+    assert empty == {"kb_version": 0, "results": []}
+
+
+def test_limits_from_the_environment(monkeypatch, kb):
+    monkeypatch.setenv("LINCE_BATCH_MAX_DOCS", "1")
+    monkeypatch.setenv("LINCE_BATCH_THREADS", "3")
+    lim = read(BatchEnv)
+    assert (lim.batch_max_docs, lim.threads(), lim.batch_engine) == (1, 3, "auto")
+    assert batch(TestClient(create_app(kb, writable=False)), TEXTS[:2]).status_code == 413
+    monkeypatch.setenv("LINCE_BATCH_MAX_DOCS", "0")
+    with pytest.raises(EnvError, match="LINCE_BATCH_MAX_DOCS"):
+        read(BatchEnv)
+    monkeypatch.setenv("LINCE_BATCH_ENGINE", "gpu")
+    monkeypatch.delenv("LINCE_BATCH_MAX_DOCS")
+    with pytest.raises(EnvError, match="LINCE_BATCH_ENGINE"):
+        read(BatchEnv)
+
+
+@pytest.mark.parametrize("serialize", [False, True])
+def test_parallel_batch_equals_sequential_singles(tmp_path, serialize):
+    kb, _, _ = make_kb(tmp_path)
+    kb.load_index(cache=None)
+    client = TestClient(create_app(kb, writable=False, serialize=serialize))
+    texts = random_docs(60)
+    got = batch(client, texts).json()["results"]
+    assert [{"kb_version": x["kb_version"], "entities": x["entities"]} for x in got] == singles(
+        client, texts
+    )
+
+
+def test_writable_server_batch_sees_the_new_version(kb, tmp_path):
+    client = TestClient(create_app(kb, writable=True))
+    f = tmp_path / "add.nt"
+    f.write_text(nt([(R + "Berlin_2", BASE[0][1], "@Berlin")]), encoding="utf-8")
+    assert client.post("/kb/delta", json={"added": [str(f)]}).status_code == 200
+    body = batch(client, TEXTS[:1]).json()
+    assert body["kb_version"] == 1 and body["results"][0]["kb_version"] == 1
+
+
+@pytest.fixture(scope="module")
+def toy(tmp_path_factory):
+    from tests.test_annotate import toy_project
+
+    proj = toy_project(tmp_path_factory.mktemp("batch") / "toy", no_dense=True)
+    return proj
+
+
+def _items(results):
+    return [
+        {
+            "kb_version": x["kb_version"],
+            "entities": [{**e, "score": round(e["score"], 6)} for e in x["entities"]],
+        }
+        for x in results
+    ]
+
+
+def test_toy_project_rust_and_python_batches_equal_single_requests(toy, tmp_path):
+    """The Rust path (one ``annotate_batch``) and the Python pool answer as N single requests,
+    also after a delta the batch engine has to rebuild for (writable server)."""
+    pytest.importorskip("lince_core")
+    import shutil
+
+    from lince.project.project import Project
+    from tests.test_incremental_refresh import DELTA
+    from tests.test_rust_engine import REFRESH_TEXTS
+
+    root = tmp_path / "p"
+    shutil.copytree(toy.root, root)
+    proj = Project.open(root)
+    kb = proj.kb(read_only=False)
+    dis = proj.disambiguator(kb, "fast")
+    rust = project_batch_engine(proj, kb, "fast", dis.s, BatchEnv(batch_engine="rust"))
+    assert rust is not None
+    apps = {
+        "rust": TestClient(create_app(kb, disambiguator=dis, batch_engine=rust)),
+        "python": TestClient(create_app(kb, disambiguator=dis)),
+    }
+    texts = [*TEXTS, *REFRESH_TEXTS, "<entity>Santos</entity> venceu.", "<entity>"]
+    for version in (0, 1):
+        want = _items(singles(apps["python"], [t for t in texts if t != "<entity>"]))
+        for name, client in apps.items():
+            res = batch(client, texts).json()["results"]
+            assert res[-1]["error"]["status"] == 400, name
+            assert _items(res[:-1]) == want, (name, version)
+            assert {x["kb_version"] for x in res[:-1]} == {version}
+        if version == 0:
+            (tmp_path / "delta.nt").write_text(DELTA, encoding="utf-8")
+            kb.apply_delta([tmp_path / "delta.nt"], refresher=proj.refresher())
+    kb.close()
+
+
+def test_project_batch_engine_choice(toy, tmp_path, caplog):
+    import dataclasses
+
+    from lince.project.project import ProjectError
+
+    pytest.importorskip("lince_core")
+    kb = toy.kb(read_only=True)
+    s = toy.settings("fast")
+    rust = BatchEnv(batch_engine="rust")
+    assert project_batch_engine(toy, kb, "fast", s, BatchEnv(batch_engine="python")) is None
+    lazy = project_batch_engine(toy, kb, "fast", s, BatchEnv())
+    assert lazy is not None and lazy.versioned._state is None  # built on the first batch
+    assert project_batch_engine(toy, kb, "quality", s, BatchEnv()) is None
+    assert "runs in Python only" in caplog.text
+    with pytest.raises(ProjectError, match="LINCE_BATCH_ENGINE=rust is not possible: profile"):
+        project_batch_engine(toy, kb, "quality", s, rust)
+    # a dense stage needs the local model2vec directory (serve --model-dir)
+    dense = dataclasses.replace(s, dense_path=str(tmp_path / "dense"))
+    assert project_batch_engine(toy, kb, "fast", dense, BatchEnv()) is None
+    with pytest.raises(ProjectError, match=r"--model-dir"):
+        project_batch_engine(toy, kb, "fast", dense, rust)
+    assert project_batch_engine(toy, kb, "fast", dense, rust, model_dir=str(tmp_path)) is not None
+    kb.close()
+    no_index = toy.kb(read_only=True, load_index=False)
+    with pytest.raises(ProjectError, match="in-memory index"):
+        project_batch_engine(toy, no_index, "fast", s, rust)
+    no_index.close()
+
+
+class FakeRust:
+    """A batch engine whose ``annotate`` fails on documents that mention Obama."""
+
+    def __init__(self, build_error=None):
+        self.calls, self.build_error = [], build_error
+
+    def snapshot(self):
+        if self.build_error:
+            raise ValueError(self.build_error)
+        return 7, "engine"
+
+    def annotate(self, eng, docs):
+        self.calls.append(len(docs))
+        if any("Obama" in d.text for d in docs):
+            raise RuntimeError("engine fault")
+        return [[("urn:x", 0.5, None) for _ in d.mentions] for d in docs]
+
+
+def test_a_failing_document_on_the_rust_path_does_not_fail_the_batch(kb):
+    fake = FakeRust()
+    client = TestClient(create_app(kb, writable=False, batch_engine=fake))
+    body = batch(client, TEXTS).json()
+    assert body["kb_version"] == 7
+    res = body["results"]
+    assert res[1] == {"id": "1", "error": {"status": 500, "detail": "engine fault"}}
+    assert [e["disambiguatedURL"] for e in res[0]["entities"]] == ["urn:x", "urn:x"]
+    assert res[2]["entities"] == []
+    assert fake.calls == [3, 1, 1, 1]  # the batch, then each document on the same engine
+
+
+def test_an_engine_that_cannot_be_built(kb, caplog):
+    fake = FakeRust(build_error="no artefacts")
+    auto = TestClient(create_app(kb, writable=False, batch_engine=fake))
+    res = batch(auto, TEXTS[:1]).json()["results"]
+    assert res[0]["entities"][1]["disambiguatedURL"] == R + "Berlin"  # the Python pool answered
+    assert "Python engine from now on (no artefacts)" in caplog.text
+    forced = create_app(kb, writable=False, batch_engine=fake, limits=BatchEnv(batch_engine="rust"))
+    r = batch(TestClient(forced), TEXTS[:1])
+    assert r.status_code == 500 and "cannot be built: no artefacts" in r.json()["detail"]
+
+
+def test_versioned_engine_builds_once_for_concurrent_callers(tmp_path):
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from lince.engines.rust import VersionedEngine
+
+    kb, _, _ = make_kb(tmp_path)
+    kb.load_index(cache=None)
+    builds = []
+    gate = threading.Event()
+
+    def build():
+        builds.append(1)
+        gate.wait(5)
+        time.sleep(0.05)
+        return object()
+
+    ve = VersionedEngine(kb, build, lazy=True)
+    assert builds == []
+    with ThreadPoolExecutor(8) as ex:
+        futs = [ex.submit(ve.snapshot) for _ in range(8)]
+        time.sleep(0.1)
+        gate.set()
+        got = {f.result()[1] for f in futs}
+    assert len(builds) == 1 and len(got) == 1
