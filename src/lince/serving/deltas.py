@@ -152,6 +152,10 @@ def apply_spec(
         shutil.rmtree(workdir, ignore_errors=True)
 
 
+class JobStoreError(OSError):
+    """The job records cannot be written: the KB directory is read-only or not a directory."""
+
+
 class DeltaJobs:
     def __init__(
         self,
@@ -164,7 +168,6 @@ class DeltaJobs:
         self.root = (
             d if d is not None else Path(tempfile.mkdtemp(prefix="lince-deltas-"))
         ) / "jobs"
-        self.root.mkdir(parents=True, exist_ok=True)
         self._apply = apply or (lambda spec, wd: apply_spec(kb, spec, wd, refresher=refresher))
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kb-delta")
         self._lock = threading.Lock()
@@ -173,9 +176,14 @@ class DeltaJobs:
         return self.root / f"{job_id}.json"
 
     def _save(self, rec: dict) -> None:
-        tmp = self.root / f"{rec['id']}.{threading.get_ident()}.tmp"
-        tmp.write_text(json.dumps(rec))
-        tmp.replace(self._path(rec["id"]))
+        # Made on the first job, not at startup: a read-only server runs on a read-only mount.
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            tmp = self.root / f"{rec['id']}.{threading.get_ident()}.tmp"
+            tmp.write_text(json.dumps(rec))
+            tmp.replace(self._path(rec["id"]))
+        except OSError as exc:
+            raise JobStoreError(f"KB directory is not writable ({self.root}): {exc}") from exc
 
     def get(self, job_id: str) -> dict | None:
         if not re.fullmatch(r"[0-9a-f]{16}", job_id):

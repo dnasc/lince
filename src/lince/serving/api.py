@@ -15,7 +15,13 @@ from lince.core.env import WorkerEnv, read
 from lince.kb.store import KnowledgeBase
 from lince.kb.versions import ignore_patch
 from lince.ranking.disambiguate import Disambiguator, Settings
-from lince.serving.deltas import DeltaJobs, DeltaSpec, spec_from_ops, spec_from_paths
+from lince.serving.deltas import (
+    DeltaJobs,
+    DeltaSpec,
+    JobStoreError,
+    spec_from_ops,
+    spec_from_paths,
+)
 
 
 class DisambiguateIn(BaseModel):
@@ -119,12 +125,15 @@ class _Routes:
             raise HTTPException(400, str(exc)) from exc
         if spec.refresh and self.refresher is None:
             raise HTTPException(400, "refresh needs a project: serve with --project")
-        if wait:  # the original synchronous form
-            rec = await run_in_threadpool(self.jobs.run, spec)
+        try:
+            # wait: the original synchronous form
+            rec = await run_in_threadpool(self.jobs.run if wait else self.jobs.submit, spec)
+        except JobStoreError as exc:  # e.g. --writable on a read-only mount
+            raise HTTPException(503, str(exc)) from exc
+        if wait:
             if rec["status"] == "failed":
                 raise HTTPException(500, rec["error"])
             return rec["result"]
-        rec = await run_in_threadpool(self.jobs.submit, spec)
         response.status_code = 202
         response.headers["Location"] = f"/kb/jobs/{rec['id']}"
         return {"job_id": rec["id"], "status": rec["status"], "batch_id": spec.batch_id}
