@@ -109,6 +109,35 @@ def test_limits_from_the_environment(monkeypatch, kb):
         read(BatchEnv)
 
 
+@pytest.mark.parametrize("rust", [False, True])
+def test_mention_limit_applies_to_single_legacy_and_batch(kb, monkeypatch, rust):
+    monkeypatch.setenv("LINCE_MAX_MENTIONS", "1")
+    engine = FakeRust() if rust else None
+    with TestClient(create_app(kb, writable=False, batch_engine=engine)) as client:
+        single = client.post("/disambiguate", json={"text": TEXTS[0]})
+        legacy = client.post("/AGDISTIS", data={"text": TEXTS[0]})
+        grouped = batch(client, [TEXTS[0], "<entity>Berlin</entity>"])
+    assert single.status_code == legacy.status_code == 413
+    assert "LINCE_MAX_MENTIONS" in single.json()["detail"]
+    assert grouped.status_code == 200
+    first, second = grouped.json()["results"]
+    assert first["error"] == {"status": 413, "detail": single.json()["detail"]}
+    assert len(second["entities"]) == 1
+    if engine is not None:
+        assert engine.calls == [1]
+
+
+def test_annotation_body_limit_runs_before_json_parsing(kb, monkeypatch):
+    monkeypatch.setenv("LINCE_MAX_REQUEST_BYTES", "32")
+    with TestClient(create_app(kb, writable=False)) as client:
+        oversized = client.post(
+            "/disambiguate", content=b"{" * 33, headers={"content-type": "application/json"}
+        )
+        assert client.post("/disambiguate", json={"text": ""}).status_code == 200
+    assert oversized.status_code == 413
+    assert "LINCE_MAX_REQUEST_BYTES" in oversized.json()["detail"]
+
+
 @pytest.mark.parametrize("serialize", [False, True])
 def test_parallel_batch_equals_sequential_singles(tmp_path, serialize):
     kb, _, _ = make_kb(tmp_path)
@@ -240,6 +269,14 @@ def test_a_failing_document_on_the_rust_path_does_not_fail_the_batch(kb):
     assert [e["disambiguatedURL"] for e in res[0]["entities"]] == ["urn:x", "urn:x"]
     assert res[2]["entities"] == []
     assert fake.calls == [3, 1, 1, 1]  # the batch, then each document on the same engine
+
+
+def test_default_mention_cap_admits_the_longest_testb_document_size(kb):
+    engine = FakeRust()
+    with TestClient(create_app(kb, writable=False, batch_engine=engine)) as client:
+        response = batch(client, [" <entity>Berlin</entity>" * 140])
+    assert response.status_code == 200
+    assert len(response.json()["results"][0]["entities"]) == 140
 
 
 def test_an_engine_that_cannot_be_built(kb, caplog):
