@@ -56,3 +56,50 @@ forbid_sed_in_place = false
 # while Actions is billing-blocked, and `restore` puts these back.
 checks = ["check", "process"]
 app_id = 15368
+
+[plan]
+# The Dev Kit classes use provisional Lince time slots until calibrated against delivered work.
+agents = 4
+one_per_lane = true
+lane_prefix = "lane:"
+default_lane = "health"
+day_hours = 8
+wave_days = 1
+ladder = [1, 2, 3, 5, 8, 13]
+hours = [1, 2, 4, 8, 16, 32]
+
+[plan.value]
+p1 = 8
+p2 = 3
+p3 = 1
+
+[plan.points]
+default = 3
+feat = 3
+fix = 2
+docs = 2
+test = 2
+refactor = 3
+chore = 2
+perf = 3
+research = 5
+spike = 5
+bench = 5
+exp = 5
+
+[plan.p80]
+feat = 5
+fix = 3
+docs = 3
+test = 3
+refactor = 5
+chore = 3
+perf = 5
+research = 8
+spike = 8
+bench = 8
+exp = 8
+
+[plan.resources.gate]
+hours = 0.1
+every = true
