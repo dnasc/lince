@@ -271,6 +271,14 @@ def test_a_failing_document_on_the_rust_path_does_not_fail_the_batch(kb):
     assert fake.calls == [3, 1, 1, 1]  # the batch, then each document on the same engine
 
 
+def test_default_mention_cap_admits_the_longest_testb_document_size(kb):
+    engine = FakeRust()
+    with TestClient(create_app(kb, writable=False, batch_engine=engine)) as client:
+        response = batch(client, [" <entity>Berlin</entity>" * 140])
+    assert response.status_code == 200
+    assert len(response.json()["results"][0]["entities"]) == 140
+
+
 def test_an_engine_that_cannot_be_built(kb, caplog):
     fake = FakeRust(build_error="no artefacts")
     auto = TestClient(create_app(kb, writable=False, batch_engine=fake))

@@ -69,7 +69,7 @@ character limits apply after JSON decoding:
 | Variable | Default | |
 |---|---|---|
 | `LINCE_MAX_REQUEST_BYTES` | 16777216 (16 MiB) | body bytes on each annotation request; more answers `413` |
-| `LINCE_MAX_MENTIONS` | 128 | marked mentions per document; more answers `413` before engine dispatch |
+| `LINCE_MAX_MENTIONS` | 160 | marked mentions per document; more answers `413` before engine dispatch |
 | `LINCE_BATCH_MAX_DOCS` | 256 | documents per request; more answers `413` |
 | `LINCE_BATCH_MAX_CHARS` | 1000000 | characters of all texts together; more answers `413` |
 | `LINCE_BATCH_THREADS` | 0: all cores; with `--workers N`, `--threads-per-worker` (default 1) unless set | documents linked in parallel, shared by concurrent batches |

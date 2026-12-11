@@ -33,7 +33,7 @@ Reopen if: the owner ships the group, or a stage1 variant wins on testa without 
 Status: active
 
 Per-document coherence and personalised PageRank allocate working memory that grows with
-mentions and candidates. All annotation routes share a configurable cap of 128 mentions per
+mentions and candidates. All annotation routes share a configurable cap of 160 mentions per
 document and a 16 MiB limit on the raw request body. The common route code rejects excess
 mentions before either the Python or Rust engine sees the document. A rejected document is
 a 413 item in a batch. The byte cap applies while reading the stream, before decoding.
@@ -41,11 +41,12 @@ a 413 item in a batch. The byte cap applies while reading the stream, before dec
 `bench/serving_limits.py` sends a synthetic document with 1,000 repeated marked names to the
 toy project with KGE enabled and one batch thread. Fresh processes on macOS arm64 peaked at
 1,223 MiB (Python) and 654 MiB (Rust) when the cap was raised to admit the document. With the
-default cap both answered 413 for that document and peaked at 266 MiB. The peaks include the
+default cap both answered 413 for that document and peaked at 265 MiB (Python) and 267 MiB
+(Rust). The 160-mention cap admits every AIDA testb document (maximum 140). The peaks include the
 toy project build, training and a warm-up request. This measures the serving behavior on the
 toy profile; memory for admitted documents still depends on candidate width and graph degree.
 
-Reopen if: a representative workload needs more than 128 mentions per document, or documents
+Reopen if: a representative workload needs more than 160 mentions per document, or documents
 admitted by the cap exhaust the worker memory budget. Recheck coherence and PageRank allocation
 before raising the default cap.
 

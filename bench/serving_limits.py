@@ -2,7 +2,7 @@
 
 Run once per configuration:
   uv run python bench/serving_limits.py python --mentions 1000 --limit 1000
-  uv run python bench/serving_limits.py python --mentions 1000 --limit 128
+  uv run python bench/serving_limits.py python --mentions 1000 --limit 160
 The same comparison accepts `rust` for the Rust batch engine.
 """
 
@@ -24,7 +24,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("engine", choices=("python", "rust"))
     parser.add_argument("--mentions", type=int, default=1000)
-    parser.add_argument("--limit", type=int, default=128)
+    parser.add_argument("--limit", type=int, default=160)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         kb, dis, rust, _ = toy_apps(Path(directory), threads=1)

@@ -40,7 +40,7 @@ class MmapEnv(_Env):
 class BatchEnv(_Env):
     """Annotation request limits and batch execution settings."""
 
-    max_mentions: Annotated[int, Field(ge=1)] = 128
+    max_mentions: Annotated[int, Field(ge=1)] = 160
     max_request_bytes: Annotated[int, Field(ge=1)] = 16 * 1024 * 1024
     batch_max_docs: Annotated[int, Field(ge=1)] = 256  # documents per request; more answers 413
     batch_max_chars: Annotated[int, Field(ge=1)] = (
