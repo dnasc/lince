@@ -44,6 +44,24 @@ def model_card_path(model_path: str) -> str:
     return model_path + ".json"
 
 
+def serving_settings(card_path: str) -> Settings:
+    """Serve a standalone ranker with the settings recorded in its model card."""
+    path = Path(card_path)
+    model = path.with_suffix("")
+    if path.suffix != ".json" or not model.is_file():
+        raise ValueError(f"{path}: expected a model sidecar next to its ranker file")
+    try:
+        stored = json.loads(path.read_text())["settings"]
+        settings = {
+            key: tuple(value) if isinstance(value, list) else value
+            for key, value in stored.items()
+            if key in Settings.__dataclass_fields__
+        }
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise ValueError(f"{path}: invalid ranker card ({exc})") from exc
+    return Settings(**{**settings, "algorithm": "ranker", "model_path": str(model)})
+
+
 def _artefact_card(path: str | None) -> dict:
     return json.loads((Path(path) / "card.json").read_text()) if path else {}
 

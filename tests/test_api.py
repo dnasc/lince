@@ -33,6 +33,24 @@ def test_read_only_server_refuses_writes(tmp_path):
     assert client.post("/disambiguate", json={"text": "<entity>Berlin</entity>"}).status_code == 200
 
 
+def test_stats_on_a_read_only_kb_without_refresh_column(tmp_path):
+    triples = tmp_path / "base.nt"
+    triples.write_text(nt(BASE), encoding="utf-8")
+    path = tmp_path / "old.duckdb"
+    kb = KnowledgeBase(path)
+    kb.ingest([triples])
+    kb.con.execute("ALTER TABLE versions DROP COLUMN refreshed")
+    kb.close()
+    kb = KnowledgeBase(path, read_only=True)
+    try:
+        with TestClient(create_app(kb, writable=False)) as client:
+            stats = client.get("/kb/stats").json()
+        assert stats["version"] == 0
+        assert stats["refreshed_version"] is None
+    finally:
+        kb.close()
+
+
 def test_read_only_server_writes_nothing_next_to_the_kb(tmp_path):
     # The Docker image mounts the project read-only; startup must not create the jobs directory.
     f = tmp_path / "base.nt"

@@ -1,6 +1,8 @@
 """Parity of lince_core.Engine.candidates with Disambiguator._candidates (ranker settings)."""
 
+import errno
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -13,7 +15,7 @@ if not hasattr(rc, "Engine"):
     pytest.skip("lince_core built without the engine module", allow_module_level=True)
 
 from lince.core.document import Document, Mention
-from lince.engines.rust import make_engine
+from lince.engines.rust import make_engine, model_json
 from lince.kb.adapters import WIKIDATA
 from lince.kb.store import LABEL, KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
@@ -430,6 +432,29 @@ def test_engine_refuses_unknown_features(real_kb, tmp_path):
 
 
 # ----- performance paths: same outputs as the plain paths ---------------------------------------
+@pytest.mark.parametrize("stale", [False, True])
+def test_model_export_for_read_only_weights(tmp_path, monkeypatch, stale):
+    src = tmp_path / "ranker.cbm"
+    src.write_bytes(Path("tests/fixtures/prune_toy.cbm").read_bytes())
+    sidecar = src.with_suffix(".model.json")
+    if stale:
+        sidecar.write_text("stale")
+        os.utime(sidecar, (0, 0))
+
+    def read_only(**_):
+        raise OSError(errno.EROFS, "read-only mount")
+
+    monkeypatch.setattr("lince.engines.rust.mkstemp", read_only)
+    with model_json(str(src)) as path:
+        assert Path(path).parent != src.parent
+        assert rc.Gbdt.from_json(path).n_features_ > 0
+    assert not Path(path).exists()
+    if stale:
+        assert sidecar.read_text() == "stale"
+    else:
+        assert not sidecar.exists()
+
+
 def test_gbdt_block_matches_rows():
     p = Path("data/kb/prune_potion.model.json")
     if not p.exists():

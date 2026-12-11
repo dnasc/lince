@@ -52,6 +52,31 @@ sentence-transformers encoders need it, `hash:` and `minishlab/` (model2vec) enc
 model2vec encoder is fetched from the Hugging Face hub on first use unless a cache is mounted
 (`HF_HOME`). `make docker-smoke` checks the image against a local server on the toy KG.
 
+### Serve config D on Wikidata5M
+
+Use the trained ranker's sidecar with the KB it was trained on. Run from the directory that
+resolves the card's relative artefact paths. The same settings apply to the single-document
+endpoint and to Rust batch inference:
+
+```bash
+LINCE_BATCH_ENGINE=rust lince --kb data/kb/wd5m.duckdb --wikidata serve \
+  --model-card data/kb/ranker_combo_D_s0.cbm.json \
+  --model-dir data/raw/models/potion-base-8M
+```
+
+For Docker, mount the same asset tree and use the matching working directory:
+
+```bash
+docker run --rm -p 127.0.0.1:8080:8080 -w /lince -v "$PWD/data:/lince/data:ro" \
+  -e LINCE_KB=data/kb/wd5m.duckdb -e LINCE_WIKIDATA=1 \
+  -e LINCE_MODEL_CARD=data/kb/ranker_combo_D_s0.cbm.json \
+  -e LINCE_MODEL_DIR=data/raw/models/potion-base-8M -e LINCE_BATCH_ENGINE=rust \
+  lince:dev --mmap
+```
+
+Standalone model-card serving is read-only. The sidecar must sit next to its ranker
+file, and all artefacts named in it must be readable in the serving environment.
+
 ## How it works
 
 ```

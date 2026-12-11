@@ -241,6 +241,67 @@ def test_project_batch_engine_choice(toy, tmp_path, caplog):
     no_index.close()
 
 
+@pytest.mark.parametrize("workers", [1, 2])
+def test_serve_card_uses_ranker_and_rust_batch(toy, monkeypatch, workers):
+    import os
+
+    import uvicorn
+
+    from lince.cli.main import main
+    from lince.ranking.modelcard import model_card_path
+    from lince.serving.api import app_from_env
+
+    pytest.importorskip("lince_core")
+    monkeypatch.setattr(os, "environ", os.environ.copy())
+    monkeypatch.setenv("LINCE_BATCH_ENGINE", "rust")
+    got = []
+
+    def run(app, **kwargs):
+        if kwargs.get("factory"):
+            app = app_from_env()
+        with TestClient(app) as client:
+            texts = ["O <entity>Santos</entity> venceu."]
+            res = batch(client, texts).json()["results"]
+            assert _items(res) == _items(singles(client, texts))
+            got.extend(res[0]["entities"])
+
+    monkeypatch.setattr(uvicorn, "run", run)
+    model = toy.settings("fast").model_path
+    main(
+        [
+            "--kb",
+            str(toy.kb_path),
+            "serve",
+            "--model-card",
+            model_card_path(model),
+            "--workers",
+            str(workers),
+        ]
+    )
+    assert got and "santos" in got[0]["disambiguatedURL"].lower()
+
+
+def test_serve_card_rejects_conflicting_inputs(tmp_path, monkeypatch):
+    from lince.cli.main import main
+    from lince.serving.api import app_from_env
+
+    card = str(tmp_path / "unknown.cbm.json")
+    with pytest.raises(SystemExit, match="applies to --kb files"):
+        main(["serve", "--project", str(tmp_path), "--model-card", card])
+    with pytest.raises(SystemExit, match="requires read-only serving without ranking overrides"):
+        main(["--kb", "kb.duckdb", "serve", "--model-card", card, "--algorithm", "hits"])
+    with pytest.raises(SystemExit, match="expected a model sidecar"):
+        main(["--kb", "kb.duckdb", "serve", "--model-card", card])
+    (tmp_path / "unknown.cbm").touch()
+    with pytest.raises(SystemExit, match="invalid ranker card"):
+        main(["--kb", "kb.duckdb", "serve", "--model-card", card])
+    monkeypatch.setenv("LINCE_KB", "kb.duckdb")
+    monkeypatch.setenv("LINCE_MODEL_CARD", card)
+    monkeypatch.setenv("LINCE_WRITABLE", "1")
+    with pytest.raises(ValueError, match="requires read-only serving"):
+        app_from_env()
+
+
 class FakeRust:
     """A batch engine whose ``annotate`` fails on documents that mention Obama."""
 

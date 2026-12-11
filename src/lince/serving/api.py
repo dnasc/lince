@@ -359,12 +359,12 @@ def create_app(
 def project_batch_engine(
     proj,
     kb: KnowledgeBase,
-    profile: str,
+    profile: str | None,
     settings: Settings,
     limits: BatchEnv | None = None,
     model_dir: str | None = None,
 ):
-    """The Rust engine for ``/disambiguate/batch``, built on the first batch, or None (Python
+    """The project or standalone model's Rust engine, built on the first batch, or None (Python
     thread pool) when ``LINCE_BATCH_ENGINE=python`` or the cheap checks refuse the profile;
     with ``rust`` a refusal is a ``ProjectError`` at startup. ``model_dir``: the local model2vec
     directory a dense stage needs (``serve --model-dir``)."""
@@ -422,7 +422,8 @@ def prewarm_mapped(kb: KnowledgeBase, settings: Settings) -> float:
 def app_from_env() -> FastAPI:
     """Factory for ``uvicorn --workers N --factory lince.serving.api:app_from_env``.
 
-    Reads LINCE_KB, LINCE_WIKIDATA (1/0) and LINCE_SETTINGS (JSON of Settings fields), or
+    Reads LINCE_KB, LINCE_WIKIDATA (1/0) and LINCE_SETTINGS (JSON of Settings fields) or
+    LINCE_MODEL_CARD, or
     LINCE_PROJECT + LINCE_PROFILE (+ LINCE_SETTINGS as overrides on top of the profile).
     Each worker process loads its own index, then releases the DuckDB file and follows the
     writer's delta log (``KnowledgeBase.follow``); LINCE_WRITABLE=1 enables ``/kb/delta``.
@@ -451,13 +452,22 @@ def app_from_env() -> FastAPI:
 
     if not e.kb:
         raise RuntimeError("app_from_env needs LINCE_KB or LINCE_PROJECT")
+    if e.model_card and e.writable:
+        raise ValueError("LINCE_MODEL_CARD requires read-only serving")
     kb = attach(
         KnowledgeBase(e.kb, WIKIDATA if e.wikidata else Config(), read_only=True, lock_timeout=30.0)
     )
     kb.load_index(mmap=e.mmap)
-    settings = Settings(**e.settings)
+    if e.model_card:
+        from lince.ranking.modelcard import serving_settings
+
+        settings = serving_settings(e.model_card)
+        engine = project_batch_engine(None, kb, None, settings, model_dir=e.model_dir)
+    else:
+        settings = Settings(**e.settings)
+        engine = None
     if e.mmap:
         prewarm_mapped(kb, settings)
-    app = create_app(kb, settings, writable=e.writable)
+    app = create_app(kb, settings, writable=e.writable, batch_engine=engine)
     kb.follow()
     return app

@@ -407,6 +407,10 @@ class KnowledgeBase:
             g = self.graph
             return {"entities": g.n, "graph_edges": g.n_edges(), "version": g.version}
         q = functools.partial(scalar, self.con)
+        has_refresh = q(
+            "SELECT count(*) FROM duckdb_columns() WHERE database_name = current_database() "
+            "AND schema_name = current_schema() AND table_name = 'versions' AND column_name = 'refreshed'"
+        )
         return {
             "entities": self.n_entities(),
             "labels": q("SELECT count(*) FROM labels"),
@@ -414,7 +418,11 @@ class KnowledgeBase:
             "graph_edges": self.graph.n_edges(),
             "redirects": q("SELECT count(*) FROM redirects"),
             "version": self.graph.version,
-            "refreshed_version": q("SELECT max(version) FROM versions WHERE refreshed IS NOT NULL"),
+            "refreshed_version": (
+                q("SELECT max(version) FROM versions WHERE refreshed IS NOT NULL")
+                if has_refresh
+                else None
+            ),
         }
 
     def close(self) -> None:

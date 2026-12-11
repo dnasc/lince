@@ -268,10 +268,14 @@ def _add_serve_parser(sub: _Sub) -> None:
     p.add_argument("--dense-k", type=int, default=0)
     p.add_argument("--kge", default=None, help="graph embedding dir")
     p.add_argument(
+        "--model-card",
+        help="ranker sidecar .json with settings and artefact paths (read-only --kb serving)",
+    )
+    p.add_argument(
         "--model-dir",
         default=None,
         help="local model2vec directory: the Rust engine of /disambiguate/batch with a dense stage "
-        "(with --project)",
+        "(with --project or --model-card)",
     )
     p.add_argument(
         "--writable",
