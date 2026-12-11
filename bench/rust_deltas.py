@@ -7,7 +7,7 @@ reads, at Wikidata5M size. Run: uv run python bench/rust_deltas.py [--entities 2
 """
 
 import argparse
-import random
+import fcntl
 import sys
 import tempfile
 import time
@@ -87,61 +87,41 @@ def refreshed_rows(n: int, dim: int, sizes=(1000, 20000)):
 
 
 def synthetic(tmp: Path, n: int):
-    from tests.test_kb import ALT as ALT_P
-    from tests.test_kb import LABEL as LABEL_P
-    from tests.test_kb import O, R, nt
+    from bench.synth import generate
+    from bench.synth_scale import build, delta, parameters, train
 
-    from lince.engines.rust import make_engine
-    from lince.kb.store import KnowledgeBase
-
-    rng = random.Random(0)
-    words = [f"w{i}" for i in range(5000)]
-    tr = []
-    for i in range(n):
-        e = R + f"E{i}"
-        tr.append((e, LABEL_P, "@" + " ".join(rng.choices(words, k=rng.randint(1, 3)))))
-        tr.append((e, ALT_P, "@" + rng.choice(words)))
-        for _ in range(4):
-            tr.append((e, O + "rel", R + f"E{rng.randrange(n)}"))
-    (tmp / "b.nt").write_text(nt(tr), encoding="utf-8")
-    kb = KnowledgeBase(tmp / "kb.duckdb")
-    kb.ingest([tmp / "b.nt"])
-    kb.load_index(cache=None)
-    _, dt = t(make_engine, kb)
-    print(
-        f"synthetic {n} entities, {len(kb.index.l_entity)} labels: base make_engine {dt * 1e3:.0f} ms"
-    )
-    for size in (10, 1000, 20000):
-        add = [
-            (R + f"N{size}_{i}", LABEL_P, "@" + " ".join(rng.choices(words, k=2)))
-            for i in range(size)
-        ]
-        add += [(R + f"N{size}_{i}", O + "rel", R + f"E{rng.randrange(n)}") for i in range(size)]
-        rem = rng.sample([x for x in tr if x[1] == O + "rel"], size)
-        (tmp / "a.nt").write_text(nt(add), encoding="utf-8")
-        (tmp / "r.nt").write_text(nt(rem), encoding="utf-8")
-        kb.apply_delta([tmp / "a.nt"], [tmp / "r.nt"], "bench")
-        _, dm = t(kb.index.merged)
-        _, dg = t(kb.graph.csr_arrays)
-        kb._deg_version = None
-        _, dd = t(kb.in_degree)
-        _, de = t(make_engine, kb)
+    root = tmp / "synthetic"
+    params = parameters(n, "base")
+    generate(root, params)
+    build(root)
+    train(root)
+    timings = delta(root, params, components=True)
+    print(f"synthetic {n} entities: base make_engine {timings['engine_startup_s'] * 1e3:.0f} ms")
+    for row in timings["deltas"]:
         print(
-            f"  delta of {size} entities (v{kb.version}): merge index {dm * 1e3:.0f} ms, "
-            f"patch CSR {dg * 1e3:.0f} ms, in-degree {dd * 1e3:.0f} ms, whole make_engine {de * 1e3:.0f} ms"
+            f"  delta of {row['size']} entities: "
+            f"apply {row['apply_excluding_refresh_s'] * 1e3:.0f} ms, "
+            f"refresh {row['refresh_s'] * 1e3:.0f} ms, "
+            f"merge index {row['index_merge_s'] * 1e3:.0f} ms, "
+            f"patch CSR {row['graph_patch_s'] * 1e3:.0f} ms, "
+            f"in-degree {row['in_degree_s'] * 1e3:.0f} ms, "
+            f"engine pickup {row['engine_pickup_s'] * 1e3:.0f} ms"
         )
-    kb.close()
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--entities", type=int, default=200_000)
+    ap.add_argument("--lock", type=Path, default=ROOT / ".tmp" / "kb.lock")
     ap.add_argument("--skip-toy", action="store_true")
     ap.add_argument("--rows-entities", type=int, default=4_818_000)  # Wikidata5M entities
     ap.add_argument("--rows-dim", type=int, default=64)  # FastRP; 256 is the potion dense index
     a = ap.parse_args()
-    with tempfile.TemporaryDirectory(dir=ROOT / ".tmp") as d:
+    scratch = ROOT / ".tmp"
+    scratch.mkdir(exist_ok=True)
+    with a.lock.open("a") as lock, tempfile.TemporaryDirectory(dir=scratch) as d:
+        fcntl.flock(lock, fcntl.LOCK_EX)
         if not a.skip_toy:
             toy(Path(d))
         synthetic(Path(d), a.entities)
-    refreshed_rows(a.rows_entities, a.rows_dim)
+        refreshed_rows(a.rows_entities, a.rows_dim)
