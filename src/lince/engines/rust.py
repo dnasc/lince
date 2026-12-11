@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import threading
 import weakref
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory, mkstemp
 from typing import Any
 
 import numpy as np
@@ -33,21 +37,37 @@ def _arrow_utf8(arr: pa.Array) -> tuple[np.ndarray, np.ndarray]:
     )
 
 
-def model_json(model_path: str) -> str:
-    """CatBoost JSON export next to the .cbm (``<name>.model.json``), written on first use."""
-    from pathlib import Path
+@contextmanager
+def model_json(model_path: str):
+    """Keep the CatBoost JSON available until the engine has loaded it."""
+    from catboost import CatBoost
 
     src = Path(model_path)
     out = src.with_suffix(".model.json")
-    if not out.exists() or out.stat().st_mtime < src.stat().st_mtime:
-        from catboost import CatBoost
-
-        cb = CatBoost()
-        cb.load_model(str(src))
-        tmp = out.with_suffix(".tmp")
+    if out.exists() and out.stat().st_mtime_ns >= src.stat().st_mtime_ns:
+        yield str(out)
+        return
+    cb = CatBoost()
+    cb.load_model(str(src))
+    try:
+        fd, name = mkstemp(dir=out.parent, prefix=f".{out.name}.")
+    except OSError as exc:
+        if exc.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+            raise
+        with TemporaryDirectory(prefix="lince-model-") as directory:
+            tmp = Path(directory) / out.name
+            cb.save_model(str(tmp), format="json")
+            yield str(tmp)
+        return
+    os.close(fd)
+    tmp = Path(name)
+    try:
         cb.save_model(str(tmp), format="json")
+        tmp.chmod(src.stat().st_mode & 0o666)
         tmp.replace(out)
-    return str(out)
+    finally:
+        tmp.unlink(missing_ok=True)
+    yield str(out)
 
 
 _INDEX_DTYPES = {
@@ -152,10 +172,12 @@ def make_engine(
             arrays["kge_vectors"] = np.ascontiguousarray(
                 solid_dense(kge_path).vectors, dtype=np.float16
             )
-        settings["ranker_json"] = model_json(model_path)
-        if prune_model_path is not None:
-            settings["prune_json"] = model_json(prune_model_path)
-    return lince_core.Engine(arrays, **settings)
+    with ExitStack() as exports:
+        if model_path is not None:
+            settings["ranker_json"] = exports.enter_context(model_json(model_path))
+            if prune_model_path is not None:
+                settings["prune_json"] = exports.enter_context(model_json(prune_model_path))
+        return lince_core.Engine(arrays, **settings)
 
 
 def _add_extras(
