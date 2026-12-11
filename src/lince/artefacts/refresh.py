@@ -31,6 +31,7 @@ import numpy as np
 
 from lince.artefacts.build import description_rows, fine_type_rows
 from lince.artefacts.patches import pack_rows, write_array
+from lince.graph.signals import graph_fingerprint
 
 if TYPE_CHECKING:
     from lince.kb.store import KnowledgeBase
@@ -187,7 +188,7 @@ def _refresh_pagerank(g: Path, kb, touched: list[int], n: int) -> tuple[dict, di
             np.save(f, grown)
         tmp.replace(g / "rev_indptr.npy")
     card["pagerank"]["n"] = n
-    card["kb_fingerprint"] = kb.fingerprint()
+    card["kb_fingerprint"] = graph_fingerprint(kb.fingerprint())
     (g / "card.json").write_text(json.dumps(card, indent=1))
     return {"ids": ids.tolist(), "values": [float(x) for x in vals]}, {"rows": len(ids)}
 

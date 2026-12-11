@@ -28,6 +28,11 @@ TC_FEATURES = ("type_coh", "type_coh_gap", "type_coh_top")
 GROUPS = {"pr": PR_FEATURES, "mw": MW_FEATURES, "ppr": PPR_FEATURES, "tc": TC_FEATURES}
 
 
+def graph_fingerprint(kb_fingerprint: dict) -> dict:
+    # PageRank and reverse CSR depend on the graph, independently of the mention prior.
+    return {key: value for key, value in kb_fingerprint.items() if key != "pem"}
+
+
 @dataclass
 class GraphAux:
     pagerank: np.ndarray
@@ -44,7 +49,10 @@ class GraphAux:
         p = Path(path)
         if kb_fingerprint is not None:
             card = json.loads((p / "card.json").read_text())
-            if card.get("kb_fingerprint") != kb_fingerprint:
+            stored = card.get("kb_fingerprint")
+            if not isinstance(stored, dict) or graph_fingerprint(stored) != graph_fingerprint(
+                kb_fingerprint
+            ):
                 raise ValueError(f"{p} was built for another KB; rerun scripts/build_graph_aux.py")
         return cls(
             np.load(p / "pagerank.npy"),
