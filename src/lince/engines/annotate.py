@@ -114,7 +114,7 @@ def rust_blockers(settings) -> list[str]:
     return why
 
 
-def rust_refusal(proj: Project, settings, model_dir: str | None) -> str | None:
+def rust_refusal(proj: Project | None, settings, model_dir: str | None) -> str | None:
     """Why the Rust engine cannot be built for ``settings``, from cheap checks (None: try it)."""
     try:
         import lince_core  # noqa: F401
@@ -124,14 +124,16 @@ def rust_refusal(proj: Project, settings, model_dir: str | None) -> str | None:
     if why:
         return "; ".join(why)
     if settings.dense_path and (not model_dir or not Path(model_dir).is_dir()):
+        detail = "the dense stage needs a local model2vec directory (--model-dir)"
         return (
-            "the dense stage needs a local model2vec directory (--model-dir); "
-            f"encoder {proj.config.encoder.model!r} runs in Python only"
+            detail
+            if proj is None
+            else f"{detail}; encoder {proj.config.encoder.model!r} runs in Python only"
         )
     return None
 
 
-def make_rust_engine(proj: Project, kb, settings, model_dir: str | None):
+def make_rust_engine(proj: Project | None, kb, settings, model_dir: str | None):
     """A ``lince_core.Engine`` for ``settings`` or ``ValueError`` saying why not (callers fall back)."""
     why = rust_refusal(proj, settings, model_dir)
     if why:
@@ -174,7 +176,7 @@ def make_rust_engine(proj: Project, kb, settings, model_dir: str | None):
             type_path=s.type_path,
             graph_extra=s.graph_extra,
             graph_dir=s.graph_dir,
-            mention_encoder=proj.config.encoder.model,
+            mention_encoder=proj.config.encoder.model if proj else None,
             ppr_iters=s.ppr_iters,
             ppr_alpha=s.ppr_alpha,
             **over,

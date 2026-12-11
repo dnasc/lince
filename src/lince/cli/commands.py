@@ -333,19 +333,29 @@ def _run_workers(args) -> None:
 
 
 @kb_command
+@project_command
 def serve(args) -> None:
     mmap = args.mmap if args.mmap is not None else args.workers > 1
     if args.project:
+        if args.model_card:
+            raise SystemExit("error: --model-card applies to --kb files")
         _serve_project(args, mmap)
     else:
         _serve_kb(args, mmap)
 
 
-def _serve_kb(args, mmap: bool) -> None:
-    import uvicorn
+def _serve_kb_settings(args) -> Settings:
+    if args.model_card:
+        from lince.ranking.modelcard import serving_settings
 
-    from lince.serving.api import create_app, prewarm_mapped
-
+        if args.writable or _overrides(args) or args.dense or args.dense_k or args.kge:
+            raise SystemExit(
+                "error: --model-card requires read-only serving without ranking overrides"
+            )
+        try:
+            return serving_settings(args.model_card)
+        except ValueError as exc:
+            raise SystemExit(f"error: {exc}") from exc
     settings = _settings(args)
     if args.dense:
         settings = dataclasses.replace(
@@ -353,6 +363,15 @@ def _serve_kb(args, mmap: bool) -> None:
         )
     if args.kge:
         settings = dataclasses.replace(settings, kge_path=args.kge)
+    return settings
+
+
+def _serve_kb(args, mmap: bool) -> None:
+    import uvicorn
+
+    from lince.serving.api import create_app, prewarm_mapped, project_batch_engine
+
+    settings = _serve_kb_settings(args)
     if mmap:
         from lince.index.dense import set_mmap
 
@@ -363,6 +382,9 @@ def _serve_kb(args, mmap: bool) -> None:
         os.environ.update(
             _thread_env(args),
             LINCE_KB=args.kb,
+            LINCE_PROJECT="",
+            LINCE_MODEL_CARD=args.model_card or "",
+            LINCE_MODEL_DIR=args.model_dir or "",
             LINCE_WIKIDATA="1" if args.wikidata else "0",
             LINCE_MMAP="1" if mmap else "0",
             LINCE_WRITABLE="1" if args.writable else "0",
@@ -375,8 +397,15 @@ def _serve_kb(args, mmap: bool) -> None:
         kb.load_index(mmap=mmap)
     if mmap:
         prewarm_mapped(kb, settings)
+    engine = (
+        project_batch_engine(None, kb, None, settings, model_dir=args.model_dir)
+        if args.model_card
+        else None
+    )
     uvicorn.run(
-        create_app(kb, settings, writable=args.writable, serialize=args.serialize),
+        create_app(
+            kb, settings, writable=args.writable, serialize=args.serialize, batch_engine=engine
+        ),
         host=args.host,
         port=args.port,
     )

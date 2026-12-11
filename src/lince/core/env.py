@@ -59,6 +59,7 @@ class WorkerEnv(MmapEnv):
     settings: dict[str, Any] = {}  # JSON of Settings fields (overrides with a project)
     writable: bool = False  # enable /kb/delta
     model_dir: str | None = None  # local model2vec directory (Rust batch engine, dense stage)
+    model_card: str | None = None  # standalone ranker sidecar
 
 
 def read[E: _Env](cls: type[E]) -> E:
