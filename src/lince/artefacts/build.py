@@ -244,7 +244,7 @@ def build_fastrp(
 # ----- graph aux (global PageRank + reverse CSR) ----------------------------------------------
 def build_graph_aux(kb_path: str | Path, out: str | Path, damping: float = 0.85) -> dict:
     """Global PageRank and the transposed CSR from ``<kb_path>.csr`` (written by every ingest)."""
-    from lince.graph.signals import pagerank_global
+    from lince.graph.signals import graph_fingerprint, pagerank_global
 
     t0 = time.time()
     csr = Path(str(kb_path) + ".csr")
@@ -273,7 +273,7 @@ def build_graph_aux(kb_path: str | Path, out: str | Path, damping: float = 0.85)
             "n": n,
         },
         "reverse_csr": {"edges": int(rev.nnz), "seconds": round(time.time() - t2, 1)},
-        "kb_fingerprint": fp,
+        "kb_fingerprint": graph_fingerprint(fp),
         "seconds_total": round(time.time() - t0, 1),
         "bytes": {p.name: p.stat().st_size for p in sorted(out.glob("*.npy"))},
         "created": _now(),

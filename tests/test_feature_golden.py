@@ -167,10 +167,6 @@ def fx(tmp_path_factory) -> Iterator[Fixture]:
     proj, _ = build_project(src / "config.yaml", root / "project", log=lambda _m: None)
     build_prior(proj, [TOY / "corpus" / "train.jsonl"])
     kb = proj.kb()
-    # the graph card is written before the prior; the prior adds pem rows to the fingerprint
-    card_file = proj.path("graph") / "card.json"
-    card = json.loads(card_file.read_text())
-    card_file.write_text(json.dumps({**card, "kb_fingerprint": kb.fingerprint()}))
     n = kb.n_entities()
     rng = np.random.default_rng(0)
     art = root / "art"

@@ -8,6 +8,7 @@ import pytest
 
 from lince.core.document import Document
 from lince.corpus.format import CorpusError, parse_document, read_jsonl, write_jsonl
+from lince.graph.signals import GraphAux
 from lince.project.builder import build_project
 from lince.project.config import Profiles, QualityProfile
 from lince.project.project import Project, ProjectError
@@ -75,6 +76,19 @@ def test_profiles_require_artefacts(project):
         project.settings("fast")
     with pytest.raises(ProjectError, match="unknown profile"):
         project.missing("turbo")
+
+
+def test_fresh_build_loads_graph_aux(project):
+    kb = project.kb()
+    try:
+        fp = kb.fingerprint()
+        assert fp["pem"] > 0
+        path = str(project.path("graph"))
+        assert GraphAux.load(path, fp).n == kb.n_entities()
+        with pytest.raises(ValueError, match="another KB"):
+            GraphAux.load(path, {**fp, "version": fp["version"] + 1})
+    finally:
+        kb.close()
 
 
 def test_train_writes_cards_and_fast_beats_classic(trained):
