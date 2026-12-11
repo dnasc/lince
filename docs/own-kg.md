@@ -72,6 +72,41 @@ a reverse proxy):
 | `LINCE_BATCH_THREADS` | 0: all cores; with `--workers N`, `--threads-per-worker` (default 1) unless set | documents linked in parallel, shared by concurrent batches |
 | `LINCE_BATCH_ENGINE` | `auto` | `python` keeps the batch on the Python pool; `rust` makes a profile or setting the engine refuses (or a missing `--model-dir`) a startup error |
 
+### Generate a synthetic project
+
+From the repository checkout, generate to a new directory and use the ordinary project commands:
+
+```bash
+uv run python bench/synth.py .tmp/synth --seed 17 --entities 1000 --topics 10 \
+  --alias-sizes 2 5 1 --coherence 0.7 --relation related 2.1
+uv run lince build .tmp/synth/config.yaml
+uv run lince prior .tmp/synth/project .tmp/synth/train.jsonl
+uv run lince train .tmp/synth/project .tmp/synth/train.jsonl --dev .tmp/synth/dev.jsonl
+uv run lince evaluate .tmp/synth/project .tmp/synth/test.jsonl --profiles classic,fast
+uv run lince serve --project .tmp/synth/project --profile fast
+```
+
+The generator writes N-Triples and three independently seeded JSONL corpus splits. The entity
+count covers linkable resources. The small type hierarchy adds eight class resources to the
+built KB. Repeat `--relation NAME EXPONENT` for multiple predicates. Each predicate samples
+out-degrees from a truncated power law, bounded by the topic size and `--max-degree`. Edges
+stay within a topic. `--degree-correlation` controls how often degree rank follows popularity rank.
+
+`--alias-sizes` is a repeating pattern of entities per first name. `--alias-overlap` controls
+which of those groups also share a surname. `--bare-rate` switches between bare names and full
+labels. `--popularity` sets the power-law exponent for anchor selection, with zero for uniform
+sampling. `--rare-rate` substitutes the least popular member of the sampled alias group as the
+anchor. At `--coherence p`, each subsequent linked mention has probability `p` of picking an
+out-neighbour of the anchor in the first relation. The alternative samples from the same topic
+outside those out-neighbours. NIL mentions are sampled independently at `--nil-rate`.
+
+[PyGraft](https://pygraft.readthedocs.io/en/latest/references/parameters.html) offers richer
+schema controls, and [gMark](https://github.com/gbagan/gmark) supports schema-driven degree
+distributions and graph workloads. This generator shares one sampler between the emitted graph
+and the documents so it can control alias ambiguity and mention-to-mention edges jointly. The
+N-Triples writer streams edges, and the document sampler regenerates just the relevant
+neighbourhoods from the seed.
+
 ## 3. Config reference (`config.yaml`)
 
 Every key is optional except `kb`. Paths are relative to the config file. The file is validated at load
