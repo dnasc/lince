@@ -90,6 +90,23 @@ not comments, delete them:
 One git worktree per line of work, under `.worktrees/` (ignored). Never two agents in the same
 directory: branch and index are shared state.
 
+## Picking work
+
+Use the Dev Kit backlog planner with `.github/flow.toml`. Fetch the pinned helper once per
+checkout with GitHub CLI:
+
+```sh
+mkdir -p .tmp/plan-backlog
+gh api 'repos/dnasc/dev-kit/contents/workflows/github-flow/skills/plan-backlog/plan_backlog.py?ref=c0e8176342c5582b4d45363e59af07ee885b4ab2' -H 'Accept: application/vnd.github.raw+json' > .tmp/plan-backlog/plan_backlog.py
+python3 .tmp/plan-backlog/plan_backlog.py plan
+```
+
+Take the first issue in dispatch order whose blockers are closed and whose lane is free. Replan
+when starting a wave or when the mix of work across lanes changes. Only a `p1` or an issue that
+blocks current work may jump the queue. Use `plan --scope` to propose milestone membership and
+apply its digest only after the owner confirms. Keep the KB lock for the entire KB-heavy job.
+The scheduler serializes the gate and estimates dispatch effort. Its hours are provisional.
+
 ## Session handoff
 
 - In-flight issues and PRs carry a "State" comment: what was reviewed, what is being fixed, where.
