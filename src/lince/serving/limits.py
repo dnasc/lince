@@ -7,17 +7,22 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 _ANNOTATION_PATHS = {"/disambiguate", "/disambiguate/batch", "/AGDISTIS"}
 
 
+def _annotation_route(scope: Scope) -> bool:
+    if scope["type"] != "http" or scope["method"] != "POST":
+        return False
+    path, root = scope["path"], scope.get("root_path", "")
+    if path == root or path.startswith(root + "/"):
+        path = path[len(root) :]
+    return path.rstrip("/") in _ANNOTATION_PATHS
+
+
 class AnnotationBodyLimit:
     def __init__(self, app: ASGIApp, limit: int) -> None:
         self.app = app
         self.limit = limit
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if (
-            scope["type"] != "http"
-            or scope["method"] != "POST"
-            or scope["path"].rstrip("/") not in _ANNOTATION_PATHS
-        ):
+        if not _annotation_route(scope):
             await self.app(scope, receive, send)
             return
         body: bytearray | None = bytearray()

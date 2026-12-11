@@ -1,6 +1,8 @@
 import asyncio
 
 import pytest
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
 
 from lince.serving.limits import AnnotationBodyLimit
 
@@ -52,3 +54,18 @@ def test_body_limit_with_streamed_chunks(last, expected):
     else:
         assert not forwarded
         assert not response
+
+
+def test_body_limit_on_annotation_route_in_mounted_app():
+    app = FastAPI()
+    child = FastAPI()
+    child.add_middleware(AnnotationBodyLimit, limit=4)
+
+    @child.post("/disambiguate")
+    async def disambiguate(req: Request):
+        return {"bytes": len(await req.body())}
+
+    app.mount("/lince", child)
+    with TestClient(app) as client:
+        assert client.post("/lince/disambiguate", content=b"abcd").json() == {"bytes": 4}
+        assert client.post("/lince/disambiguate", content=b"abcde").status_code == 413
