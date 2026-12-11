@@ -12,7 +12,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from lince.artefacts.patches import attach
-from lince.core.document import Document
+from lince.core.document import Document, MentionLimitError
 from lince.core.env import BatchEnv, WorkerEnv, read
 from lince.kb.store import KnowledgeBase
 from lince.kb.versions import ignore_patch
@@ -24,6 +24,7 @@ from lince.serving.deltas import (
     spec_from_ops,
     spec_from_paths,
 )
+from lince.serving.limits import AnnotationBodyLimit
 
 log = logging.getLogger(__name__)
 
@@ -133,12 +134,17 @@ class _Routes:
         self.read_lock = threading.Lock() if serialize else None
         self.jobs = DeltaJobs(kb, refresher=refresher)
 
-    def run(self, text: str) -> dict:
-        self.kb.refresh()  # adopt versions published by another process (no-op unless following)
+    def document(self, text: str, doc_id: str = "doc") -> Document:
         try:
-            doc = Document.from_annotated(text)
+            return Document.from_annotated(text, doc_id, max_mentions=self.limits.max_mentions)
+        except MentionLimitError as exc:
+            raise HTTPException(413, f"{exc} (LINCE_MAX_MENTIONS)") from exc
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    def run(self, text: str) -> dict:
+        doc = self.document(text)
+        self.kb.refresh()  # adopt versions published by another process (no-op unless following)
         if self.read_lock is not None:
             with self.read_lock:
                 results, trace = self.dis.run(doc)
@@ -172,10 +178,13 @@ class _Routes:
         docs, slots = [], []
         for k, d in enumerate(body.documents):
             try:
-                docs.append(Document.from_annotated(d.text, ids[k]))
+                docs.append(self.document(d.text, ids[k]))
                 slots.append(k)
-            except ValueError as exc:
-                results[k] = {"id": ids[k], "error": {"status": 400, "detail": str(exc)}}
+            except HTTPException as exc:
+                results[k] = {
+                    "id": ids[k],
+                    "error": {"status": exc.status_code, "detail": exc.detail},
+                }
         if self.read_lock is not None:
             with self.read_lock:
                 version, linked = self._link(docs)
@@ -323,12 +332,13 @@ def create_app(
     delta ask for ``refresh: true``: the derived artefacts of the touched entities are refreshed
     in the same version. ``batch_engine`` (``project_batch_engine``) links the documents of
     ``/disambiguate/batch`` in one call; without it they run on a thread pool over the
-    disambiguator. ``limits`` default to the ``LINCE_BATCH_*`` variables."""
+    disambiguator. ``limits`` default to the annotation and batch environment settings."""
     dis = disambiguator or Disambiguator(kb, settings or Settings())
     _require_patch_hooks(kb, getattr(dis, "s", None), refresher)
     app = FastAPI(title="lince")
     dis.warm()  # load lazy resources before the thread pool serves requests concurrently
     limits = limits or read(BatchEnv)
+    app.add_middleware(AnnotationBodyLimit, limit=limits.max_request_bytes)
     routes = _Routes(kb, dis, writable, serialize, refresher, batch_engine, limits)
     app.post("/disambiguate")(routes.disambiguate)
     app.post(

@@ -28,6 +28,27 @@ Status: active (extends 2026-12-10 "The stage1 ranker group stays in the code, o
 
 Reopen if: the owner ships the group, or a stage1 variant wins on testa without losing testb.
 
+## 2026-12-11: Bound annotation bodies and mentions before engine dispatch
+
+Status: active
+
+Per-document coherence and personalised PageRank allocate working memory that grows with
+mentions and candidates. All annotation routes share a configurable cap of 128 mentions per
+document and a 16 MiB limit on the raw request body. The common route code rejects excess
+mentions before either the Python or Rust engine sees the document. A rejected document is
+a 413 item in a batch. The byte cap applies while reading the stream, before decoding.
+
+`bench/serving_limits.py` sends a synthetic document with 1,000 repeated marked names to the
+toy project with KGE enabled and one batch thread. Fresh processes on macOS arm64 peaked at
+1,223 MiB (Python) and 654 MiB (Rust) when the cap was raised to admit the document. With the
+default cap both answered 413 for that document and peaked at 266 MiB. The peaks include the
+toy project build, training and a warm-up request. This measures the serving behavior on the
+toy profile; memory for admitted documents still depends on candidate width and graph degree.
+
+Reopen if: a representative workload needs more than 128 mentions per document, or documents
+admitted by the cap exhaust the worker memory budget. Recheck coherence and PageRank allocation
+before raising the default cap.
+
 ## 2026-12-10: `POST /disambiguate/batch` links a list of documents in one request, on the Rust engine when the profile allows it
 
 Status: active

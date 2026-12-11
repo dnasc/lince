@@ -61,12 +61,15 @@ model2vec directory), in one `annotate_batch` call on the engine's threads, agai
 KB snapshot. The engine is built on the first batch. Otherwise they run on a thread pool over the
 Python disambiguator (one at a time with `--serialize` or `--no-index`) with one graph version per
 batch; the index and artefact rows follow live state, as for single requests. Answers are those of
-one `/disambiguate` request per document. The `LINCE_BATCH_*` variables bound it; the limits count
-characters, not bytes, and are checked after the JSON body is parsed (a cap on body size belongs in
-a reverse proxy):
+one `/disambiguate` request per document. All three annotation routes enforce the same body and
+mention limits. The body cap counts bytes before decoding JSON or form data. A document over
+the mention cap gets `413`, as an individual error item in a batch. The batch document and
+character limits apply after JSON decoding:
 
 | Variable | Default | |
 |---|---|---|
+| `LINCE_MAX_REQUEST_BYTES` | 16777216 (16 MiB) | body bytes on each annotation request; more answers `413` |
+| `LINCE_MAX_MENTIONS` | 128 | marked mentions per document; more answers `413` before engine dispatch |
 | `LINCE_BATCH_MAX_DOCS` | 256 | documents per request; more answers `413` |
 | `LINCE_BATCH_MAX_CHARS` | 1000000 | characters of all texts together; more answers `413` |
 | `LINCE_BATCH_THREADS` | 0: all cores; with `--workers N`, `--threads-per-worker` (default 1) unless set | documents linked in parallel, shared by concurrent batches |
