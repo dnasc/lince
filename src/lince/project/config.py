@@ -256,4 +256,6 @@ def load_config(path: str | Path) -> tuple[ProjectConfig, Path]:
 
 def config_hash(cfg: ProjectConfig) -> str:
     c = cfg.model_dump(mode="json", exclude={"output", "name"})
+    if c["train"]["prune_max"] is None:
+        del c["train"]["prune_min"], c["train"]["prune_max"]
     return hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()
