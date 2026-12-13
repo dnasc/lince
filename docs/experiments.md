@@ -39,6 +39,9 @@ Composites: `base` (prior, string, popularity, mention), `gnn` (gnn_sim, gnn_coh
 kge, gnn_coh, pagerank, mw, ppr, tc: every signal computed from the link graph or from embeddings of it),
 `local` (the complement of `graph` among the first-pass groups).
 
+Adaptive pruning bounds are checked against the inherited settings. Set `coref: false`
+when using adaptive pruning to keep the candidate budget comparable.
+
 `drop_features` items: a column name, a group name, or `-group`. A bare name that is both a column and a group
 (`ppr`) means the column (the old behaviour); the `-` prefix always selects the group. Column order is part of
 the contract with model cards and the Rust engine and does not depend on how the columns are grouped.

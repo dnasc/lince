@@ -106,9 +106,13 @@ def _parse_variant(item: VariantSpec, base, artefacts) -> Variant:
     if not name:
         raise ExperimentError(f"variant {item!r} has no name and no change")
     s = base
-    if item.settings:
-        s = dataclasses.replace(s, **{k: _tuple(v) for k, v in item.settings.items()})
-    s = apply_ops(s, ops, artefacts)
+    try:
+        if item.settings:
+            s = dataclasses.replace(s, **{k: _tuple(v) for k, v in item.settings.items()})
+        s = apply_ops(s, ops, artefacts)
+        s.validate_pruning_coref()
+    except ValueError as exc:
+        raise ExperimentError(f"variant {name!r}: {exc}") from exc
     if item.prune_oof and not s.prune_model_path:
         raise ExperimentError(f"variant {name!r}: prune_oof needs prune_model_path")
     oof = f"+oof:{item.prune_oof}" if item.prune_oof else ""
@@ -141,7 +145,11 @@ def parse_experiment(raw: dict, path: str | Path = "<memory>") -> Experiment:
         cfg = ExperimentConfig.model_validate(raw)
     except ValidationError as exc:
         raise ExperimentError(describe(exc, str(path))) from exc
-    base = base_settings(cfg.base, cfg.project)
+    try:
+        base = base_settings(cfg.base, cfg.project)
+        base.validate_pruning_coref()
+    except ValueError as exc:
+        raise ExperimentError(f"{path}: base: {exc}") from exc
     variants = [
         Variant("base", base, (), None, {}, feature_columns(base), extraction=extraction_id(base))
     ]

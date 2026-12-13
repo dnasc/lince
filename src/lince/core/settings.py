@@ -98,3 +98,7 @@ class Settings:
     def __post_init__(self) -> None:
         if self.prune_max is not None and not 1 <= self.prune_min <= self.prune_k <= self.prune_max:
             raise ValueError("adaptive pruning requires 1 <= prune_min <= prune_k <= prune_max")
+
+    def validate_pruning_coref(self) -> None:
+        if self.prune_max is not None and self.coref:
+            raise ValueError("adaptive pruning cannot be combined with coreference")

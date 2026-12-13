@@ -330,6 +330,47 @@ def test_parse_errors():
         parse_experiment({"name": "x", "variants": ["-graph", "-graph"]})
 
 
+def test_adaptive_overrides_use_inherited_bounds():
+    exp = parse_experiment(
+        {
+            "name": "adaptive",
+            "base": {"settings": {"prune_min": 1, "prune_k": 4, "coref": True}},
+            "variants": [{"name": "adaptive", "settings": {"prune_max": 8, "coref": False}}],
+        }
+    )
+    fixed, adaptive = (v.settings for v in exp.variants)
+    assert fixed.coref and fixed.prune_max is None
+    assert not adaptive.coref
+    assert (adaptive.prune_min, adaptive.prune_k, adaptive.prune_max) == (1, 4, 8)
+
+
+@pytest.mark.parametrize(
+    ("raw", "match"),
+    [
+        ({"base": {"settings": {"prune_max": 1}}}, "base:.*prune_min <= prune_k <= prune_max"),
+        ({"base": {"settings": {"prune_max": "bad"}}}, "Settings field 'prune_max'"),
+        ({"base": {"settings": {"prune_max": "30"}}}, "Settings field 'prune_max'"),
+        ({"base": {"settings": {"prune_max": 30.0}}}, "Settings field 'prune_max'"),
+        ({"base": {"settings": {"prune_min": True}}}, "Settings field 'prune_min'"),
+        (
+            {"variants": [{"name": "small", "settings": {"prune_max": 4}}]},
+            "variant 'small':.*prune_min <= prune_k <= prune_max",
+        ),
+        (
+            {"variants": [{"name": "combined", "change": "+coref", "settings": {"prune_max": 30}}]},
+            "variant 'combined':.*cannot be combined with coreference",
+        ),
+        (
+            {"base": {"settings": {"prune_max": 30, "coref": True}}},
+            "base:.*cannot be combined with coreference",
+        ),
+    ],
+)
+def test_invalid_adaptive_experiment_settings(raw, match):
+    with pytest.raises(ExperimentError, match=match):
+        parse_experiment({"name": "adaptive", **raw})
+
+
 def test_ablation_d_yaml_resolves_without_artefacts():
     """The committed experiment parses; with a card present the base is config D (52 features)."""
     exp_file = Path(__file__).parent.parent / "experiments" / "ablation_d.yaml"

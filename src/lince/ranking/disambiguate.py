@@ -78,6 +78,7 @@ class Trace:
 
 class Disambiguator:
     def __init__(self, kb: KnowledgeBase, settings: Settings = Settings()):
+        settings.validate_pruning_coref()
         self.kb = kb
         self.s = settings
         # per-request scratch state lives in a thread-local, so one instance can serve
