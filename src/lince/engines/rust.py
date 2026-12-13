@@ -8,6 +8,7 @@ import os
 import threading
 import weakref
 from contextlib import ExitStack, contextmanager
+from enum import Enum
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkstemp
 from typing import Any
@@ -91,6 +92,10 @@ _INDEX_DTYPES = {
 GNN_DEFAULT_ENCODER = "minishlab/potion-base-8M"
 
 
+class _TeamPathDefault(Enum):
+    CARD = "card"
+
+
 def make_engine(
     kb: KnowledgeBase,
     dense_path: str | None = None,
@@ -98,7 +103,7 @@ def make_engine(
     kge_path: str | None = None,
     model_path: str | None = None,
     prune_model_path: str | None = None,
-    team_path: str | None = None,
+    team_path: str | None | _TeamPathDefault = _TeamPathDefault.CARD,
     doc_context: bool | None = None,
     gnn_path: str | None = None,
     type_path: str | None = None,
@@ -124,9 +129,10 @@ def make_engine(
     With ``model_path`` (the stage-2 ranker .cbm; JSON export made on demand) the engine also runs
     ``annotate`` (ranker, graph_mode="fast"): it then needs ``prune_k`` / ``max_out_degree`` settings,
     optionally ``prune_model_path`` (stage 1) and ``kge_path`` (FastRP directory), and
-    ``team_path`` (directory with ``flags.npy``) and ``doc_context`` default to the ranker card's settings; the
-    feature order of both models is the card's ``features`` list. So do ``gnn_path``, ``type_path``,
-    ``graph_extra`` and ``graph_dir``. The GNN tower and the typer encode with ``mention_model_dir``
+    ``team_path`` (directory with ``flags.npy``) defaults to the ranker card's setting when omitted.
+    Pass ``None`` to request no team flags. ``doc_context``, ``gnn_path``, ``type_path``, ``graph_extra``
+    and ``graph_dir`` also default to the ranker card's settings. The card's ``features`` list sets
+    both models' feature order. The GNN tower and the typer encode with ``mention_model_dir``
     (default ``model_dir``), the model named ``mention_encoder`` (default: the dense card's model);
     their cards must name the same encoder.
     """
@@ -138,6 +144,10 @@ def make_engine(
     card_set = ranker_card.get("settings", {})
     if card_set.get("prune_max") is not None:
         raise ValueError("adaptive pruning (prune_max) runs in Python only")
+    resolved_team_path = (
+        card_set.get("team_path") if isinstance(team_path, _TeamPathDefault) else team_path
+    )
+    check_team_rule(ranker_card, resolved_team_path)
 
     idx = kb.index
     if idx is None:
@@ -166,10 +176,10 @@ def make_engine(
             settings["prune_features"] = list(prune_card["features"])
         dc = card_set.get("doc_context", False) if doc_context is None else doc_context
         settings["doc_context"] = bool(dc)
-        given = {"team_path": team_path, "gnn_path": gnn_path, "type_path": type_path}
+        given = {"gnn_path": gnn_path, "type_path": type_path}
         given |= {"graph_extra": graph_extra, "graph_dir": graph_dir}
         mention = (mention_model_dir or model_dir, mention_encoder, model_dir, dense_path)
-        _add_extras(kb, arrays, settings, ranker_card, given, mention)
+        _add_extras(kb, arrays, settings, card_set, given, mention, team_path=resolved_team_path)
         arrays["indptr"], arrays["indices"] = g.csr_arrays()
         arrays["coarse_types"] = np.ascontiguousarray(kb.coarse_types(), dtype=np.int8)
         if kge_path is not None:
@@ -188,18 +198,17 @@ def _add_extras(
     kb: KnowledgeBase,
     arrays: dict,
     settings: dict,
-    card: dict,
+    card_set: dict,
     given: dict,
     mention: tuple[str | None, str | None, str | None, str | None],
+    *,
+    team_path: str | None,
 ) -> None:
     """Arrays and settings of the optional groups; a setting not ``given`` comes from the ranker card.
 
     ``mention`` is (mention_model_dir, mention_encoder, model_dir, dense_path)."""
-    card_set = card.get("settings", {})
     extra: dict[str, Any] = {k: v if v is not None else card_set.get(k) for k, v in given.items()}
     extra["graph_extra"] = tuple(extra["graph_extra"] or ())
-    team_path = extra.pop("team_path")
-    check_team_rule(card, team_path)
     if team_path is not None:
         arrays["team_flags"] = patches.team_flags(team_path)
         if arrays["team_flags"].dtype != np.uint8 or arrays["team_flags"].ndim != 1:

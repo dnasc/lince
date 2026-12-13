@@ -8,7 +8,7 @@ from lince.artefacts.build import build_team_flags
 from lince.artefacts.patches import team_flags
 from lince.core.document import Document
 from lince.engines.annotate import make_rust_engine
-from lince.engines.rust import VersionedEngine, annotate_args
+from lince.engines.rust import VersionedEngine, annotate_args, make_engine
 from lince.project.builder import build_project
 from lince.project.project import Project
 from lince.project.training import train_project
@@ -75,12 +75,26 @@ def test_team_flags_build_refresh_and_move(tmp_path):
     assert next(s.status for s in steps if s.name == "team") == "skipped"
     train, dev = (TOY / "corpus" / f"{s}.jsonl" for s in ("train", "dev"))
     train_project(p, train, dev, use=(), prior_folds=1, iterations=30, threads=2)
+    _exercise_team_path_override(p)
     shutil.copytree(p.root, tmp_path / "moved")
     p = Project.open(tmp_path / "moved")
     settings = p.settings("fast")
     assert settings.team_path == str(p.path("team"))
     assert "cand_is_team" in p.model_card("ranker")["features"]
     _exercise_refresh(p, settings, tmp_path)
+
+
+def _exercise_team_path_override(p):
+    settings = p.settings("fast", team_path=None)
+    kb = p.kb()
+    try:
+        make_engine(kb, model_path=settings.model_path, prune_model_path=settings.prune_model_path)
+        with pytest.raises(ValueError, match="was trained on features"):
+            p.disambiguator(kb, "fast", team_path=None).warm()
+        with pytest.raises(ValueError, match="team flag rule differs"):
+            make_rust_engine(p, kb, settings, None)
+    finally:
+        kb.close()
 
 
 def _exercise_refresh(p, settings, tmp_path):
