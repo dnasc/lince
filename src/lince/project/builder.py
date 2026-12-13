@@ -33,7 +33,7 @@ from lince.project.sources import (
 
 SCHEMA_VERSION = 1
 # what a KB rebuild invalidates: every artefact keyed by the old entity ids
-_DERIVED_DIRS = ("kb", "dense", "kge", "graph", "types", "prior", "work")
+_DERIVED_DIRS = ("kb", "dense", "kge", "graph", "types", "team", "prior", "work")
 
 
 @dataclass
@@ -99,7 +99,9 @@ class Builder:
             fp = core_fingerprint(kb)
             for name in ARTEFACTS:
                 wanted = getattr(self.cfg.artefacts, name) and (
-                    only is None or name in only or (name == "descriptions" and "dense" in only)
+                    only is None
+                    or name in only
+                    or (name == "descriptions" and {"dense", "team"}.intersection(only))
                 )
                 if not wanted:
                     self.steps.append(Step(name, "disabled"))
@@ -238,6 +240,21 @@ class Builder:
             dim=card["dim"],
         )
         return "built", f"{card['with_description']} vectors ({card['model']})"
+
+    def _team(self, kb, fp, force) -> StepResult:
+        from lince.artefacts.build import TEAM_PATTERN, build_team_flags
+
+        desc = self.path("descriptions")
+        source = self.manifest.get("artefacts", {}).get("descriptions", {})
+        if not desc.exists() or not source.get("rows"):
+            raise _UnavailableError("needs descriptions")
+        params = {"rule": TEAM_PATTERN, "descriptions": source["built"]}
+        if not force and self._fresh("team", params, fp):
+            return "skipped", ""
+        card = build_team_flags(kb, desc, self.path("team"))
+        summary = f"{card['teams']} team entities"
+        self._record("team", "team/flags.npy", params, fp, summary)
+        return "built", summary
 
     def _coarse_types(self, kb, fp, force) -> StepResult:
         ct = self.cfg.coarse_types

@@ -217,6 +217,7 @@ def _base_settings(project: Project, cfg: TrainConfig) -> Settings:
         dense_k=cfg.dense_k,
         kge_path=str(project.path("kge")) if "kge" in use and project.has("fastrp") else None,
         graph_mode="fast",
+        team_path=str(project.path("team")) if project.has("team") else None,
         prune_k=cfg.prune_k,
         prune_min=cfg.prune_min,
         prune_max=cfg.prune_max,
@@ -408,14 +409,19 @@ def _stats_common(project: Project, cfg: TrainConfig, c: _Corpora, train_path, d
 
 
 def _card_common(project: Project, cfg: TrainConfig, kb: KnowledgeBase, base: Settings) -> dict:
-    dense, kge = base.dense_path, base.kge_path
+    dense, kge, team = base.dense_path, base.kge_path, base.team_path
     return {
         "kb": {"path": str(project.kb_path), "fingerprint": kb.fingerprint()},
         "dense_model": json.loads((Path(dense) / "card.json").read_text())["model"]
         if dense
         else None,
         "kge": json.loads((Path(kge) / "card.json").read_text()) if kge else None,
-        "team": None,
+        "team": {
+            "managed": True,
+            "rule": json.loads((Path(team) / "card.json").read_text())["rule"],
+        }
+        if team
+        else None,
         "gnn": None,
         "types": None,
         "loss": cfg.loss,

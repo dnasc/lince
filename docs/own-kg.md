@@ -150,7 +150,7 @@ encoder:
   model: minishlab/potion-base-8M          # English; see below for Portuguese
   max_seq: 128
 
-artefacts: {descriptions: true, dense: true, coarse_types: true, fine_types: true, fastrp: true, graph_aux: true}
+artefacts: {descriptions: true, dense: true, coarse_types: true, fine_types: true, fastrp: true, graph_aux: true, team: false}
 
 coarse_types:                    # class IRIs -> PER / ORG / LOC / MISC (first match wins)
   PER: [ex:Pessoa]
@@ -362,6 +362,10 @@ Leakage control: if the training file is one of the prior's sources, each traini
 use a prior computed without that document (`prior_folds` cross-fitting, default 3); otherwise a ranker
 would learn to trust a table that memorised its answers. The dev documents see the full prior, so
 dev accuracy is optimistic if dev is part of the prior corpus: build the prior from `train` only.
+
+Set `artefacts.team: true` to build sports-team flags from project descriptions with the English
+team-description rule. Trained project rankers use the flags when this artefact exists. Incremental
+refresh rechecks only the touched entities and publishes the new flags with the delta version.
 
 ## 7. Deltas, new entities and refreshing
 

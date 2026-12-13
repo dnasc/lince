@@ -292,7 +292,9 @@ def test_column_resources_load_once_and_check_the_kb(kb, art, tmp_path):
 
     res = ColumnResources(threading.Lock())
     assert res.types(art["types"]) is res.types(art["types"])
-    assert res.team_flags(art["team"]) is res.team_flags(art["team"])
+    from lince.artefacts.patches import team_flags
+
+    assert team_flags(art["team"]) is team_flags(art["team"])
     past = len(art["flags"])
     assert res.team_at(art["team"], np.array([0, past, past + 5])).tolist() == [
         art["flags"][0],

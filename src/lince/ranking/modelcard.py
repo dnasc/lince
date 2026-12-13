@@ -86,6 +86,11 @@ def check_model_card(
     fields, old = Settings.__dataclass_fields__, card["settings"]  # old cards lack newer flags
     was = {k: old.get(k, fields[k].default) for k in MODEL_BOUND_SETTINGS}
     was = {k: tuple(v) if isinstance(v, list) else v for k, v in was.items()}  # JSON lists
+    team = card.get("team") or {}
+    if team.get("managed") and "team_path" not in ignore:
+        if not settings.team_path or team["rule"] != _artefact_card(settings.team_path).get("rule"):
+            raise ValueError("team flag rule differs from training")
+        ignore = (*ignore, "team_path")
     diff = {
         k: (was[k], getattr(settings, k))
         for k in MODEL_BOUND_SETTINGS

@@ -121,6 +121,7 @@ def patched(base, ids, rows, n) -> np.ndarray:
 _PAGERANK: dict[str, tuple[int, dict[int, float]]] = {}
 _LOCK = threading.Lock()
 _generation = 0
+_TEAM: dict[str, np.ndarray] = {}
 
 
 def generation() -> int:
@@ -132,6 +133,20 @@ def _bump() -> None:
     global _generation
     with _LOCK:
         _generation += 1
+
+
+def team_flags(path: str | Path) -> np.ndarray:
+    key = _key(path)
+    with _LOCK:
+        if key not in _TEAM:
+            _TEAM[key] = np.load(Path(key) / "flags.npy", mmap_mode="r")
+        return _TEAM[key]
+
+
+def invalidate_team(path: str | Path) -> None:
+    with _LOCK:
+        _TEAM.pop(_key(path), None)
+    _bump()
 
 
 def solid_dense(path: str | Path):
@@ -227,6 +242,9 @@ def apply_patch(kb, patch: dict) -> None:
         cur = _PAGERANK.setdefault(_key(d), (n, {}))
         _PAGERANK[_key(d)] = (max(n, cur[0]), cur[1])
         cur[1].update(zip(p["ids"], p["values"], strict=True))
+    with _LOCK:
+        for d in patch.get("team", []):
+            _TEAM.pop(_key(d), None)
     for d, p in patch.get("types", {}).items():
         ti = TypeIndex.shared_if_loaded(d)
         if ti is not None:
@@ -245,6 +263,8 @@ def reset(kb) -> None:
     TypeIndex.forget_shared()
     _PAGERANK.clear()
     _SOLID_PAGERANK.clear()
+    with _LOCK:
+        _TEAM.clear()
     _bump()
 
 

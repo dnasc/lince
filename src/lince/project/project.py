@@ -39,6 +39,7 @@ ARTEFACT_DIRS = {
     "gnn": "gnn",
     "graph": "graph",
     "types": "types",
+    "team": "team",
     "descriptions": "descriptions.parquet",
     "models": "models",
     "prior": "prior",
@@ -150,6 +151,8 @@ class Project:
                 card = self.model_card("ranker")
                 if card.get("dense_model") and not self.has("dense"):
                     out.append("dense vectors the ranker was trained with (rebuild: lince build)")
+                if (card.get("team") or {}).get("managed") and not self.has("team"):
+                    out.append("team flags the ranker was trained with (rebuild: lince build)")
                 if card.get("kge") and not self.has("fastrp"):
                     out.append("FastRP vectors the ranker was trained with (rebuild: lince build)")
         return out
@@ -193,6 +196,8 @@ class Project:
                 kw["prune_model_path"] = str(self.root / self.manifest["models"]["prune"]["path"])
             if card.get("dense_model"):
                 kw["dense_path"] = str(self.path("dense"))
+            if (card.get("team") or {}).get("managed"):
+                kw["team_path"] = str(self.path("team"))
             if card.get("kge"):
                 kw["kge_path"] = str(self.path("kge"))
             if set(kw.get("graph_extra", ())) & {"pr", "mw", "ppr"}:
@@ -263,6 +268,7 @@ class Project:
             descriptions=self.path("descriptions"),
             fine_type_hops=self.config.fine_types.hops,
             coarse_types=self.config.coarse_types if built_coarse else {},
+            team=self.path("team") if self.has("team") else None,
         )
 
     def record_refresh(self, kb: KnowledgeBase, version: int, mode: str, threshold: float) -> dict:

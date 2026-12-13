@@ -20,6 +20,7 @@ import scipy.sparse as sp
 
 from lince.core.text import sql_str
 from lince.kb.store import KnowledgeBase
+from lince.kb.versions import atomic_write
 
 
 def _now() -> str:
@@ -111,6 +112,67 @@ def fold_descriptions(kb: KnowledgeBase, descriptions: str | Path) -> int:
     tmp.replace(descriptions)
     cur.execute("DELETE FROM descriptions")
     return tbl.num_rows
+
+
+_TEAM_SPORT = (
+    "football|soccer|cricket|rugby|baseball|basketball|hockey|handball|volleyball|polo|futsal|"
+    "lacrosse|netball|hurling|gaelic|curling"
+)
+TEAM_PATTERN = (
+    rf"(({_TEAM_SPORT})[a-z ,\-]{{0,40}}(team|club|franchise|squad))|"
+    r"((national|professional|amateur)[a-z ,\-]{0,30}(team|franchise))|(sports? (team|club))"
+)
+
+
+def team_ids(
+    kb: KnowledgeBase,
+    descriptions: str | Path | None,
+    key: str = "uri",
+    ids: Sequence[int] | None = None,
+) -> np.ndarray:
+    """IDs whose merged description matches the sports-team rule."""
+    return (
+        kb.con.cursor()
+        .execute(
+            f"""WITH {_merged_descriptions_sql(kb, descriptions, key)}
+        SELECT DISTINCT id FROM merged
+        WHERE regexp_matches(lower(left(text, 200)), ?)
+          AND (?::INTEGER[] IS NULL OR id IN (SELECT unnest(?::INTEGER[])))""",  # noqa: S608 (constant SQL and escaped paths)
+            [TEAM_PATTERN, ids, ids],
+        )
+        .fetchnumpy()["id"]
+    )
+
+
+def write_team_flags(out: Path, flags: np.ndarray, card: dict) -> dict:
+    from lince.artefacts.patches import invalidate_team
+
+    path = out / "flags.npy"
+    temp = out / "flags.npy.tmp"
+    with temp.open("wb") as f:
+        np.save(f, flags)
+    temp.replace(path)
+    stored = {**card, "teams": int(flags.sum()), "rows": len(flags)}
+    atomic_write(out / "card.json", json.dumps(stored, indent=1))
+    invalidate_team(out)
+    return stored
+
+
+def build_team_flags(
+    kb: KnowledgeBase, descriptions: str | Path, out: Path, key: str = "uri"
+) -> dict:
+    start = time.perf_counter()
+    flags = np.zeros(kb.n_entities() + 1, dtype=np.uint8)
+    flags[team_ids(kb, descriptions, key)] = 1
+    out.mkdir(parents=True, exist_ok=True)
+    card = {
+        "rule": TEAM_PATTERN,
+        "text": "lower(first 200 chars of description)",
+        "kb": {"path": kb.path, "fingerprint": kb.fingerprint()},
+        "seconds": round(time.perf_counter() - start, 1),
+        "created": _now(),
+    }
+    return write_team_flags(out, flags, card)
 
 
 # ----- dense description vectors --------------------------------------------------------------
