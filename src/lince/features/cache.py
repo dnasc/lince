@@ -180,6 +180,9 @@ def key_parts(
     d = dataclasses.asdict(s)
     for k in (*SLICE_FIELDS, *IGNORED_FIELDS):
         d.pop(k, None)
+    if d.get("prune_max") is None:
+        d.pop("prune_min", None)
+        d.pop("prune_max", None)
     prune = d.pop("prune_model_path", None)
     arte = {k: artefact_fp(d.pop(k, None)) for k in ("dense_path", "kge_path")}
     return {

@@ -184,6 +184,8 @@ class Disambiguator:
         self._tl.s1 = None
         if self.s.stage1_score and not self.s.prune_model_path:
             raise ValueError("stage1_score needs prune_model_path (the stage-1 model)")
+        if self.s.prune_max is not None and not self.s.prune_model_path:
+            raise ValueError("adaptive pruning needs Settings.prune_model_path")
         cut = needs_pruning(self.s, per_mention)
         if not cut and not self.s.stage1_score:
             return per_mention, seeds

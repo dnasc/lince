@@ -24,6 +24,8 @@ MODEL_BOUND_SETTINGS = (
     "dense_pop",
     "dense_gate",
     "prune_k",
+    "prune_min",
+    "prune_max",
     "graph_mode",
     "coref",
     "coref_k",

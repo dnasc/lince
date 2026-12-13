@@ -18,6 +18,7 @@ from typing import Any, Literal
 from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 
 from lince.core.configmodel import Int, Number, StrictModel, describe
+from lince.core.settings import Settings
 from lince.kb.schema import RDF_TYPE, RDFS_LABEL, SKOS_ALT
 
 PREFIXES = {
@@ -109,6 +110,8 @@ class TrainConfig(StrictModel):
     prior_k: Int = 30
     max_out_degree: Int | None = 200
     prune_k: Int = 10
+    prune_min: Int = 5
+    prune_max: Int | None = None
     prune: Literal[True, False, "auto"] = "auto"
     iterations: Int = 500
     loss: str = "YetiRank"
@@ -120,6 +123,13 @@ class TrainConfig(StrictModel):
     prior_folds: Int = 3
     threads: Int = 4
     seed: Int = 0
+
+    @model_validator(mode="after")
+    def _adaptive_prune(self):
+        Settings(prune_k=self.prune_k, prune_min=self.prune_min, prune_max=self.prune_max)
+        if self.prune_max is not None and self.prune is False:
+            raise ValueError("adaptive pruning needs a stage-1 model")
+        return self
 
 
 class QualityProfile(StrictModel):
