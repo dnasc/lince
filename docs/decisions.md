@@ -5,6 +5,27 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+
+## 2026-12-13: Token frequencies remain a snapshot for SQL lookup planning
+
+Status: active
+
+The index chooses a posting list by snapshot frequency and checks every query token on live rows.
+Unknown snapshot tokens get a zero estimate and are probed too. This preserves conjunctive lookup
+after a delta introduces a new term. Counts affect work, while the live posting intersection determines
+the answer. In-memory lookup chooses from its live posting lists.
+
+`uv run python bench/token_df_drift.py` compares a 2,400-alias fixture after 1, 5, 10 and 20 deltas to
+a fresh rebuild at each checkpoint. Each delta adds 80 aliases and deletes 50. At 20 deltas 41 token
+counts differ and the old shortcut would drop 40 of 61 queries. The fixed SQL plans return the same
+results as all four rebuilds. At 20 deltas the median posting count is unchanged, and the deliberately
+skewed query visits 1,600 extra postings (23.86× the fresh choice). This bound describes the fixture.
+For arbitrary updates the extra work is the difference between the chosen and shortest live posting
+lists, which can grow with the corpus.
+
+Reopen if SQL fallback latency is material after sustained label churn. Use live posting estimates or
+refresh touched token counts if measured lookup costs justify the write cost.
+
 ## 2026-12-10: Out-of-fold stage-1 scores come from a fold bundle that the guard accepts; the stage1 group stays off pending the owner
 
 Status: active (extends 2026-12-10 "The stage1 ranker group stays in the code, off, ...")
