@@ -218,6 +218,8 @@ def _base_settings(project: Project, cfg: TrainConfig) -> Settings:
         kge_path=str(project.path("kge")) if "kge" in use and project.has("fastrp") else None,
         graph_mode="fast",
         prune_k=cfg.prune_k,
+        prune_min=cfg.prune_min,
+        prune_max=cfg.prune_max,
         fuzzy_kind=ALT,
         common_entities=True,
     )
@@ -292,7 +294,11 @@ class _Trainer:
         _, ytr, gtr = rows[0]
         sizes = np.bincount(np.unique(gtr, return_inverse=True)[1]) if len(gtr) else np.zeros(1)
         biggest = int(sizes.max(initial=0))
-        want = cfg.prune is True or (cfg.prune == "auto" and biggest > cfg.prune_k)
+        want = (
+            cfg.prune_max is not None
+            or cfg.prune is True
+            or (cfg.prune == "auto" and biggest > cfg.prune_k)
+        )
         if not (want and ytr.sum() > 0):
             manifest.get("models", {}).pop("prune", None)
             self.log(

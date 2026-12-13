@@ -1143,6 +1143,8 @@ def test_model_card_accepts_a_matching_card(tmp_path):
             "ppr_iters",
             "prior_k",
             "prune_k",
+            "prune_max",
+            "prune_min",
             "prune_model_path",
             "search_limit",
             "second_pass",

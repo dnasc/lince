@@ -350,6 +350,12 @@ prior. Run `prior` again whenever the corpus grows.
 `lince train DIR train.jsonl --dev dev.jsonl` trains the stage-1 prune model (cheap features, no
 graph step) when some mention has more than `prune_k` candidates, then the YetiRank ranker on the
 pruned candidates, early-stopped on `dev`. Without `--dev` every fifth training document is held out.
+
+For adaptive pruning, set `train.prune_min: 5`, `train.prune_k: 10` and `train.prune_max: 30`
+in the project configuration. The first value reserves slots, the middle defines the same
+per-document budget as fixed-width pruning, and the last caps any one mention. Training
+records the policy in the model card that serving reads. This policy uses Python inference.
+
 Model cards are written next to the models and referenced in the manifest.
 
 Leakage control: if the training file is one of the prior's sources, each training document's features

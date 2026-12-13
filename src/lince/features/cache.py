@@ -173,13 +173,21 @@ def group_fps(s) -> dict[str, str | None]:
     return out
 
 
+def extraction_settings(s) -> dict:
+    """Settings that shape candidate rows and shared columns."""
+    d = dataclasses.asdict(s)
+    for k in (*SLICE_FIELDS, *IGNORED_FIELDS):
+        d.pop(k, None)
+    if d["prune_max"] is None:
+        del d["prune_min"], d["prune_max"]
+    return d
+
+
 def key_parts(
     s, spec: str, tag_dropout: float, stage: str, kb_fp: dict, root: str = "data/corpus"
 ) -> dict:
     """Everything the entry depends on except the sliceable groups (see module doc)."""
-    d = dataclasses.asdict(s)
-    for k in (*SLICE_FIELDS, *IGNORED_FIELDS):
-        d.pop(k, None)
+    d = extraction_settings(s)
     prune = d.pop("prune_model_path", None)
     arte = {k: artefact_fp(d.pop(k, None)) for k in ("dense_path", "kge_path")}
     return {

@@ -17,6 +17,8 @@ OOF_BUNDLE_CARD = "card.json"
 PRUNE_UNBOUND_SETTINGS = (
     "graph_mode",
     "prune_k",
+    "prune_min",
+    "prune_max",
     "max_depth",
     "max_out_degree",
     "coref",
@@ -48,6 +50,22 @@ def needs_pruning(settings: Settings, per_mention: list[list[int]]) -> bool:
     return bool(settings.prune_model_path) and any(len(c) > settings.prune_k for c in per_mention)
 
 
+def _allocate(
+    ranked: list[list[tuple[float, int, int]]], base: int, low: int, high: int
+) -> list[set[int]]:
+    """Reserve a floor, then spend the fixed-width budget by distance to each mention's leader."""
+    kept = [{e for _, _, e in rows[:low]} for rows in ranked]
+    remaining = sum(min(len(rows), base) for rows in ranked) - sum(map(len, kept))
+    surplus = sorted(
+        (score - rows[0][0], mi, order, e)
+        for mi, rows in enumerate(ranked)
+        for score, order, e in rows[low:high]
+    )
+    for _, mi, _, e in surplus[:remaining]:
+        kept[mi].add(e)
+    return kept
+
+
 def keep_best(
     settings: Settings,
     per_mention: list[list[int]],
@@ -56,24 +74,21 @@ def keep_best(
     score,
     coref: dict | None,
 ) -> tuple[list[list[int]], list[int]]:
-    """Keep the ``prune_k`` best candidates per mention by the stage-1 ``score`` of each pair."""
+    """Select candidates by stage-1 score, with a fixed width or document budget."""
     by_m: dict[int, list[tuple[float, int, int]]] = {}
     for k, ((mi, e), sc) in enumerate(zip(pairs, score, strict=True)):
         by_m.setdefault(mi, []).append((-sc, k, e))
-    kept = [
-        [e for _, _, e in sorted(by_m.get(mi, []))[: settings.prune_k]]
-        for mi in range(len(per_mention))
-    ]
-    if coref is not None:  # stage 1 knows nothing about coreference: borrowed candidates survive it
-        for mi, (_j, _, info) in coref.items():
-            kept[mi] += [
-                e
-                for e in per_mention[mi]
-                if info.get(e, 999) < settings.coref_k and e not in kept[mi]
-            ]
+    ranked = [sorted(by_m.get(mi, [])) for mi in range(len(per_mention))]
+    if settings.prune_max is not None:
+        kept = _allocate(ranked, settings.prune_k, settings.prune_min, settings.prune_max)
+    else:
+        kept = [{e for _, _, e in rows[: settings.prune_k]} for rows in ranked]
+        if coref is not None:
+            for mi, (_j, _, info) in coref.items():
+                kept[mi].update(e for e in per_mention[mi] if info.get(e, 999) < settings.coref_k)
     keep = {e for c in kept for e in c}
     # keep the original insertion order of candidates and seeds
-    kept = [[e for e in c if e in set(k_)] for c, k_ in zip(per_mention, kept, strict=True)]
+    kept = [[e for e in c if e in k_] for c, k_ in zip(per_mention, kept, strict=True)]
     return kept, [e for e in seeds if e in keep]
 
 

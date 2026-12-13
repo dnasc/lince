@@ -15,7 +15,6 @@ from pydantic import ValidationError
 from lince.core.configmodel import describe
 from lince.experiments.config import BaseSpec, CatBoostParams, ExperimentConfig, Splits, VariantSpec
 from lince.features import cache as featcache
-from lince.features.cache import SLICE_FIELDS
 from lince.features.registry import SECOND_COLUMNS, feature_columns, switch_off, switch_on
 from lince.ranking.disambiguate import Settings, model_card_path
 
@@ -97,9 +96,7 @@ def apply_ops(s, ops, artefacts: dict | None = None):
 
 def extraction_id(s) -> str:
     """Identity of everything in ``Settings`` except the sliceable groups and non-feature fields."""
-    d = dataclasses.asdict(s)
-    for k in (*SLICE_FIELDS, *featcache.IGNORED_FIELDS):
-        d.pop(k, None)
+    d = featcache.extraction_settings(s)
     return featcache.sha1_hex(json.dumps(d, sort_keys=True, default=str))[:10]
 
 

@@ -108,6 +108,8 @@ def rust_blockers(settings) -> list[str]:
     for f in ("coref", "second_pass", "drop_features"):
         if getattr(s, f):
             why.append(f"{f} is set")
+    if s.prune_max is not None:
+        why.append("adaptive pruning (prune_max) runs in Python only")
     other = sorted(set(s.graph_extra) - {"pr", "ppr"})
     if other:
         why.append(f"graph_extra {other} (the engine computes pr and ppr only)")

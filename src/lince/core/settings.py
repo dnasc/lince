@@ -50,6 +50,9 @@ class Settings:
     # prune_k candidates per mention before the BFS and graph features.
     prune_model_path: str | None = None
     prune_k: int = 10
+    # With prune_max set, redistribute the fixed-width document budget within these bounds.
+    prune_min: int = 5
+    prune_max: int | None = None
     # IMPROVEMENT (off): the stage-1 score of each candidate and its gap to the mention's best as
     # ranker columns (group "stage1"). Scored on the whole candidate pool before the cut, so the
     # values do not depend on prune_k; needs prune_model_path.
@@ -91,3 +94,7 @@ class Settings:
     # ablation: columns or feature groups ("graph", "-gnn"; see features/registry.py) removed from the ranker input
     # (the model then has fewer columns)
     drop_features: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.prune_max is not None and not 1 <= self.prune_min <= self.prune_k <= self.prune_max:
+            raise ValueError("adaptive pruning requires 1 <= prune_min <= prune_k <= prune_max")
