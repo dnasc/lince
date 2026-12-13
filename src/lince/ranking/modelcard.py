@@ -68,6 +68,16 @@ def _artefact_card(path: str | None) -> dict:
     return json.loads((Path(path) / "card.json").read_text()) if path else {}
 
 
+def check_team_rule(card: dict, team_path: str | None) -> bool:
+    """Validate a managed team's rule, which allows its directory to move with the project."""
+    team = card.get("team") or {}
+    if not team.get("managed"):
+        return False
+    if not team_path or team["rule"] != _artefact_card(team_path).get("rule"):
+        raise ValueError("team flag rule differs from training")
+    return True
+
+
 def check_model_card(
     model_path: str, features: tuple[str, ...], settings: Settings, ignore: tuple[str, ...] = ()
 ) -> dict:
@@ -86,10 +96,7 @@ def check_model_card(
     fields, old = Settings.__dataclass_fields__, card["settings"]  # old cards lack newer flags
     was = {k: old.get(k, fields[k].default) for k in MODEL_BOUND_SETTINGS}
     was = {k: tuple(v) if isinstance(v, list) else v for k, v in was.items()}  # JSON lists
-    team = card.get("team") or {}
-    if team.get("managed") and "team_path" not in ignore:
-        if not settings.team_path or team["rule"] != _artefact_card(settings.team_path).get("rule"):
-            raise ValueError("team flag rule differs from training")
+    if "team_path" not in ignore and check_team_rule(card, settings.team_path):
         ignore = (*ignore, "team_path")
     diff = {
         k: (was[k], getattr(settings, k))

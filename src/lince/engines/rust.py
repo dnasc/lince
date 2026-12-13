@@ -18,6 +18,7 @@ import pyarrow as pa
 from lince.artefacts import patches
 from lince.artefacts.patches import solid_dense
 from lince.kb.store import KnowledgeBase
+from lince.ranking.modelcard import check_team_rule
 
 
 def _arrow_utf8(arr: pa.Array) -> tuple[np.ndarray, np.ndarray]:
@@ -168,7 +169,7 @@ def make_engine(
         given = {"team_path": team_path, "gnn_path": gnn_path, "type_path": type_path}
         given |= {"graph_extra": graph_extra, "graph_dir": graph_dir}
         mention = (mention_model_dir or model_dir, mention_encoder, model_dir, dense_path)
-        _add_extras(kb, arrays, settings, card_set, given, mention)
+        _add_extras(kb, arrays, settings, ranker_card, given, mention)
         arrays["indptr"], arrays["indices"] = g.csr_arrays()
         arrays["coarse_types"] = np.ascontiguousarray(kb.coarse_types(), dtype=np.int8)
         if kge_path is not None:
@@ -187,16 +188,18 @@ def _add_extras(
     kb: KnowledgeBase,
     arrays: dict,
     settings: dict,
-    card_set: dict,
+    card: dict,
     given: dict,
     mention: tuple[str | None, str | None, str | None, str | None],
 ) -> None:
     """Arrays and settings of the optional groups; a setting not ``given`` comes from the ranker card.
 
     ``mention`` is (mention_model_dir, mention_encoder, model_dir, dense_path)."""
+    card_set = card.get("settings", {})
     extra: dict[str, Any] = {k: v if v is not None else card_set.get(k) for k, v in given.items()}
     extra["graph_extra"] = tuple(extra["graph_extra"] or ())
     team_path = extra.pop("team_path")
+    check_team_rule(card, team_path)
     if team_path is not None:
         arrays["team_flags"] = patches.team_flags(team_path)
         if arrays["team_flags"].dtype != np.uint8 or arrays["team_flags"].ndim != 1:

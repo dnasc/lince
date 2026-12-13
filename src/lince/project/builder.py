@@ -242,16 +242,17 @@ class Builder:
         return "built", f"{card['with_description']} vectors ({card['model']})"
 
     def _team(self, kb, fp, force) -> StepResult:
-        from lince.artefacts.build import TEAM_PATTERN, build_team_flags
+        from lince.artefacts.build import TEAM_PATTERN, build_team_flags, has_descriptions
 
         desc = self.path("descriptions")
+        base = desc if desc.exists() else None
         source = self.manifest.get("artefacts", {}).get("descriptions", {})
-        if not desc.exists() or not source.get("rows"):
-            raise _UnavailableError("needs descriptions")
-        params = {"rule": TEAM_PATTERN, "descriptions": source["built"]}
+        params = {"rule": TEAM_PATTERN, "descriptions": source.get("built")}
         if not force and self._fresh("team", params, fp):
             return "skipped", ""
-        card = build_team_flags(kb, desc, self.path("team"))
+        if not (base and source.get("rows")) and not has_descriptions(kb, base):
+            raise _UnavailableError("needs descriptions")
+        card = build_team_flags(kb, base, self.path("team"))
         summary = f"{card['teams']} team entities"
         self._record("team", "team/flags.npy", params, fp, summary)
         return "built", summary
