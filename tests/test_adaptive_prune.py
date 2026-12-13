@@ -82,6 +82,7 @@ def test_train_card_and_serve_adaptive_project(project, tmp_path):  # noqa: F811
     try:
         doc = Document.from_annotated("<entity>Santos</entity> joga em <entity>São Paulo</entity>.")
         dis = p.disambiguator(kb, "fast")
+        assert isinstance(dis, Disambiguator)
         pool, _, _ = dis.candidates_only(doc)
         results, _ = dis.run(doc)
         pairs, _ = dis.features(doc)
