@@ -22,6 +22,7 @@ from load_test import annotate, level
 
 from lince.corpus.aida import read_aida
 from lince.index.memindex import MemIndex
+from lince.kb.ingest import load_graph_snapshot
 from lince.kb.store import KnowledgeBase
 
 KB_PATH = Path("data/kb/wd5m.duckdb")
@@ -43,25 +44,58 @@ def listen_port() -> int:
         return sock.getsockname()[1]
 
 
+def _signal_group(pid: int, sig: int) -> bool:
+    try:
+        os.killpg(pid, sig)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 def stop(process) -> None:
-    if process.poll() is None:
-        os.killpg(process.pid, signal.SIGTERM)
-        try:
-            process.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+    # The workers can outlive the supervisor.
+    _signal_group(process.pid, signal.SIGTERM)
+    deadline = time.monotonic() + 15
+    while True:
+        process.poll()
+        if not _signal_group(process.pid, 0):
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            _signal_group(process.pid, signal.SIGKILL)
+            break
+        time.sleep(min(0.1, remaining))
+    process.wait(timeout=15)
 
 
 def require_shared_index(kb_path: Path) -> None:
-    path = Path(f"{kb_path}.index")
-    try:
-        with closing(KnowledgeBase(kb_path, read_only=True)) as kb:
-            snapshot = MemIndex.load(path, kb.fingerprint(), mmap=True)
-    except (OSError, ValueError) as exc:
-        raise RuntimeError(f"cannot open shared index at {path}: {exc}") from exc
-    if snapshot is None:
-        raise RuntimeError(f"shared index at {path} is missing or stale")
+    snapshots = (
+        ("shared index", Path(f"{kb_path}.index"), MemIndex.load),
+        ("shared graph", Path(f"{kb_path}.csr"), load_graph_snapshot),
+    )
+    with closing(KnowledgeBase(kb_path, read_only=True)) as kb:
+        fingerprint = kb.fingerprint()
+        for name, path, load in snapshots:
+            try:
+                snapshot = load(path, fingerprint, mmap=True)
+            except (OSError, ValueError) as exc:
+                raise RuntimeError(f"cannot open {name} at {path}: {exc}") from exc
+            if snapshot is None:
+                raise RuntimeError(f"{name} at {path} is missing or stale")
+
+
+def measure_levels(url: str, texts: list[str], workers: int) -> tuple[list[dict], str]:
+    asyncio.run(level(url, texts[:32], min(workers * 4, 16)))
+    runs = []
+    answers = None
+    for concurrency in (1, 4, 16):
+        row, found = asyncio.run(level(url, texts, concurrency))
+        if answers is not None:
+            assert answers == found, "worker responses changed with request concurrency"
+        answers = found
+        runs.append(row)
+    digest = hashlib.sha256(json.dumps(answers, separators=(",", ":")).encode()).hexdigest()
+    return runs, digest
 
 
 def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
@@ -104,9 +138,10 @@ def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
         )
     ended = threading.Event()
     memory_failure: Exception | None = None
+    cleanup_failure: Exception | None = None
 
     def monitor() -> None:
-        nonlocal memory_failure
+        nonlocal cleanup_failure, memory_failure
         while not ended.wait(1):
             try:
                 available = memory_free()
@@ -117,7 +152,10 @@ def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
                 if available >= minimum:
                     continue
                 memory_failure = RuntimeError(f"only {available}% free memory, need {minimum}%")
-            stop(process)
+            try:
+                stop(process)
+            except (OSError, subprocess.SubprocessError) as exc:
+                cleanup_failure = exc
             return
 
     watch = threading.Thread(target=monitor, daemon=True)
@@ -128,25 +166,17 @@ def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
                 raise RuntimeError(f"{workers} workers failed startup; see {log}")
             time.sleep(0.1)
         startup = time.perf_counter() - t0
-        url = f"http://127.0.0.1:{port}"
-        asyncio.run(level(url, texts[:32], min(workers * 4, 16)))
-        runs = []
-        answers = None
-        for concurrency in (1, 4, 16):
-            row, found = asyncio.run(level(url, texts, concurrency))
-            if answers is not None:
-                assert answers == found, "worker responses changed with request concurrency"
-            answers = found
-            runs.append(row)
+        runs, digest = measure_levels(f"http://127.0.0.1:{port}", texts, workers)
     finally:
         ended.set()
         watch.join()
-        stop(process)
-        if memory_failure is not None:
+        if memory_failure is None:
+            stop(process)
+        else:
+            cleanup = f". Could not stop workers: {cleanup_failure}" if cleanup_failure else ""
             raise RuntimeError(
-                f"worker sweep stopped by memory monitor: {memory_failure}"
+                f"worker sweep stopped by memory monitor: {memory_failure}{cleanup}"
             ) from memory_failure
-    digest = hashlib.sha256(json.dumps(answers, separators=(",", ":")).encode()).hexdigest()
     return {
         "workers": workers,
         "startup_s": startup,

@@ -1,6 +1,7 @@
 import asyncio
 import importlib
 import json
+import signal
 import sys
 import threading
 from pathlib import Path
@@ -17,17 +18,29 @@ def worker_scale(monkeypatch):
     return importlib.import_module("worker_scale")
 
 
-@pytest.mark.parametrize("existing", ["missing", "stale", "incomplete"])
+@pytest.mark.parametrize(
+    ("suffix", "existing", "expected"),
+    [
+        (".index", "missing", "shared index"),
+        (".index", "stale", "shared index"),
+        (".index", "incomplete", "shared index"),
+        (".csr", "missing", "shared graph"),
+        (".csr", "stale", "shared graph"),
+        (".csr", "incomplete", "shared graph"),
+    ],
+)
 def test_worker_sweep_rejects_invalid_snapshot_before_launch(
-    worker_scale, monkeypatch, tmp_path, existing
+    worker_scale, monkeypatch, tmp_path, suffix, existing, expected
 ):
-    kb = make_kb(tmp_path, index=existing != "missing")
+    kb = make_kb(tmp_path)
     kb.close()
-    cache = Path(kb.path + ".index")
+    cache = Path(kb.path + suffix)
+    if existing == "missing":
+        (cache / "fingerprint.json").unlink()
     if existing == "stale":
         (cache / "fingerprint.json").write_text("{}")
     if existing == "incomplete":
-        (cache / "l_text.arrow").unlink()
+        (cache / ("l_text.arrow" if suffix == ".index" else "indices.npy")).unlink()
 
     def unexpected_start(*_args):
         pytest.fail("started workers without a shared index")
@@ -39,11 +52,11 @@ def test_worker_sweep_rejects_invalid_snapshot_before_launch(
     monkeypatch.setattr(worker_scale, "KB_PATH", Path(kb.path), raising=False)
     monkeypatch.setattr(worker_scale, "read_aida", lambda _: [])
     monkeypatch.setattr(worker_scale, "run_count", unexpected_start)
-    with pytest.raises(RuntimeError, match="shared index"):
+    with pytest.raises(RuntimeError, match=expected):
         worker_scale.main()
 
     [trial] = json.loads(out.read_text())
-    assert "shared index" in trial["stop"]
+    assert expected in trial["stop"]
 
 
 def test_worker_sweep_accepts_current_snapshot(worker_scale, tmp_path):
@@ -52,10 +65,24 @@ def test_worker_sweep_accepts_current_snapshot(worker_scale, tmp_path):
     worker_scale.require_shared_index(Path(kb.path))
 
 
+def test_worker_sweep_terminates_group_after_supervisor_exits(worker_scale, monkeypatch):
+    signals = []
+    waits = []
+    ticks = iter([0.0, 15.0])
+    leader = SimpleNamespace(pid=123, poll=lambda: 0, wait=lambda timeout: waits.append(timeout))
+    monkeypatch.setattr(worker_scale.os, "killpg", lambda pid, sig: signals.append((pid, sig)))
+    monkeypatch.setattr(worker_scale, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+
+    worker_scale.stop(leader)
+
+    assert signals == [(123, signal.SIGTERM), (123, 0), (123, signal.SIGKILL)]
+    assert waits == [15]
+
+
 @pytest.mark.parametrize("sample", [RuntimeError("memory probe broke"), 15])
 def test_worker_sweep_rejects_failed_memory_monitor(worker_scale, monkeypatch, tmp_path, sample):
     sampled = threading.Event()
-    stopped = threading.Event()
+    stops = []
     samples = iter([80, sample])
 
     def memory_free():
@@ -80,8 +107,8 @@ def test_worker_sweep_rejects_failed_memory_monitor(worker_scale, monkeypatch, t
     monkeypatch.setattr(worker_scale, "listen_port", lambda: 8000)
     monkeypatch.setattr(worker_scale.subprocess, "Popen", popen)
     monkeypatch.setattr(worker_scale, "level", level)
-    monkeypatch.setattr(worker_scale, "stop", lambda _: stopped.set())
+    monkeypatch.setattr(worker_scale, "stop", stops.append)
 
     with pytest.raises(RuntimeError, match="memory"):
         worker_scale.run_count(1, [], tmp_path / "workers.log", minimum=20)
-    assert stopped.is_set()
+    assert len(stops) == 1
