@@ -116,7 +116,7 @@ def cluster_and_index(c: duckdb.DuckDBPyConnection) -> None:
         c.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_{key} ON {table}({key})")
     c.execute("DROP TABLE IF EXISTS _sorted")
     # token document frequency, to drive lookups by the rarest token (Lucene's trick).
-    # Deltas leave it approximate; it only picks which posting list to read.
+    # Deltas leave this snapshot unchanged; lookups use it only to order live postings.
     c.execute("""CREATE OR REPLACE TABLE token_df AS
                  SELECT token, count(*) AS df FROM label_tokens GROUP BY token ORDER BY token""")
     c.execute("CREATE INDEX IF NOT EXISTS idx_token_df ON token_df(token)")

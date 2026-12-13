@@ -155,3 +155,19 @@ def test_removing_edges_tombstones_only_when_no_other_predicate(kb, tmp_path):
     kb.apply_delta(removed=[extra])
     assert not kb.graph.has_edge(u, v)
     assert g0.has_edge(u, v)  # an old snapshot never changes
+
+
+def test_token_search_after_new_token_delta(kb, tmp_path):
+    from lince.kb.schema import ALT as ALT_KIND
+
+    entity = R + "Berlin,_New_Hampshire"
+    patch = tmp_path / "alias.nt"
+    patch.write_text(nt([(entity, ALT, "@Berlin Spreeufer")]), encoding="utf-8")
+    kb.apply_delta(added=[patch, patch])
+    query = ["Berlin Spreeufer", "Berlin Absent", "Berlin"]
+    found = kb.search_tokens(query, ALT_KIND)
+    assert [label for _, label in found[0]] == ["Berlin Spreeufer"]
+    assert found[1] == []
+    assert sorted(label for _, label in found[2]) == ["Berlin", "Berlin Spreeufer"]
+    kb.apply_delta(removed=[patch])
+    assert kb.search_tokens(query, ALT_KIND) == [[], [], [found[2][0]]]

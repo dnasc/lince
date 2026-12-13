@@ -54,14 +54,15 @@ def _token_plan(
         ).fetchall()
     )
     for qi, (q, ts) in enumerate(zip(queries, qtoks, strict=True)):
-        if not ts or any(t not in df for t in ts):
-            continue  # a token absent from every label: no label can contain them all
+        if not ts:
+            continue
         lo, hi = 0, 1 << 30
         if length_window is not None:
             lo = int(len(q) * (1 - length_window))
             hi = int(len(q) * (1 + length_window)) + 1
         qi_l.append(qi)
-        rare_l.append(min(ts, key=lambda t: df[t]))
+        # A token introduced by a delta has no snapshot count. Probe its live postings.
+        rare_l.append(min(ts, key=lambda t: df.get(t, 0)))
         toks_l.append(ts)
         lo_l.append(lo)
         hi_l.append(hi)
