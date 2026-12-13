@@ -131,7 +131,7 @@ def team_ids(
     ids: Sequence[int] | None = None,
 ) -> np.ndarray:
     """IDs whose merged description matches the sports-team rule."""
-    return (
+    matches = (
         kb.con.cursor()
         .execute(
             f"""WITH {_merged_descriptions_sql(kb, descriptions, key)}
@@ -142,6 +142,7 @@ def team_ids(
         )
         .fetchnumpy()["id"]
     )
+    return np.asarray(matches, dtype=np.int64)
 
 
 def write_team_flags(out: Path, flags: np.ndarray, card: dict) -> dict:
