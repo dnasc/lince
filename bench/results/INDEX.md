@@ -23,6 +23,7 @@ Accuracy on AIDA testb in any file here is superseded by config D, 90.11 ± 0.35
 
 | file | question | date (commit) | written up |
 |---|---|---|---|
+| `worker_scale.json` | mapped Wikidata5M HTTP service at 1, 2 and 4 workers | 2026-12-13 | [Worker scaling](../../docs/spikes/2026-12-13-worker-scaling.md) |
 | `synth_scale.json` | seeded KG build, startup, Rust throughput and delta performance, including host limits | 2026-12-11 | [Synthetic KG scale](synth_scale.md) |
 | `aida_testb_wd5m_hits_k0.json` | Java-equivalent HITS on AIDA testb | 2026-12-08 (`bf1650a`) | `docs/spikes/2026-12-08-aida-prior-ranker.md` |
 | `aida_testb_wd5m_pagerank_k0.json` | PageRank on AIDA testb | 2026-12-08 (`bf1650a`) | same |
