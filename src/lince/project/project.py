@@ -304,6 +304,10 @@ class Project:
 
         return refresh_project(self, kb, compact, full, threshold, log)
 
+    def refresh_version(self) -> int:
+        version = self.manifest.get("refresh", {}).get("version")
+        return self.built_version() if version is None else version
+
     def built_version(self) -> int:
         """KB version the artefacts were last built or refreshed for, by their fingerprints."""
         return min(
