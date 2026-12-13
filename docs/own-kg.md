@@ -400,9 +400,11 @@ refresh rechecks only the touched entities and publishes the new flags with the 
   `POST /kb/delta` (or `"refresh": true` in the JSON body) on a server started with `--project`. The writer
   refreshes the touched rows after the commit and publishes them in the same `v<N>.json` record as the delta,
   so every worker adopts the new version and its refreshed rows at once (see `docs/decisions.md`,
-  2026-12-09, derived features). A refresh that fails does not undo the delta: the job result carries
-  `refresh: {"error": ...}` and `lince refresh DIR` repairs it later. Without `refresh`, the static
-  artefacts stay as they were and new entities are only safe to rank after `lince refresh DIR` and a restart.
+  2026-12-09, derived features). It also refreshes the rows touched by earlier pending deltas if their
+  touched logs are available. A failed refresh leaves the delta committed. The job result carries
+  `refresh: {"error": ...}` and `lince refresh DIR` repairs it later. If an older release marked a project
+  current after skipping a pending delta, run `lince refresh DIR --full` once to rebuild the artefacts.
+  Without an online refresh, run `lince refresh DIR` and restart the workers to serve the updated artefacts.
   Writing the files costs O(artefact size) when the entity count grows, so for big KBs batch deltas.
 * Descriptions in a delta are read from the project's description predicates (`predicates.description`)
   with the same truncation as the build; language tags are ignored in deltas (as for labels).
