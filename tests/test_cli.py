@@ -174,7 +174,8 @@ def test_project_build_info_and_rebuild(built, capsys):
     assert run(["info", str(built)], capsys)["profiles"]["classic"] == "ready"
     out = run(["build", str(TOY / "config.yaml"), "--out", str(built)], capsys)
     assert out["project"] == str(built)
-    assert {s["status"] for s in out["steps"]} == {"skipped"}
+    assert {s["status"] for s in out["steps"] if s["name"] != "team"} == {"skipped"}
+    assert next(s["status"] for s in out["steps"] if s["name"] == "team") == "disabled"
 
 
 def test_project_train_evaluate_and_features_card(trained, tmp_path, capsys):

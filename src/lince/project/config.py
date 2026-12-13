@@ -33,7 +33,7 @@ PREFIXES = {
     "xsd": "http://www.w3.org/2001/XMLSchema#",
 }
 
-ARTEFACTS = ("descriptions", "dense", "coarse_types", "fine_types", "fastrp", "graph_aux")
+ARTEFACTS = ("descriptions", "dense", "coarse_types", "fine_types", "fastrp", "graph_aux", "team")
 
 COARSE_TAGS = ("PER", "ORG", "LOC", "MISC")
 Uris = tuple[str, ...]
@@ -87,6 +87,7 @@ class Artefacts(StrictModel):
     fine_types: bool = True
     fastrp: bool = True
     graph_aux: bool = True
+    team: bool = False
 
 
 class FineTypes(StrictModel):
@@ -258,4 +259,6 @@ def config_hash(cfg: ProjectConfig) -> str:
     c = cfg.model_dump(mode="json", exclude={"output", "name"})
     if c["train"]["prune_max"] is None:
         del c["train"]["prune_min"], c["train"]["prune_max"]
+    if not cfg.artefacts.team:
+        del c["artefacts"]["team"]
     return hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()

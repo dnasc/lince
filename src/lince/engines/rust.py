@@ -195,7 +195,7 @@ def _add_extras(
     extra["graph_extra"] = tuple(extra["graph_extra"] or ())
     team_path = extra.pop("team_path")
     if team_path is not None:
-        arrays["team_flags"] = np.load(Path(team_path) / "flags.npy", mmap_mode="r")
+        arrays["team_flags"] = patches.team_flags(team_path)
         if arrays["team_flags"].dtype != np.uint8 or arrays["team_flags"].ndim != 1:
             raise ValueError("team flags must be a 1-d uint8 array")
     for group, path in (("gnn", extra["gnn_path"]), ("types", extra["type_path"])):

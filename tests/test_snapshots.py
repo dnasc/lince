@@ -434,7 +434,7 @@ options:
   --out OUT    project directory (default: config `output`)
   --force      rebuild even when inputs are unchanged
   --only ONLY  comma-separated artefacts: descriptions, dense, coarse_types, fine_types, fastrp,
-               graph_aux
+               graph_aux, team
 """,
                 "prior": """\
 usage: lince prior [-h] [--alias-weight ALIAS_WEIGHT] project_dir [corpora ...]

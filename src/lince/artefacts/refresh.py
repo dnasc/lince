@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 
-from lince.artefacts.build import description_rows, fine_type_rows
+from lince.artefacts.build import description_rows, fine_type_rows, team_ids, write_team_flags
 from lince.artefacts.patches import pack_rows, write_array
 from lince.graph.signals import graph_fingerprint
 
@@ -53,6 +53,7 @@ class RefreshTarget:
     descriptions: Path
     fine_type_hops: int
     coarse_types: Mapping[str, Sequence[str]] = field(default_factory=dict)
+    team: Path | None = None
 
 
 class RefreshedProject(Protocol):
@@ -257,6 +258,17 @@ def stale_fraction(kb, full_version: int, n: int) -> float:
     return k / max(n, 1)
 
 
+def _refresh_team(out: Path, kb, desc: Path, touched: list[int], n: int) -> dict:
+    old = np.load(out / "flags.npy", mmap_mode="r")
+    flags = np.zeros(max(n + 1, len(old)), dtype=np.uint8)
+    flags[: len(old)] = old
+    flags[touched] = np.isin(touched, team_ids(kb, desc if desc.exists() else None, ids=touched))
+    card = json.loads((out / "card.json").read_text())
+    card["kb"] = {"path": kb.path, "fingerprint": kb.fingerprint()}
+    stored = write_team_flags(out, flags, card)
+    return {"rows": len(touched), "teams": stored["teams"]}
+
+
 def refresh_rows(
     target: RefreshTarget, kb, version: int, n: int, touched: list[int]
 ) -> tuple[dict, dict]:
@@ -278,6 +290,9 @@ def refresh_rows(
     if touched and (target.graph / "pagerank.npy").exists():
         p, info["pagerank"] = _refresh_pagerank(target.graph, kb, touched, n)
         patch.setdefault("pagerank", {})[str(target.graph)] = p
+    if touched and target.team is not None:
+        info["team"] = _refresh_team(target.team, kb, target.descriptions, touched, n)
+        patch["team"] = [str(target.team)]
     if target.coarse_types:
         patch["coarse"], info["coarse_types"] = _refresh_coarse(target.coarse_types, kb)
     if touched and (target.types / "vocab.json").exists():

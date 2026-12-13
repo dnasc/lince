@@ -33,6 +33,7 @@ def project(tmp_path_factory) -> Project:
         "fine_types": "built",
         "fastrp": "built",
         "graph_aux": "built",
+        "team": "disabled",
     }
     return proj
 
@@ -67,7 +68,7 @@ def test_manifest_and_idempotent_rebuild(project):
     assert {s.name: s.status for s in steps} == dict.fromkeys(
         ("kb", "descriptions", "dense", "coarse_types", "fine_types", "fastrp", "graph_aux"),
         "skipped",
-    )
+    ) | {"team": "disabled"}
 
 
 def test_profiles_require_artefacts(project):

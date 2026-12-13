@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from lince.artefacts.gnn import GnnIndex, gnn_columns
-from lince.artefacts.patches import overlay_pagerank
+from lince.artefacts.patches import overlay_pagerank, team_flags
 from lince.artefacts.types import MentionTyper, TypeIndex, encode_mentions, type_columns
 from lince.core.document import Document
 from lince.core.settings import Settings
@@ -39,7 +39,6 @@ class ColumnResources:
     def __init__(self, lock: threading.Lock):
         self._lock = lock
         self._types: dict = {}
-        self._team: dict = {}
         self._graph_aux: GraphAux | None = None
         self._tprof: TypeProfile | None = None
 
@@ -54,17 +53,9 @@ class ColumnResources:
                     )
         return cache[type_path]
 
-    def team_flags(self, team_path) -> np.ndarray:
-        if team_path not in self._team:
-            self._team[team_path] = np.load(Path(team_path) / "flags.npy")
-        return self._team[team_path]
-
     def team_at(self, team_path, ent: np.ndarray) -> np.ndarray:
-        """Team flags of ``ent``; ids past the end of the file (added by a delta) read as no flag.
-
-        ``refresh`` does not rebuild the flags (a script output outside the project); the Rust
-        engine reads the same zero."""
-        flags = self.team_flags(team_path)
+        """Legacy flag tables can be shorter than the current KB."""
+        flags = team_flags(team_path)
         out = np.zeros(len(ent), dtype=flags.dtype)
         inb = ent < len(flags)
         out[inb] = flags[ent[inb]]
