@@ -42,6 +42,7 @@ dev = [
     "diff-cover>=12.0.0",
     "pytest-randomly>=5.1.0",
     "pytest-timeout>=2.4.0",
+    "import-linter>=2.13,<3",
 ]
 
 [tool.uv.sources]
@@ -133,3 +134,31 @@ fail_under = 80
 typeCheckingMode = "standard"
 include = ["src", "tests"]
 pythonVersion = "3.12"
+
+[tool.importlinter]
+root_packages = ["lince"]
+
+[[tool.importlinter.contracts]]
+name = "Lince packages depend only on lower layers"
+type = "layers"
+containers = ["lince"]
+exhaustive = true
+layers = [
+    "cli",
+    "engines : serving : project : experiments",
+    "ranking",
+    "features",
+    "artefacts",
+    "corpus | graph | index | kb",
+    "core",
+]
+ignore_imports = [
+    # Existing KB/index cycle and graph materialization.
+    "lince.index.candidates -> lince.kb.store",
+    "lince.kb.store -> lince.index.memindex",
+    "lince.kb.store -> lince.graph.csr",
+    "lince.kb.ingest -> lince.graph.csr",
+    # Type profile construction and feature extraction still reach up to their callers.
+    "lince.graph.signals -> lince.artefacts.types",
+    "lince.features.cache -> lince.ranking.disambiguate",
+]

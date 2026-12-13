@@ -1,4 +1,4 @@
-.PHONY: help sync lint format typecheck deadcode test diffcov process-test secrets audit hooks hooks-installed check rust-lint docker docker-smoke
+.PHONY: layers help sync lint format typecheck deadcode test diffcov process-test secrets audit hooks hooks-installed check rust-lint docker docker-smoke
 
 help:  ## List targets
 	@grep -E '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /: /'
@@ -20,6 +20,9 @@ format:  ## Apply ruff fixes and formatting, cargo fmt
 rust-lint:  ## cargo fmt check and clippy (Rust is tested through the pytest parity tests)
 	cargo fmt --manifest-path $(RUST) --check
 	cargo clippy --manifest-path $(RUST) --release --all-targets -- -D warnings
+
+layers:  ## enforce package import boundaries
+	uv run lint-imports --no-cache
 
 typecheck:  ## basedpyright
 	uv run basedpyright
@@ -75,4 +78,4 @@ hooks-installed:
 	@python3 -c 'import os,subprocess as s,sys; g=lambda *a: s.run(["git",*a],capture_output=True,text=True).stdout.strip(); p=os.path.realpath; r=g("rev-parse","--show-toplevel"); m=os.path.dirname(p(os.path.join(r,g("rev-parse","--git-common-dir")))); h=g("config","core.hooksPath"); sys.exit(0 if h and p(os.path.join(r,h)) in {p(os.path.join(r,".githooks")),p(os.path.join(m,".githooks"))} else 1)' \
 	  || { echo "hooks not installed: run make hooks" >&2; exit 1; }
 
-check: hooks-installed lint secrets rust-lint typecheck deadcode test diffcov  ## The gate: green before any PR
+check: hooks-installed lint secrets rust-lint layers typecheck deadcode test diffcov  ## The gate: green before any PR
