@@ -12,6 +12,10 @@ Status: measured, 2026-12-13, #28.
 - Pre-start one-minute load averages ranged from 1.95 to 4.49, compared with about 17 in the earlier spike. The runs used the same laptop under light background activity. The startup ramp from the preceding worker group can contribute to the load average.
 - The harness samples the macOS `memory_pressure -Q` free percentage roughly once a second and stops the process group below 20%. This measures host headroom. RSS sums would double-count shared mapped pages.
 
+For reruns, prepare a current `data/kb/wd5m.duckdb.index/` snapshot under the same KB lock.
+The harness checks that the snapshot can be mapped before launching each worker group and
+records an invalid trial if the memory monitor fails or reports free memory below the threshold.
+
 ```sh
 uv run python bench/worker_scale.py --out .tmp/worker-scale/results.json --lock .tmp/kb.lock
 ```

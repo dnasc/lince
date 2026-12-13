@@ -15,16 +15,21 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
 
 from load_test import annotate, level
 
 from lince.corpus.aida import read_aida
+from lince.index.memindex import MemIndex
+from lince.kb.store import KnowledgeBase
+
+KB_PATH = Path("data/kb/wd5m.duckdb")
 
 
 def memory_free() -> int:
     report = subprocess.run(
-        ["memory_pressure", "-Q"], capture_output=True, text=True, check=True
+        ["memory_pressure", "-Q"], capture_output=True, text=True, check=True, timeout=5
     ).stdout
     m = re.search(r"System-wide memory free percentage: (\d+)%", report)
     if m is None:
@@ -48,6 +53,17 @@ def stop(process) -> None:
             process.wait()
 
 
+def require_shared_index(kb_path: Path) -> None:
+    path = Path(f"{kb_path}.index")
+    try:
+        with closing(KnowledgeBase(kb_path, read_only=True)) as kb:
+            snapshot = MemIndex.load(path, kb.fingerprint(), mmap=True)
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"cannot open shared index at {path}: {exc}") from exc
+    if snapshot is None:
+        raise RuntimeError(f"shared index at {path} is missing or stale")
+
+
 def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
     free = [memory_free()]
     if free[0] < 2 * minimum:
@@ -58,7 +74,7 @@ def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
         "-m",
         "lince.cli.main",
         "--kb",
-        "data/kb/wd5m.duckdb",
+        str(KB_PATH),
         "--wikidata",
         "serve",
         "--model-card",
@@ -87,13 +103,22 @@ def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
             cmd, env=env, stdout=logs, stderr=logs, start_new_session=True
         )
     ended = threading.Event()
+    memory_failure: Exception | None = None
 
     def monitor() -> None:
+        nonlocal memory_failure
         while not ended.wait(1):
-            free.append(memory_free())
-            if free[-1] < minimum:
-                stop(process)
-                break
+            try:
+                available = memory_free()
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                memory_failure = exc
+            else:
+                free.append(available)
+                if available >= minimum:
+                    continue
+                memory_failure = RuntimeError(f"only {available}% free memory, need {minimum}%")
+            stop(process)
+            return
 
     watch = threading.Thread(target=monitor, daemon=True)
     watch.start()
@@ -113,21 +138,25 @@ def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
                 assert answers == found, "worker responses changed with request concurrency"
             answers = found
             runs.append(row)
-        digest = hashlib.sha256(json.dumps(answers, separators=(",", ":")).encode()).hexdigest()
-        return {
-            "workers": workers,
-            "startup_s": startup,
-            "preflight_loadavg": initial_load,
-            "preflight_memory_free_pct": free[0],
-            "min_memory_free_pct": min(free),
-            "threshold_pct": minimum,
-            "answers_sha256": digest,
-            "levels": runs,
-        }
     finally:
         ended.set()
         watch.join()
         stop(process)
+        if memory_failure is not None:
+            raise RuntimeError(
+                f"worker sweep stopped by memory monitor: {memory_failure}"
+            ) from memory_failure
+    digest = hashlib.sha256(json.dumps(answers, separators=(",", ":")).encode()).hexdigest()
+    return {
+        "workers": workers,
+        "startup_s": startup,
+        "preflight_loadavg": initial_load,
+        "preflight_memory_free_pct": free[0],
+        "min_memory_free_pct": min(free),
+        "threshold_pct": minimum,
+        "answers_sha256": digest,
+        "levels": runs,
+    }
 
 
 def main() -> None:
@@ -145,6 +174,7 @@ def main() -> None:
         for trial, order in enumerate(args.orders.split(";"), start=1):
             for workers in map(int, order.split(",")):
                 try:
+                    require_shared_index(KB_PATH)
                     result = run_count(
                         workers,
                         docs,
