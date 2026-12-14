@@ -16,7 +16,7 @@ from pathlib import Path
 from batch_throughput import toy_apps
 from fastapi.testclient import TestClient
 
-from lince.core.env import BatchEnv
+from lince.core.env import AnnotationEnv
 from lince.serving.api import create_app
 
 
@@ -28,7 +28,7 @@ def main() -> None:
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         kb, dis, rust, _ = toy_apps(Path(directory), threads=1)
-        limits = BatchEnv(max_mentions=args.limit, batch_threads=1)
+        limits = AnnotationEnv(max_mentions=args.limit, batch_threads=1)
         app = create_app(
             kb,
             writable=False,
