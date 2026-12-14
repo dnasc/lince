@@ -74,6 +74,33 @@ def _key(path: str | Path) -> str:
     return str(Path(path).resolve())
 
 
+def mapped_file(arr) -> str | None:
+    """Path of the file ``arr`` is a read-only map of, following views to their base."""
+    while arr is not None:
+        if isinstance(arr, np.memmap) and arr.filename and arr.mode == "r":
+            return str(arr.filename)
+        arr = getattr(arr, "base", None)
+    return None
+
+
+def _remapped(d: str, ids: np.ndarray, vec: np.ndarray, has: np.ndarray, n: int):
+    """``(vectors, has)`` of ``d`` mapped again when the files already hold the record's rows.
+
+    The writer persists the rows before it publishes the record, so a worker serving mapped
+    files needs no overlay: its engine then maps the pages every worker shares instead of
+    folding a private copy (2.4 GB for the potion dense index at Wikidata5M size, issue 127)."""
+    try:
+        v = np.load(Path(d) / "vectors.npy", mmap_mode="r")
+        h = np.load(Path(d) / "has.npy", mmap_mode="r")
+    except (OSError, ValueError):
+        return None
+    if min(len(v), len(h)) < n + 1 or v.shape[1:] != vec.shape[1:]:
+        return None
+    if not (np.array_equal(v[ids], vec.astype(v.dtype)) and np.array_equal(h[ids], has)):
+        return None
+    return v, h
+
+
 def pack_rows(ids: np.ndarray, vectors: np.ndarray, has: np.ndarray) -> dict:
     v = np.ascontiguousarray(vectors, dtype=np.float16)
     return {
@@ -223,19 +250,29 @@ def apply_patch(kb, patch: dict) -> None:
     for d, p in patch.get("rows", {}).items():
         ids, vec, has = unpack_rows(p)
         want = _key(d)
+        files = _remapped(want, ids, vec, has, n)
         with _LOCK:
             for key, di in list(_INDEXES.items()):
-                if key.split("|")[0] == want:
-                    _INDEXES[key] = DenseIndex(
-                        patched(di.vectors, ids, vec, n + 1),
-                        patched(di.has, ids, has, n + 1),
-                        di.card,
-                    )
+                if key.split("|")[0] != want:
+                    continue
+                if files is not None and key.endswith("|mmap=1"):
+                    _INDEXES[key] = DenseIndex(*files, di.card)
+                    continue
+                _INDEXES[key] = DenseIndex(
+                    patched(di.vectors, ids, vec, n + 1),
+                    patched(di.has, ids, has, n + 1),
+                    di.card,
+                )
         with _LOCK:  # solid_gnn folds under the same lock
             for key, gi in list(GnnIndex._cache.items()):
-                if _key(key) == want:
-                    gi.vectors = patched(gi.vectors, ids, vec, n + 1)
-                    gi.has = patched(gi.has, ids, has, n + 1)
+                if _key(key) != want:
+                    continue
+                base = gi.vectors.base if isinstance(gi.vectors, PatchedRows) else gi.vectors
+                if files is not None and mapped_file(base) is not None:
+                    gi.vectors, gi.has = files
+                    continue
+                gi.vectors = patched(gi.vectors, ids, vec, n + 1)
+                gi.has = patched(gi.has, ids, has, n + 1)
     c = patch.get("coarse")
     if c is not None and getattr(kb, "_coarse", None) is not None:
         arr = np.zeros(max(n + 1, len(kb._coarse)), dtype=np.int8)

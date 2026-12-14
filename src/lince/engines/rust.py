@@ -18,6 +18,7 @@ import pyarrow as pa
 
 from lince.artefacts import patches
 from lince.artefacts.patches import solid_dense
+from lince.engines import folded
 from lince.kb.store import KnowledgeBase
 from lince.ranking.modelcard import check_team_rule
 
@@ -153,7 +154,7 @@ def make_engine(
     if idx is None:
         raise ValueError("load the index first (kb.load_index())")
     g = kb.graph
-    idx = idx.merged()
+    idx = folded.merged_index(kb, idx)
     arrays = {
         name: np.ascontiguousarray(getattr(idx, name), dtype=dt)
         for name, dt in _INDEX_DTYPES.items()
@@ -180,7 +181,7 @@ def make_engine(
         given |= {"graph_extra": graph_extra, "graph_dir": graph_dir}
         mention = (mention_model_dir or model_dir, mention_encoder, model_dir, dense_path)
         _add_extras(kb, arrays, settings, card_set, given, mention, team_path=resolved_team_path)
-        arrays["indptr"], arrays["indices"] = g.csr_arrays()
+        arrays["indptr"], arrays["indices"] = folded.csr_arrays(kb, g)
         arrays["coarse_types"] = np.ascontiguousarray(kb.coarse_types(), dtype=np.int8)
         if kge_path is not None:
             arrays["kge_vectors"] = np.ascontiguousarray(

@@ -129,7 +129,18 @@ class KnowledgeBase:
         return idx
 
     def fingerprint(self) -> dict:
-        """Content fingerprint for derived caches (version alone survives compaction)."""
+        """Content fingerprint for derived caches (version alone survives compaction).
+
+        A follower releases the file again afterwards: an engine rebuild that checks an artefact
+        card must not keep the writer of the next delta out."""
+        reopened = self._released and self._con is None
+        try:
+            return self._fingerprint()
+        finally:
+            if reopened:
+                self.release_connection()
+
+    def _fingerprint(self) -> dict:
         cur = self.con.cursor()
         q = functools.partial(scalar, cur)
         return {

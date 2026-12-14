@@ -130,3 +130,60 @@ def test_refresh_scratch_isolates_both_models(benchmark, monkeypatch, tmp_path):
     relocated = Path(settings["prune_model_path"])
     assert relocated.is_relative_to(scratch) and relocated.read_bytes() == b"stage 1 model"
     assert Path(f"{relocated}.json").read_text() == prune_card.read_text()
+
+
+def test_concurrent_probe_and_peak_sampler(benchmark, monkeypatch):
+    def respond(request):
+        port = request.url.host
+        return httpx.Response(
+            200,
+            headers={"X-Lince-Bench-Worker": {"a": "1", "b": "2"}[port]},
+            json={
+                "kb_version": 3,
+                "results": [{"id": "0", "kb_version": 3, "entities": [{"disambiguatedURL": Q42}]}],
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(benchmark.httpx, "Client", lambda **kwargs: client)
+    sizes = {1: iter([5, 9, 7]), 2: iter([4, 4, 4])}
+    monkeypatch.setattr(
+        benchmark,
+        "worker_memory",
+        lambda pid: {"pid": pid, "physical_footprint_bytes": next(sizes[pid], 1)},
+    )
+    seen, peak = [], {}
+    with benchmark.peak_footprint([1, 2], peak, every=0.01):
+        benchmark.observe_workers(["http://a", "http://b"], ["doc"], 3, seen, concurrent=True)
+    assert [r["pid"] for r in seen] == [1, 2]
+    assert peak["peak_footprint_bytes"][1] >= 5 and peak["peak_total_footprint_bytes"] >= 9
+
+
+def test_refresh_scratch_clones_each_artefact_once(benchmark, monkeypatch, tmp_path):
+    import json
+    import shutil
+
+    source = tmp_path / "source"
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    kb = source / "kb.duckdb"
+    for d in (Path(f"{kb}.index"), Path(f"{kb}.csr"), source / "types", source / "graph"):
+        d.mkdir(parents=True)
+    kb.touch()
+    card = source / "ranker.cbm.json"
+    card.with_suffix("").write_bytes(b"model")
+    types, graph = str(source / "types"), str(source / "graph")
+    card.write_text(
+        json.dumps({"settings": {"type_path": types, "tcoh_path": types, "graph_dir": graph}})
+    )
+    calls = []
+
+    def copy(src, target):
+        calls.append(src)
+        (shutil.copytree if src.is_dir() else shutil.copyfile)(src, target)
+
+    monkeypatch.setattr(benchmark, "clone", copy)
+    settings = json.loads(benchmark.prepare_scratch(kb, card, scratch).read_text())["settings"]
+    assert settings["type_path"] == settings["tcoh_path"] == str(scratch / "types")
+    assert settings["graph_dir"] == str(scratch / "graph")
+    assert calls.count((source / "types").resolve()) == 1

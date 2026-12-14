@@ -12,8 +12,10 @@ import re
 import signal
 import subprocess
 import sys
+import threading
 import time
-from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -80,6 +82,19 @@ def clone(source: Path, target: Path) -> None:
     subprocess.run(["/bin/cp", "-cRL", str(source), str(target)], check=True, timeout=120)  # noqa: S603
 
 
+# Card settings that name an artefact directory, and where the scratch copy goes. The refresh
+# writes into these copies, so the workers must read the same ones.
+ARTEFACTS = {
+    "dense_path": "dense",
+    "kge_path": "kge",
+    "gnn_path": "gnn",
+    "type_path": "types",
+    "tcoh_path": "types",
+    "team_path": "team",
+    "graph_dir": "graph",
+}
+
+
 def prepare_scratch(kb: Path, card: Path, root: Path) -> Path:
     scratch_kb = root / kb.name
     clone(kb, scratch_kb)
@@ -89,22 +104,26 @@ def prepare_scratch(kb: Path, card: Path, root: Path) -> Path:
     clone(card.with_suffix(""), scratch_card.with_suffix(""))
     data = json.loads(card.read_text())
     data["settings"].pop("model_path", None)  # serving_settings uses the file next to the card
+    cloned: dict[Path, Path] = {}
     for key, value in data["settings"].items():
-        if key.endswith("_path") and value:
-            source = Path(value).resolve(strict=True)
-            if key in ("dense_path", "kge_path"):
-                target = root / key.removesuffix("_path")
+        if not value or not (key.endswith("_path") or key in ARTEFACTS):
+            continue
+        source = Path(value).resolve(strict=True)
+        if key in ARTEFACTS:
+            target = cloned.get(source, root / ARTEFACTS[key])
+            if source not in cloned:
                 clone(source, target)
-                source = target
-            elif key == "prune_model_path":
-                target = root / "prune" / source.name
-                target.parent.mkdir()
-                clone(source, target)
-                sidecar = Path(f"{source}.json")
-                if sidecar.is_file():
-                    clone(sidecar, Path(f"{target}.json"))
-                source = target
-            data["settings"][key] = str(source)
+                cloned[source] = target
+            source = target
+        elif key == "prune_model_path":
+            target = root / "prune" / source.name
+            target.parent.mkdir()
+            clone(source, target)
+            sidecar = Path(f"{source}.json")
+            if sidecar.is_file():
+                clone(sidecar, Path(f"{target}.json"))
+            source = target
+        data["settings"][key] = str(source)
     scratch_card.write_text(json.dumps(data))
     return scratch_card
 
@@ -124,14 +143,16 @@ def refresh(kb_path: Path, root: Path, descriptions: Path, entity: str) -> dict:
     delta.write_text(
         f'<{entity}> <http://www.w3.org/2004/02/skos/core#altLabel> "Lince benchmark alias zz95673"@en .\n'
     )
+    # Fine types stay out until #138: a one-entity refresh rewrites all 3.8 M typed rows.
     target = RefreshTarget(
         root / "dense",
         root / "kge",
         root / "gnn",
         root / "graph",
-        root / "types",
+        root / "no-fine-types",
         descriptions,
         fine_type_hops=0,
+        team=root / "team" if (root / "team").is_dir() else None,
     )
     with closing(KnowledgeBase(kb_path, WIKIDATA, read_only=False)) as kb:
         if entity not in kb.ids([entity]):
@@ -145,34 +166,70 @@ def refresh(kb_path: Path, root: Path, descriptions: Path, entity: str) -> dict:
     return result
 
 
-def observe_workers(urls: list[str], texts: list[str], version: int, rows: list) -> str:
+def batch(client: httpx.Client, url: str, texts: list[str], version: int) -> tuple[int, list]:
+    response = client.post(
+        f"{url}/disambiguate/batch", json={"documents": [{"text": text} for text in texts]}
+    )
+    response.raise_for_status()
+    data = response.json()
+    if data["kb_version"] != version or len(data["results"]) != len(texts):
+        raise RuntimeError(f"batch did not use all documents at KB version {version}")
+    ordered = []
+    for i, item in enumerate(data["results"]):
+        if item["id"] != str(i) or "error" in item or item["kb_version"] != version:
+            raise RuntimeError(f"invalid batch result for document {i}: {item}")
+        ordered.append([e["disambiguatedURL"] for e in item["entities"]])
+    return int(response.headers["X-Lince-Bench-Worker"]), ordered
+
+
+def observe_workers(
+    urls: list[str], texts: list[str], version: int, rows: list, concurrent: bool = False
+) -> str:
+    """One batch per worker; ``concurrent`` sends them at once, as a delta makes every worker rebuild."""
+    with httpx.Client(timeout=300) as client:
+        if concurrent:
+            with ThreadPoolExecutor(len(urls)) as pool:
+                answers = list(pool.map(lambda url: batch(client, url, texts, version), urls))
+        else:
+            answers = [batch(client, url, texts, version) for url in urls]
     reference = None
     pids = set()
-    with httpx.Client(timeout=60) as client:
-        for url in urls:
-            response = client.post(
-                f"{url}/disambiguate/batch",
-                json={"documents": [{"text": text} for text in texts]},
-            )
-            response.raise_for_status()
-            data = response.json()
-            if data["kb_version"] != version or len(data["results"]) != len(texts):
-                raise RuntimeError(f"batch did not use all documents at KB version {version}")
-            ordered = []
-            for i, item in enumerate(data["results"]):
-                if item["id"] != str(i) or "error" in item or item["kb_version"] != version:
-                    raise RuntimeError(f"invalid batch result for document {i}: {item}")
-                ordered.append([e["disambiguatedURL"] for e in item["entities"]])
-            if reference is not None and ordered != reference:
-                raise RuntimeError("workers returned different URIs for the same KB version")
-            reference = ordered
-            pid = int(response.headers["X-Lince-Bench-Worker"])
-            if pid in pids:
-                raise RuntimeError(f"worker {pid} answered on more than one port")
-            rows.append(worker_memory(pid))
-            pids.add(pid)
-    rows[:] = [worker_memory(row["pid"]) for row in rows]
+    for pid, ordered in answers:
+        if reference is not None and ordered != reference:
+            raise RuntimeError("workers returned different URIs for the same KB version")
+        reference = ordered
+        if pid in pids:
+            raise RuntimeError(f"worker {pid} answered on more than one port")
+        pids.add(pid)
+    rows[:] = [worker_memory(pid) for pid, _ in answers]
     return hashlib.sha256(json.dumps(reference).encode()).hexdigest()
+
+
+@contextmanager
+def peak_footprint(pids: list[int], out: dict, every: float = 0.2):
+    """Highest physical footprint per worker and of their sum while the block runs."""
+    done = threading.Event()
+    per = dict.fromkeys(pids, 0)
+    total = 0
+
+    def sample() -> None:
+        nonlocal total
+        while True:
+            now = [worker_memory(pid)["physical_footprint_bytes"] for pid in pids]
+            for pid, value in zip(pids, now, strict=True):
+                per[pid] = max(per[pid], value)
+            total = max(total, sum(now))
+            if done.wait(every):
+                return
+
+    thread = threading.Thread(target=sample, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+        out.update(peak_footprint_bytes=per, peak_total_footprint_bytes=total)
 
 
 def serve_group(ports: list[str]) -> int:
@@ -264,8 +321,11 @@ def measure(args, workers: int, texts: list[str], root: Path, row: dict) -> dict
         new_version = row["refresh"]["version"]
         if new_version != version + 1:
             raise RuntimeError("scratch refresh did not advance the KB version")
-        if observe_workers(urls, texts, new_version, after) != digest:
-            raise RuntimeError("URI answers changed after the refresh")
+        with peak_footprint([r["pid"] for r in before], row):
+            # refreshed PageRank and team rows may move answers; all workers must still agree
+            row["answers_after_sha256"] = observe_workers(
+                urls, texts, new_version, after, concurrent=True
+            )
         identities = lambda stage: {(r["pid"], r["start_abstime"]) for r in stage}  # noqa: E731
         if identities(before) != identities(after):
             raise RuntimeError("workers restarted across the refresh")
@@ -281,7 +341,7 @@ def main() -> None:
     for arg in ("kb", "card", "descriptions", "model-dir", "scratch", "lock", "out"):
         parser.add_argument(f"--{arg}", type=Path, required=True)
     parser.add_argument("--entity", default="http://www.wikidata.org/entity/Q42")
-    parser.add_argument("--workers", type=int, choices=(1, 2, 4), nargs="+", default=[1, 2, 4])
+    parser.add_argument("--workers", type=int, choices=(1, 2, 3, 4), nargs="+", default=[1, 2, 4])
     args = parser.parse_args()
     if not re.fullmatch(r"https?://www\.wikidata\.org/entity/Q[1-9][0-9]*", args.entity):
         parser.error("--entity must be a Wikidata item URI")
@@ -300,7 +360,7 @@ def main() -> None:
             try:
                 with TemporaryDirectory(prefix=f"refresh-{workers}-", dir=args.scratch) as scratch:
                     row.update(measure(args, workers, texts, Path(scratch).resolve(), row))
-                digest = row["answers_sha256"]
+                digest = row["answers_sha256"], row["answers_after_sha256"]
                 if reference is not None and digest != reference:
                     raise RuntimeError("URI answers changed with the worker count")
                 reference = digest

@@ -493,12 +493,12 @@ class MemIndex:
     )
     _PA = ("l_text", "uri")
 
-    def save(self, path: str | Path, fingerprint: dict) -> None:
+    def save(self, path: str | Path, fingerprint: dict, fields: Sequence[str] = _NP + _PA) -> None:
         path = Path(path)
         path.mkdir(parents=True, exist_ok=True)
-        for name in self._NP:
+        for name in (n for n in self._NP if n in fields):
             np.save(path / f"{name}.npy", getattr(self, name))
-        for name in self._PA:
+        for name in (n for n in self._PA if n in fields):
             arr = getattr(self, name)
             with (
                 pa.OSFile(str(path / f"{name}.arrow"), "wb") as f,
@@ -519,10 +519,13 @@ class MemIndex:
         fp = path / "fingerprint.json"
         if not fp.exists() or json.loads(fp.read_text()) != fingerprint:
             return None
-        kw = {
-            name: np.load(path / f"{name}.npy", mmap_mode="r" if mmap else None) for name in cls._NP
-        }
-        for name in cls._PA:
+        return cls(**cls.load_fields(path, cls._NP + cls._PA, mmap))
+
+    @classmethod
+    def load_fields(cls, path: Path, names: Sequence[str], mmap: bool) -> dict:
+        mode = "r" if mmap else None
+        kw: dict = {n: np.load(path / f"{n}.npy", mmap_mode=mode) for n in cls._NP if n in names}
+        for name in (n for n in cls._PA if n in names):
             src = (
                 pa.memory_map(str(path / f"{name}.arrow"))
                 if mmap
@@ -532,7 +535,7 @@ class MemIndex:
             col = table.column("v")
             # combine_chunks() copies even a single chunk; chunk(0) stays zero-copy on the map
             kw[name] = col.chunk(0) if col.num_chunks == 1 else col.combine_chunks()
-        return cls(**kw)
+        return kw
 
     def prewarm(self) -> float:
         """Touch every page of the (mapped) arrays; returns seconds. See ``prewarm``."""
