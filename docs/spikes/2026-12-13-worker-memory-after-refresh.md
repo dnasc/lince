@@ -1,11 +1,14 @@
 # Worker memory after a refresh
 
 Does an incremental refresh exhaust host memory with four mapped Rust workers on Wikidata5M?
-Status: protocol, 2026-12-13, #55.
+All three groups passed the refresh; the lowest host memory reading was 27% available.
+Status: measured, 2026-12-13, #55.
 
 ## Setup
 
-The memory sweep runs Config A with the native Rust batch backend. The worker counts run in order.
+Measured on arm64 macOS 27.2.1 (16 GiB), Python 3.12.14, with serving code at `14424cc`
+and the scratch-isolated harness at `5d300de`. The Wikidata5M snapshot held 4,818,311 entities
+at version 0 (the shared index fingerprint). The memory sweep runs Config A with the native Rust batch backend. The worker counts run in order.
 Each group reads one APFS scratch clone of Wikidata5M and its artefacts. Each worker listens on
 its own loopback port so the harness can verify one native batch result per PID before and after
 the refresh. The mutation adds an alias to an existing item and publishes its dense patch. The
@@ -27,6 +30,33 @@ uv run --no-sync python bench/refresh_worker_memory.py \
 The report stores RSS and macOS physical footprint separately for each worker at both stages.
 RSS includes shared resident mappings. Compare the per-worker physical footprint and the minimum
 host headroom as separate quantities. The memory guard starts after scratch preparation and
-continues from worker startup through the refreshed batch. A group stops when the host reaches
-20% available memory or when memory sampling fails. The report preserves completed measurements
-and the reason a group stopped.
+continues from worker startup through the refreshed batch. A group stops when a host memory sample
+reads 20% available or lower, or when sampling fails. The report preserves completed measurements
+and the reason a group stopped. The batch probes initialise and refresh workers sequentially.
+The samples represent sequential rebuilds after one alias refresh and short batch probes on one
+host.
+
+## Measured
+
+The table shows per-worker ranges in GiB. Host headroom is the minimum sample for each group.
+[Raw results](../../bench/results/worker_memory_after_refresh.json) preserve the measurements by PID
+and the answer digest.
+
+| Workers | RSS before | RSS after | Footprint before | Footprint after | Lowest host headroom |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 2.76 | 0.96 | 0.40 | 5.05 | 28% |
+| 2 | 4.48–4.51 | 0.02–1.18 | 0.36–0.39 | 4.82–5.02 | 28% |
+| 4 | 3.74–3.78 | 0.01–0.98 | 0.36–0.39 | 4.58–4.79 | 27% |
+
+Each group published one densely encoded row and zero FastRP row changes. All workers served
+version 0 before the refresh and version 1 after it. All three groups returned the same URI
+digest on both versions and retained the same worker processes throughout. The lowest host sample
+was 7 percentage points above the 20% threshold for switching to versioned mmap.
+
+## Claim check
+
+| Claim | Reported | Checked | Status | Source |
+|---|---|---|---|---|
+| All worker counts finished | 1, 2 and 4 | All three groups have two complete PID samples | Confirmed | Raw results, `workers`, `before`, `after` |
+| After-refresh row changes | Dense 1, FastRP 0 | Same nested counts for all groups | Confirmed | Raw results, `refresh.refresh` |
+| URI parity across stages and counts | One digest | Each round checks before vs. after; the three digests agree | Confirmed | Raw results, `answers_sha256` |
