@@ -5,6 +5,25 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-14: The DBpedia profile needs derived altLabels and transitive types
+
+Status: active
+
+Finding (#25): a KB built from the DBpedia 2016-10 English dump files as published does not
+reproduce the `classic` DBpedia profile. Two inputs must be added at ingest: the `rdfs:label` of
+each redirect and disambiguation page as a `skos:altLabel` of its target (the fuzzy candidate
+search reads only `altLabel`s when not on Wikidata), and `instance_types_transitive_en`, because
+`instance_types_en` holds only the most specific class and the type whitelist names
+superclasses (`dbo:Organisation`, `dbo:Person`, `dbo:Place`). KORE50 HITS over all 144 mentions:
+0.264 with both, 0.090 with the `altLabel`s but no transitive types, 0.014 with neither
+(`bench/results/kore50_dbpedia_full_{hits,notrans_hits,noalt_notrans_hits}_k0.json`; recipe and
+commands in `docs/spikes/2026-12-14-dbpedia-full-dump.md`). The removed SPARQL subset script
+derived both implicitly. Shipping the recipe as an adapter is #150.
+
+Reopen if: the candidate search starts reading `rdfs:label`s of redirect or disambiguation pages
+directly, the whitelist check walks the ontology hierarchy, or a later DBpedia release ships
+surface forms and transitive types in the files the profile already loads.
+
 ## 2026-12-14: A fine-type refresh publishes only touched rows, unless a touched entity is a class
 
 Status: active
