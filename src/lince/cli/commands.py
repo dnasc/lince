@@ -348,14 +348,15 @@ def serve(args) -> None:
 
 def _serve_kb_settings(args) -> Settings:
     if args.model_card:
-        from lince.ranking.modelcard import check_card_kb, serving_settings
+        from lince.ranking.modelcard import check_card_kb, serving_card
 
         if args.writable or _overrides(args) or args.dense or args.dense_k or args.kge:
             raise SystemExit(
                 "error: --model-card requires read-only serving without ranking overrides"
             )
         try:
-            settings = serving_settings(args.model_card, args.card_root)
+            settings, root = serving_card(args.model_card, args.card_root)
+            print(f"model card: artefact paths resolve against {root}", file=sys.stderr)
             kb = _kb(args, read_only=True)
             try:
                 check_card_kb(args.model_card, kb.fingerprint(), args.allow_kb_mismatch)

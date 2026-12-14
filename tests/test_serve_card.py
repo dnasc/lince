@@ -74,7 +74,7 @@ def test_card_with_missing_artefacts_or_unknown_settings_is_refused(tmp_path):
 def test_card_root_override_for_a_card_copied_away(tmp_path, monkeypatch, caplog):
     from lince.ranking import modelcard
 
-    monkeypatch.setattr(modelcard, "_GIVEN_ROOTS", [])
+    monkeypatch.setattr(modelcard, "_GIVEN_ROOTS", set())
     assets = tmp_path / "assets"
     (assets / "data" / "kb" / "types").mkdir(parents=True)
     card = _card(tmp_path / "copied" / "r.cbm", type_path="data/kb/types")
@@ -87,6 +87,8 @@ def test_card_root_override_for_a_card_copied_away(tmp_path, monkeypatch, caplog
     assert s.type_path == str(assets / "data" / "kb" / "types")
     assert f"resolve against {assets}" in caplog.text
     check_model_card(str(tmp_path / "copied" / "r.cbm"), ("a",), s)
+    serving_settings(str(card), str(assets))
+    assert {assets} == modelcard._GIVEN_ROOTS
 
 
 @pytest.mark.parametrize(
@@ -147,7 +149,7 @@ def _standalone(toy, root: Path, **card_changes) -> Path:
     return kb_dir / "ranker.cbm.json"
 
 
-def test_serve_refuses_a_card_trained_on_another_kb(toy, tmp_path, monkeypatch, caplog):
+def test_serve_refuses_a_card_trained_on_another_kb(toy, tmp_path, monkeypatch, caplog, capsys):
     import uvicorn
 
     from lince.cli.main import main
@@ -164,6 +166,7 @@ def test_serve_refuses_a_card_trained_on_another_kb(toy, tmp_path, monkeypatch, 
     with caplog.at_level(logging.WARNING):
         main([*serve, "--allow-kb-mismatch"])
     assert ran and "served anyway" in caplog.text
+    assert f"artefact paths resolve against {tmp_path}" in capsys.readouterr().err
     monkeypatch.setenv("LINCE_KB", str(toy.kb_path))
     monkeypatch.setenv("LINCE_MODEL_CARD", card)
     with pytest.raises(ValueError, match="KB differs from training"):
@@ -259,7 +262,9 @@ def test_spawned_workers_serve_a_card_from_another_cwd_on_a_read_only_mount(toy,
         _wait_ready(server, base, log)
         documents = [{"text": t} for t in texts]
         pids = set()
-        for _ in range(60):  # fresh connections until both workers have answered
+        deadline = time.monotonic() + 60
+        while len(pids) < 2 and time.monotonic() < deadline:
+            # a fresh connection each round; which worker accepts it is up to the kernel
             with httpx.Client(base_url=base, timeout=30) as c:
                 singles = [c.post("/disambiguate", json=d) for d in documents]
                 batch = c.post("/disambiguate/batch", json={"documents": documents})
@@ -267,8 +272,7 @@ def test_spawned_workers_serve_a_card_from_another_cwd_on_a_read_only_mount(toy,
                 assert _items([r.json() for r in singles]) == want
                 assert _items(batch.json()["results"]) == want
                 pids |= {int(r.headers["X-Test-Worker"]) for r in (*singles, batch)}
-            if len(pids) == 2:
-                break
+            time.sleep(0.05)
         assert len(pids) == 2 and server.pid not in pids, pids
         assert not (kb_dir / "ranker.model.json").exists()
     finally:

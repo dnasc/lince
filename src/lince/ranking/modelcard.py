@@ -88,13 +88,16 @@ def card_root(card_file: Path, stored: dict) -> Path | None:
 
 
 # roots given with --card-root: the prune card and check_model_card resolve against them too
-_GIVEN_ROOTS: list[Path] = []
+_GIVEN_ROOTS: set[Path] = set()
 
 
 def serving_settings(card_path: str, root: str | None = None) -> Settings:
-    """Serve a standalone ranker with the settings recorded in its model card.
+    return serving_card(card_path, root)[0]
 
-    Relative artefact paths resolve against ``root`` when given, else ``card_root``, never the
+
+def serving_card(card_path: str, root: str | None = None) -> tuple[Settings, Path]:
+    """The settings recorded in a standalone ranker's model card, and the directory its
+    relative artefact paths resolve against: ``root`` when given, else ``card_root``, never the
     working directory."""
     path = Path(card_path).absolute()
     model = path.with_suffix("")
@@ -113,7 +116,7 @@ def serving_settings(card_path: str, root: str | None = None) -> Settings:
         missing = [p for p in _used_paths(stored) if not (base / p).exists()]
         if missing:
             raise ValueError(f"{path}: artefacts {missing} are not under --card-root {base}")
-        _GIVEN_ROOTS.append(base)
+        _GIVEN_ROOTS.add(base)
     else:
         found = card_root(path, stored)
         if found is None:
@@ -126,7 +129,7 @@ def serving_settings(card_path: str, root: str | None = None) -> Settings:
     for k in PATH_SETTINGS:
         if isinstance(value := settings.get(k), str):
             settings[k] = str(base / value)
-    return Settings(**{**settings, "algorithm": "ranker", "model_path": str(model)})
+    return Settings(**{**settings, "algorithm": "ranker", "model_path": str(model)}), base
 
 
 def check_card_kb(card_path: str, fingerprint: dict, allow_mismatch: bool = False) -> None:

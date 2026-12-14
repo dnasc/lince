@@ -136,3 +136,9 @@ def test_refresh_scratch_isolates_both_models(benchmark, monkeypatch, tmp_path):
     relocated = Path(settings["prune_model_path"])
     assert relocated.is_relative_to(scratch) and relocated.read_bytes() == b"stage 1 model"
     assert Path(f"{relocated}.json").read_text() == prune_card.read_text()
+    # the Settings default graph_dir need not exist when graph_extra does not read it
+    original = source / "ranker.cbm.json"
+    original.write_text(json.dumps({"settings": {"graph_dir": "data/kb/graph", "graph_extra": []}}))
+    (tmp_path / "scratch2").mkdir()
+    card = benchmark.prepare_scratch(kb, original, tmp_path / "scratch2")
+    assert json.loads(card.read_text())["settings"]["graph_dir"] == "data/kb/graph"

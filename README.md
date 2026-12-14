@@ -115,7 +115,8 @@ LINCE_BATCH_ENGINE=rust lince --kb data/kb/wd5m.duckdb --wikidata serve \
 Relative artefact paths in the card resolve against the nearest of the card's directory and its
 parents that holds all of them (training runs from the repository root, so a card in `data/kb/`
 names `data/kb/...`), never against the working directory. For a card copied away from its
-artefacts, `--card-root DIR` (`LINCE_CARD_ROOT`) names that directory. In Docker, mount the same
+artefacts, `--card-root DIR` (`LINCE_CARD_ROOT`) names that directory. `lince serve` prints the
+directory it chose. In Docker, mount the same
 asset tree:
 
 ```bash

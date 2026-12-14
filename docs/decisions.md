@@ -53,7 +53,7 @@ rebuild. The rules are now:
 - **Settings.** Unknown settings are refused.
 - **Paths.** Relative paths resolve against the nearest of the card's directory and its parents that
   holds every artefact the card uses. `--card-root` (`LINCE_CARD_ROOT`) names another directory for a
-  card copied away from its artefacts. The chosen root is logged.
+  card copied away from its artefacts. `lince serve` prints the chosen root to stderr once.
 - **Export.** The JSON export is made once per process and model file version.
 
 Evidence: `tests/test_serve_card.py` spawns `lince serve --model-card --workers 2` from a directory
@@ -68,7 +68,14 @@ The #98 PR body cited a native and Docker comparison against in-process config D
 documents (5,614 mentions). Its output was never committed and it was not re-run here (it needs the
 Wikidata5M KB), so that comparison is not evidence for this decision.
 
-Reopen if deltas that only delete rows (version up, counts down) must be told apart from another KB.
+Limits of the version rule: the fingerprint is the version and row counts, not content. A KB
+re-ingested and then given one delta has a higher version than a card trained at version 0, so it is
+only warned about, not refused. A re-ingest with identical counts at the same version passes
+unnoticed.
+
+Reopen if deltas that only delete rows (version up, counts down) must be told apart from another KB,
+or if a re-ingest that keeps the version or the counts must be refused (that needs a content hash
+in the fingerprint).
 Also reopen if the parent-directory search picks the wrong root, which happens when two trees both
 hold every named artefact.
 
