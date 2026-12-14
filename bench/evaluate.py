@@ -3,8 +3,10 @@
     uv run python bench/evaluate.py data/kb/wd5m.duckdb data/corpus/kore50.ttl --wikidata
     (corpus may also be aida:testb / aida:testa / aida:train)
 
-Accuracy follows GERBIL's D2KB view restricted to mentions whose gold entity is
-in the KB ("in-KB accuracy"): correct / mentions with an in-KB gold.
+Two scores on the same predictions. In-KB accuracy: correct / mentions whose gold entity is
+in the linker's KB. GERBIL D2KB micro-F1 (``gerbil_d2kb``): every gold mention, NIL included,
+against the reference KB (Wikidata with ``--wikidata``, else the linker's KB), so a gold entity
+missing from the linker's KB counts as an error instead of leaving the denominator.
 """
 
 from __future__ import annotations
@@ -13,15 +15,72 @@ import argparse
 import json
 import statistics
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
 
 from lince.corpus.aida import read_aida
+from lince.corpus.format import read_corpus
 from lince.corpus.nif import read_nif
 from lince.kb.adapters import WIKIDATA
 from lince.kb.store import LABEL, Config, KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
+
+WIKIDATA_ENTITY = "http://www.wikidata.org/entity/"
+
+
+def _prf(tp: int, fp: int, fn: int) -> dict[str, float | int]:
+    p = tp / (tp + fp) if tp + fp else 0.0
+    r = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * p * r / (p + r) if p + r else 0.0
+    return {"tp": tp, "fp": fp, "fn": fn, "p": round(p, 4), "r": round(r, 4), "f1": round(f1, 4)}
+
+
+def gerbil_d2kb(pairs: Iterable[tuple[str | None, str | None]]) -> dict[str, dict]:
+    """GERBIL D2KB micro scores over one (gold, predicted) pair per gold mention.
+
+    ``None`` is NIL on both sides: a gold outside the reference KB, or a mention left unlinked.
+    GERBIL turns an unlinked mention into a NIL annotation, not a missing one, so ``micro`` has
+    one prediction per gold span and a mismatch is both a false positive and a false negative:
+    micro P = R = F1 = accuracy over all mentions. ``in_kb`` drops NIL annotations on both sides
+    and ``ee`` (emerging entities) keeps only them, as GERBIL's InKB and EE columns do.
+    """
+    micro, kb, ee = [0, 0, 0], [0, 0, 0], [0, 0, 0]
+    for gold, pred in pairs:
+        if gold == pred:
+            micro[0] += 1
+            (ee if gold is None else kb)[0] += 1
+            continue
+        micro[1] += 1
+        micro[2] += 1
+        if pred is not None:
+            kb[1] += 1
+        if gold is not None:
+            kb[2] += 1
+        if pred is None:
+            ee[1] += 1
+        if gold is None:
+            ee[2] += 1
+    return {"micro": _prf(*micro), "in_kb": _prf(*kb), "ee": _prf(*ee)}
+
+
+def reference_gold(gold: str | None, wikidata: bool, in_kb: set[str]) -> str | None:
+    """The gold as GERBIL sees it: an entity of the reference KB, or None (NIL)."""
+    if gold is None:
+        return None
+    if wikidata:
+        return gold if gold.startswith(WIKIDATA_ENTITY) else None
+    return gold if gold in in_kb else None
+
+
+def read_docs(corpus: str):
+    if corpus.startswith("aida:"):
+        return read_aida(corpus.split(":", 1)[1])
+    path = Path(corpus)
+    if path.is_dir() or path.suffix in (".jsonl", ".parquet") or path.name.endswith(".jsonl.gz"):
+        return read_corpus(path)
+    return read_nif(path)
 
 
 def pct(xs, q):
@@ -121,7 +180,7 @@ def main() -> None:
                 gold_map[g] = "http://www.wikidata.org/entity/" + q
 
     is_aida = args.corpus.startswith("aida:")
-    docs = read_aida(args.corpus.split(":", 1)[1]) if is_aida else read_nif(args.corpus)
+    docs = read_docs(args.corpus)
     all_gold = {gold_map.get(m.gold, m.gold) for d in docs for m in d.mentions if m.gold}
     in_kb = set(kb.ids(all_gold))
 
@@ -131,6 +190,7 @@ def main() -> None:
     n_all = sum(1 for d in docs for m in d.mentions if m.gold)
     lat, cand_ms, graph_ms, rank_ms, nodes, edges = [], [], [], [], [], []
     errors = []
+    pairs: list[tuple[str | None, str | None]] = []
     for d in docs:
         t = time.perf_counter()
         results, tr = dis.run(d)
@@ -142,6 +202,7 @@ def main() -> None:
         edges.append(tr.subgraph_edges)
         for r in results:
             g = gold_map.get(r.mention.gold, r.mention.gold)
+            pairs.append((reference_gold(g, args.wikidata, in_kb), r.uri))
             if g not in in_kb:
                 continue
             n += 1
@@ -168,6 +229,7 @@ def main() -> None:
         "accuracy": round(correct / n, 4) if n else None,
         "mentions_all": n_all,
         "accuracy_all_mentions": round(correct / n_all, 4) if n_all else None,
+        "gerbil_d2kb": gerbil_d2kb(pairs),
         "candidate_recall": round(gold_in_cands / n, 4) if n else None,
         "no_candidate": no_cand,
         "csr_load_s": round(load_s, 2),

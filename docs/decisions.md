@@ -36,6 +36,24 @@ Reopen if: a merge lands without the gate line or review, the repo gains a secon
 or a server-side guard (Actions, rulesets), or Dev Kit changes the merge contract.
 
 
+## 2026-12-14: GERBIL micro-F1 is reported next to in-KB accuracy; the OOD corpora's Wikidata mapping is regenerated, not tracked
+
+Status: active
+
+`bench/evaluate.py` and `bench/combo_eval.py acc` report GERBIL D2KB micro-F1 (with its InKB
+and EE columns) next to in-KB accuracy, so numbers compare with MAG and the DICE paper; the
+definition and the config D numbers are in `docs/spikes/2026-12-14-gerbil-micro-f1-ood.md`.
+In-KB accuracy stays the selection metric of the accuracy protocol. Unlike
+`data/corpus/gold_wikidata.tsv`, the title-to-QID mapping of MSNBC, AQUAINT, ACE2004 and RSS-500
+(`data/corpus/ood/title_qids.tsv`, 1420 titles) is not tracked: `scripts/prepare_ood_corpora.py`
+writes it once and reuses it, and the spike records its sha256 (`096cc261…86998`) so a number
+can be tied to the mapping that produced it. The same change fixes `titles_to_qids`, which
+credited only one of several requested titles redirecting to the same page (MSNBC unmapped
+golds 87 -> 75, AQUAINT 6 -> 0); `gold_wikidata.tsv` was not regenerated.
+
+Reopen if: an OOD number is used to choose a configuration (then the mapping must be tracked
+like `gold_wikidata.tsv`), or a second machine needs the same OOD numbers.
+
 ## 2026-12-13: Token frequencies remain a snapshot for SQL lookup planning
 
 Status: active
