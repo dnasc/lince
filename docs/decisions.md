@@ -5,7 +5,7 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
-## 2026-12-14: Agent merges pass the Dev Kit merge guard, pinned to one Dev Kit commit
+## 2026-12-14: Agent merges pass the Dev Kit merge guard, pinned with the planner to one commit
 
 Status: active (amends 2026-12-09 "main is guarded locally; PRs merge only after ci-local passes")
 
@@ -18,8 +18,8 @@ unresolved review threads and a favorable review of the exact head. The command 
 success status on the head; when Actions runs it wants ``Gate: `gh pr checks <N>` passed on
 <head>.`` instead. The rule had lived only in agent memory before
 this; the hook makes it hold for any agent session. The planner fetch moved to the same commit
-(its `plan_backlog.py` is byte-identical at `c0e8176` and `dc19eab`), so the repo pins one Dev Kit
-commit. `core@dev-kit` stays unpinned: it carries no merge rule.
+(its `plan_backlog.py` is byte-identical at `c0e8176` and `dc19eab`), so the plugin and the planner fetch pin
+the same Dev Kit commit. `core@dev-kit` stays unpinned: it carries no merge rule.
 
 Evidence: the requirements above are read from `check_review`, `check_gate` and `check_squash`
 in `guard_policy.py` at `dc19eab`. The 26 upstream merge cases and 4 smoke cases (a merge with a

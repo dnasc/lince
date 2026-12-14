@@ -45,9 +45,10 @@ follow `language` in `.github/flow.toml`. The owner chats in Portuguese.
   behind `main`, has a milestone, `Closes #N`, a `**State**` comment, no unresolved threads, and a
   favorable review of the exact head from a collaborator (not a bot): an approval from another
   login, or a comment review with the lines `Reviewed head: <sha>`, `Independent review: yes`
-  and `Verdict: ready to merge`. A later `Verdict: changes requested` blocks until a favorable
-  review of the new head. The command is `gh pr merge <N> --squash --delete-branch
-  --match-head-commit <sha> --subject "..." --body-file .tmp/squash.md`, run from this checkout.
+  and `Verdict: ready to merge`. A `Verdict: changes requested` blocks until the same reviewer
+  posts a favorable review of the new head. The command is
+  `gh pr merge <N> --squash --delete-branch --match-head-commit <sha> --subject "..."
+  --body-file .tmp/squash.md`, run from this checkout.
   While Actions is unavailable the body file holds ``Gate: `ci_local.py run <N>` passed on <sha>.``
   and the head needs a `ci-local` success status; when Actions runs, the line is
   ``Gate: `gh pr checks <N>` passed on <sha>.``
