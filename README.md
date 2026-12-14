@@ -35,7 +35,7 @@ make -C examples/toy_kg all      # build, prior, train, evaluate and serve a toy
 On your own graph:
 
 ```bash
-uv run lince build config.yaml                   # KB, descriptions, vectors, types, FastRP, manifest.json
+uv run lince build config.yaml                   # KB, descriptions, dense vectors, types, FastRP, manifest.json
 uv run lince prior build/kg train.jsonl          # p(e|m) from aliases + an annotated corpus
 uv run lince train build/kg train.jsonl --dev dev.jsonl
 uv run lince evaluate build/kg test.jsonl --profiles classic,fast
@@ -74,8 +74,8 @@ Diagrams, the versioned graph and fidelity to the Java AGDISTIS code:
 
 ## Serving
 
-The HTTP API has no authentication. Bind it to localhost or put it behind a proxy that
-authenticates.
+The HTTP API has no authentication: publish the port on localhost, as below; `-p 8080:8080`
+would publish it on every interface of the host.
 
 ### Docker
 
@@ -123,7 +123,7 @@ docker run --rm -p 127.0.0.1:8080:8080 -w /lince -v "$PWD/data:/lince/data:ro" \
   lince:dev --mmap
 ```
 
-Model-card serving is read-only. The card must sit next to its ranker file, and every artefact
+Standalone model-card serving is read-only. The card must sit next to its ranker file, and every artefact
 it names must be readable where the server runs.
 
 ## Repository map
