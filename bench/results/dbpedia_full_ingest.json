@@ -24,6 +24,22 @@
    "min_mem_free_pct": 29,
    "min_disk_free_gb": 17.0,
    "stopped": null
+  },
+  "tables": {
+   "entities": 15645174,
+   "labels": 21957199,
+   "label_tokens": 61305728,
+   "redirects": 7699476,
+   "disamb": 1537180,
+   "types": 36404675,
+   "edges": 27330468
+  },
+  "du_kib": {
+   "kb/dbp_full_2016-10.duckdb": 4587532,
+   "kb/dbp_full_2016-10.duckdb.index": 2118044,
+   "kb/dbp_full_2016-10.duckdb.csr": 164868,
+   "raw/dbpedia_2016-10/bz2": 647364,
+   "raw/dbpedia_2016-10/gz": 1020512
   }
  },
  "notrans": {
@@ -76,5 +92,15 @@
    "min_disk_free_gb": 27.7,
    "stopped": null
   }
+ },
+ "evaluation_guard": {
+  "note": "the six bench/evaluate.py runs on the final KB, sequential, one lock",
+  "rc": 0,
+  "lock_wait_s": 0.0,
+  "wall_s": 15.2,
+  "peak_rss_mb": 3050,
+  "min_mem_free_pct": 59,
+  "min_disk_free_gb": 32.4,
+  "stopped": null
  }
 }

@@ -83,18 +83,18 @@ Accuracy on AIDA testb in any file here is superseded by config D, 90.11 ± 0.35
 | `kore50_dbpedia_hits_k0.json` | Java-equivalent HITS on the DBpedia SPARQL subset | 2026-12-08 (`c777c67`) | `docs/spikes/2026-12-08-java-equivalent-accuracy.md` |
 | `kore50_dbpedia_pagerank_k0.json` | PageRank on the DBpedia subset | 2026-12-08 (`c777c67`) | same |
 | `kore50_dbpedia_coherence_k0.json` | coherence on the DBpedia subset | 2026-12-08 (`c777c67`) | not written up |
-| `kore50_dbpedia_full_hits_k0.json` | hits on the full DBpedia 2016-10 dump, KORE50 | 2026-12-14 | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
-| `kore50_dbpedia_full_pagerank_k0.json` | pagerank on the full DBpedia 2016-10 dump, KORE50 | 2026-12-14 | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
-| `kore50_dbpedia_full_coherence_k0.json` | coherence on the full DBpedia 2016-10 dump, KORE50 | 2026-12-14 | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
-| `kore50_dbpedia_full_notrans_hits_k0.json` | hits on the full dump without transitive types (ablation), KORE50 | 2026-12-14 | same |
-| `kore50_dbpedia_full_notrans_pagerank_k0.json` | pagerank on the full dump without transitive types (ablation), KORE50 | 2026-12-14 | same |
-| `kore50_dbpedia_full_notrans_coherence_k0.json` | coherence on the full dump without transitive types (ablation), KORE50 | 2026-12-14 | same |
-| `kore50_dbpedia_full_noalt_notrans_hits_k0.json` | HITS on the full dump without derived altLabels or transitive types (ablation), KORE50 | 2026-12-14 | same |
-| `reuters128_dbpedia_full_hits_k0.json` | hits on the full DBpedia 2016-10 dump, Reuters-128 | 2026-12-14 | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
-| `reuters128_dbpedia_full_pagerank_k0.json` | pagerank on the full DBpedia 2016-10 dump, Reuters-128 | 2026-12-14 | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
-| `reuters128_dbpedia_full_coherence_k0.json` | coherence on the full DBpedia 2016-10 dump, Reuters-128 | 2026-12-14 | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
-| `reuters128_dbpedia_full_notrans_hits_k0.json` | hits on the full dump without transitive types (ablation), Reuters-128 | 2026-12-14 | same |
-| `reuters128_dbpedia_full_notrans_pagerank_k0.json` | pagerank on the full dump without transitive types (ablation), Reuters-128 | 2026-12-14 | same |
-| `reuters128_dbpedia_full_notrans_coherence_k0.json` | coherence on the full dump without transitive types (ablation), Reuters-128 | 2026-12-14 | same |
-| `reuters128_dbpedia_full_noalt_notrans_hits_k0.json` | HITS on the full dump without derived altLabels or transitive types (ablation), Reuters-128 | 2026-12-14 | same |
-| `dbpedia_full_ingest.json` | ingest size, time, peak memory and disk of the three full-dump KB builds (not written by `evaluate.py`) | 2026-12-14 | same |
+| `kore50_dbpedia_full_hits_k0.json` | HITS on the full DBpedia 2016-10 dump, KORE50 | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
+| `kore50_dbpedia_full_pagerank_k0.json` | PageRank on the full DBpedia 2016-10 dump, KORE50 | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
+| `kore50_dbpedia_full_coherence_k0.json` | Coherence on the full DBpedia 2016-10 dump, KORE50 | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
+| `kore50_dbpedia_full_notrans_hits_k0.json` | HITS on the full dump without transitive types (ablation), KORE50 | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
+| `kore50_dbpedia_full_notrans_pagerank_k0.json` | PageRank on the full dump without transitive types (ablation), KORE50 | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
+| `kore50_dbpedia_full_notrans_coherence_k0.json` | Coherence on the full dump without transitive types (ablation), KORE50 | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
+| `kore50_dbpedia_full_noalt_notrans_hits_k0.json` | HITS on the full dump without derived altLabels or transitive types (ablation), KORE50 | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
+| `reuters128_dbpedia_full_hits_k0.json` | HITS on the full DBpedia 2016-10 dump, Reuters-128 | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
+| `reuters128_dbpedia_full_pagerank_k0.json` | PageRank on the full DBpedia 2016-10 dump, Reuters-128 | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
+| `reuters128_dbpedia_full_coherence_k0.json` | Coherence on the full DBpedia 2016-10 dump, Reuters-128 | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
+| `reuters128_dbpedia_full_notrans_hits_k0.json` | HITS on the full dump without transitive types (ablation), Reuters-128 | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
+| `reuters128_dbpedia_full_notrans_pagerank_k0.json` | PageRank on the full dump without transitive types (ablation), Reuters-128 | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
+| `reuters128_dbpedia_full_notrans_coherence_k0.json` | Coherence on the full dump without transitive types (ablation), Reuters-128 | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
+| `reuters128_dbpedia_full_noalt_notrans_hits_k0.json` | HITS on the full dump without derived altLabels or transitive types (ablation), Reuters-128 | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
+| `dbpedia_full_ingest.json` | Ingest stats (rows, time, peak RSS, lowest free memory and disk) of the final full-dump KB and of the two ablation KBs; table row counts and `du` sizes of the final KB; peak RSS of the six evaluation runs (not written by `evaluate.py`) | 2026-12-14 (base `1ef1eca`) | `docs/spikes/2026-12-14-dbpedia-full-dump.md` |
