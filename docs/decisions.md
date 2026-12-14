@@ -5,6 +5,32 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-14: Agent merges pass the Dev Kit merge guard, pinned to one Dev Kit commit
+
+Status: active (amends 2026-12-09 "main is guarded locally; PRs merge only after ci-local passes")
+
+Both clients load `github-flow@lince-dev-kit` from Dev Kit commit `dc19eab` (#126). Its
+PreToolUse hook (`plugins/github-flow/runtime/guard_policy.py`) refuses `gh pr merge` unless the
+PR is open, mergeable, not behind `main`, has a milestone, `Closes #N`, a `**State**` comment, no
+unresolved review threads and a favorable review of the exact head. The command must use
+`--squash --match-head-commit <head> --body-file <file>`, and the file must contain
+``Gate: `ci_local.py run <N>` passed on <head>.`` The rule had lived only in agent memory before
+this; the hook makes it hold for any agent session. The planner fetch moved to the same commit
+(its `plan_backlog.py` is byte-identical at `c0e8176` and `dc19eab`), so the repo pins one Dev Kit
+commit. `core@dev-kit` stays unpinned: it carries no merge rule.
+
+Evidence: in the issue's State comment of 2026-12-14, the 26 upstream merge cases and 4 smoke
+cases against this repo's configuration passed with a fake `gh`; a merge with a successful
+`ci-local` status but no independent review was denied. Those runs live in Dev Kit, not here.
+
+Limits, accepted: the hook sees only commands an agent runs through its shell tool, so a terminal,
+the web UI or a client without the plugin bypasses it. Every account here is the owner's one `gh`
+login, so `Independent review: yes` is self-attested: the reviewer is a separate agent run, not a
+separate person or credential.
+
+Reopen if: a merge lands without the gate line or review, the repo gains a second reviewer login
+or a server-side guard (Actions, rulesets), or Dev Kit changes the merge contract.
+
 
 ## 2026-12-13: Token frequencies remain a snapshot for SQL lookup planning
 
