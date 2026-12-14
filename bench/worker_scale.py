@@ -100,6 +100,9 @@ def _signal_group(pid: int, sig: int) -> bool:
         os.killpg(pid, sig)
     except ProcessLookupError:
         return False
+    except PermissionError:
+        # #128 rerun: macOS answered EPERM to killpg(group, 0) while the group was exiting.
+        return True
     return True
 
 

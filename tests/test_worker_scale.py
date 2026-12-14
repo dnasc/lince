@@ -83,6 +83,25 @@ def test_worker_sweep_terminates_group_after_supervisor_exits(worker_scale, monk
     assert waits == [15]
 
 
+def test_worker_sweep_waits_while_the_group_refuses_signals(worker_scale, monkeypatch):
+    answers = iter([None, PermissionError(1, "exiting"), ProcessLookupError()])
+    signals = []
+
+    def killpg(pid, sig):
+        signals.append(sig)
+        answer = next(answers)
+        if answer is not None:
+            raise answer
+
+    leader = SimpleNamespace(pid=123, poll=lambda: 0, wait=lambda timeout: None)
+    monkeypatch.setattr(worker_scale.os, "killpg", killpg)
+    monkeypatch.setattr(worker_scale.time, "sleep", lambda _s: None)
+
+    worker_scale.stop(leader)
+
+    assert signals == [signal.SIGTERM, 0, 0]
+
+
 @pytest.mark.parametrize("sample", [RuntimeError("memory probe broke"), 15])
 def test_worker_sweep_rejects_failed_memory_monitor(worker_scale, monkeypatch, tmp_path, sample):
     sampled = threading.Event()
