@@ -113,6 +113,17 @@ def fold_descriptions(kb: KnowledgeBase, descriptions: str | Path) -> int:
     return tbl.num_rows
 
 
+def has_descriptions(kb: KnowledgeBase, descriptions: str | Path | None) -> bool:
+    return bool(
+        kb.con.cursor()
+        .execute(
+            f"""WITH {_merged_descriptions_sql(kb, descriptions, "uri")}
+            SELECT 1 FROM merged WHERE length(trim(text)) > 0 LIMIT 1"""  # noqa: S608 (constant SQL and escaped paths)
+        )
+        .fetchone()
+    )
+
+
 _TEAM_SPORT = (
     "football|soccer|cricket|rugby|baseball|basketball|hockey|handball|volleyball|polo|futsal|"
     "lacrosse|netball|hurling|gaelic|curling"
@@ -159,7 +170,7 @@ def write_team_flags(out: Path, flags: np.ndarray, card: dict) -> dict:
 
 
 def build_team_flags(
-    kb: KnowledgeBase, descriptions: str | Path, out: Path, key: str = "uri"
+    kb: KnowledgeBase, descriptions: str | Path | None, out: Path, key: str = "uri"
 ) -> dict:
     start = time.perf_counter()
     flags = np.zeros(kb.n_entities() + 1, dtype=np.uint8)

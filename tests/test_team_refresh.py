@@ -8,7 +8,7 @@ from lince.artefacts.build import build_team_flags
 from lince.artefacts.patches import team_flags
 from lince.core.document import Document
 from lince.engines.annotate import make_rust_engine
-from lince.engines.rust import VersionedEngine, annotate_args
+from lince.engines.rust import VersionedEngine, annotate_args, make_engine
 from lince.project.builder import build_project
 from lince.project.project import Project
 from lince.project.training import train_project
@@ -75,12 +75,26 @@ def test_team_flags_build_refresh_and_move(tmp_path):
     assert next(s.status for s in steps if s.name == "team") == "skipped"
     train, dev = (TOY / "corpus" / f"{s}.jsonl" for s in ("train", "dev"))
     train_project(p, train, dev, use=(), prior_folds=1, iterations=30, threads=2)
+    _exercise_team_path_override(p)
     shutil.copytree(p.root, tmp_path / "moved")
     p = Project.open(tmp_path / "moved")
     settings = p.settings("fast")
     assert settings.team_path == str(p.path("team"))
     assert "cand_is_team" in p.model_card("ranker")["features"]
     _exercise_refresh(p, settings, tmp_path)
+
+
+def _exercise_team_path_override(p):
+    settings = p.settings("fast", team_path=None)
+    kb = p.kb()
+    try:
+        make_engine(kb, model_path=settings.model_path, prune_model_path=settings.prune_model_path)
+        with pytest.raises(ValueError, match="was trained on features"):
+            p.disambiguator(kb, "fast", team_path=None).warm()
+        with pytest.raises(ValueError, match="team flag rule differs"):
+            make_rust_engine(p, kb, settings, None)
+    finally:
+        kb.close()
 
 
 def _exercise_refresh(p, settings, tmp_path):
@@ -129,5 +143,45 @@ def _exercise_refresh(p, settings, tmp_path):
         card.write_text(json.dumps({**json.loads(card.read_text()), "rule": "different"}))
         with pytest.raises(ValueError, match="team flag rule differs"):
             p.disambiguator(kb, "fast").warm()
+        with pytest.raises(ValueError, match="team flag rule differs"):
+            make_rust_engine(p, kb, settings, None)
     finally:
         kb.close()
+
+
+@pytest.mark.parametrize("fold_first", [False, True])
+def test_team_can_build_from_first_descriptions_in_delta(tmp_path, fold_first):
+    cfg = config(tmp_path, descriptions=False)
+    p, _ = build_project(cfg, tmp_path / "project", only=["team"])
+    assert not p.has("team")
+    patch = tmp_path / "club.nt"
+    predicate = p.config.predicates.description[0]
+    patch.write_text(
+        f'<{CLUB}> <{LABEL}> "Harbor FC" .\n'
+        f'<{CLUB}> <{predicate}> "A professional football club." .\n'
+    )
+    kb = p.kb(read_only=False)
+    try:
+        kb.apply_delta([patch])
+        entity = kb.ids([CLUB])[CLUB]
+    finally:
+        kb.close()
+    if fold_first:
+        p.refresh(full=True, log=lambda _: None)
+
+    p, steps = build_project(cfg, p.root, only=["team"])
+    assert next(s.status for s in steps if s.name == "team") == "built"
+    assert p.has("team")
+    assert team_flags(p.path("team"))[entity] == 1
+
+
+def test_team_flags_reopen_when_file_is_replaced(tmp_path):
+    path = tmp_path / "flags.npy"
+    np.save(path, np.array([0, 0], dtype=np.uint8))
+    old = team_flags(tmp_path)
+    replacement = tmp_path / "replacement.npy"
+    np.save(replacement, np.array([0, 1], dtype=np.uint8))
+    replacement.replace(path)
+
+    assert team_flags(tmp_path).tolist() == [0, 1]
+    assert old.tolist() == [0, 0]

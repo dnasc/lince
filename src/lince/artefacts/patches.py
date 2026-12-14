@@ -121,7 +121,7 @@ def patched(base, ids, rows, n) -> np.ndarray:
 _PAGERANK: dict[str, tuple[int, dict[int, float]]] = {}
 _LOCK = threading.Lock()
 _generation = 0
-_TEAM: dict[str, np.ndarray] = {}
+_TEAM: dict[str, tuple[tuple[int, int], np.ndarray]] = {}
 
 
 def generation() -> int:
@@ -137,10 +137,14 @@ def _bump() -> None:
 
 def team_flags(path: str | Path) -> np.ndarray:
     key = _key(path)
+    flags = Path(key) / "flags.npy"
     with _LOCK:
-        if key not in _TEAM:
-            _TEAM[key] = np.load(Path(key) / "flags.npy", mmap_mode="r")
-        return _TEAM[key]
+        stat = flags.stat()
+        identity = stat.st_dev, stat.st_ino
+        current = _TEAM.get(key)
+        if current is None or current[0] != identity:
+            current = _TEAM[key] = (identity, np.load(flags, mmap_mode="r"))
+        return current[1]
 
 
 def invalidate_team(path: str | Path) -> None:
