@@ -61,12 +61,16 @@ class RefreshedProject(Protocol):
 
     def refresh_version(self) -> int: ...
 
+    def full_version(self) -> int: ...
+
     def record_refresh(
         self, kb: KnowledgeBase, version: int, mode: str, threshold: float
     ) -> dict: ...
 
 
 def has_touched_log(kb, last: int, head: int) -> bool:
+    if last > head:
+        return False
     count = kb.con.execute(
         "SELECT count(DISTINCT version) FROM delta_touched WHERE version > ? AND version <= ?",
         [last, head],
@@ -279,6 +283,19 @@ def stale_fraction(kb, full_version: int, n: int) -> float:
     return k / max(n, 1)
 
 
+def full_reason(kb, last: int, head: int, full_version: int, n: int, threshold: float) -> str:
+    """Why rows touched between ``last`` and ``head`` cannot be refreshed incrementally ('' if they can)."""
+    if last > head:
+        # a KB restored from an older copy: no log covers the way back
+        return f"the artefacts describe version {last}, newer than the KB ({head})"
+    if not has_touched_log(kb, last, head):
+        return "delta predates the touched log"
+    frac = stale_fraction(kb, full_version, n)
+    if frac > threshold:
+        return f"{frac:.1%} of entities touched"
+    return ""
+
+
 def _refresh_team(out: Path, kb, desc: Path, touched: list[int], n: int) -> dict:
     old = np.load(out / "flags.npy", mmap_mode="r")
     flags = np.zeros(max(n + 1, len(old)), dtype=np.uint8)
@@ -338,9 +355,12 @@ class Refresher:
     def __call__(self, kb, version: int, n: int, touched: list[int]) -> tuple[dict, dict]:
         project = self.open_project()
         last = project.refresh_version()
+        # Past the threshold offline picks a full rebuild; online, that or a large catch-up would run
+        # for minutes under the write lock and time out the request, so it is left to the CLI.
+        reason = full_reason(kb, last, version, project.full_version(), n, self.threshold)
+        if reason:
+            raise ValueError(f"{reason}; run lince refresh --full")
         if last < version - 1:
-            if not has_touched_log(kb, last, version):
-                raise ValueError("delta predates the touched log; run lince refresh --full")
             touched = touched_since(kb, last, version)
         patch, info = refresh_rows(project.refresh_target(), kb, version, n, touched)
         meta = project.record_refresh(kb, version, "incremental", self.threshold)

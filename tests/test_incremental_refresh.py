@@ -195,6 +195,48 @@ def test_full_rebuild_is_chosen_when_the_log_has_a_gap_or_drift_is_high(work):
     assert out["mode"] == "full" and out["reason"] == "delta predates the touched log"
 
 
+def test_online_refresh_refuses_a_catch_up_past_the_threshold(work):
+    apply(work)
+    apply(work, f'<{R}x1> <{LABEL}> "Xis Um" .\n')
+    kb = work.kb(read_only=False, load_index=False)
+    app = create_app(kb, writable=True, disambiguator=_Null(), refresher=work.refresher(0.0001))
+    with TestClient(app) as c:
+        r = c.post("/kb/delta?refresh=true", content=f'<{R}x2> <{LABEL}> "Xis Dois" .\n')
+        rec = wait_job(c, r.json()["job_id"])
+    kb.close()
+    assert rec["status"] == "done" and rec["result"]["version"] == 3
+    err = rec["result"]["refresh"]["error"]
+    assert "of entities touched" in err and "lince refresh --full" in err
+    assert Project.open(work.root).derived_status()["artefacts_version"] == 0
+    out = work.refresh(threshold=0.0001, log=lambda _m: None)
+    assert out["mode"] == "full" and Project.open(work.root).derived_status()["current"] is True
+
+
+def test_artefacts_newer_than_a_restored_kb_need_a_full_refresh(work, tmp_path):
+    saved = tmp_path / "kb-before"
+    shutil.copytree(work.root / "kb", saved)
+    apply(work)
+    assert work.refresh(log=lambda _m: None)["mode"] == "incremental"
+    shutil.rmtree(work.root / "kb")
+    shutil.copytree(saved, work.root / "kb")
+    out = Project.open(work.root).refresh(log=lambda _m: None)
+    assert out["mode"] == "full" and out["reason"] == (
+        "the artefacts describe version 1, newer than the KB (0)"
+    )
+    assert Project.open(work.root).derived_status()["artefacts_version"] == 0
+    f = work.root / "delta.nt"
+    f.write_text(DELTA, encoding="utf-8")
+    proj = Project.open(work.root)
+    proj.manifest["refresh"]["version"] = 2
+    proj.save()
+    kb = proj.kb(read_only=False, load_index=False)
+    try:
+        res = kb.apply_delta([f], refresher=proj.refresher())
+    finally:
+        kb.close()
+    assert "newer than the KB (1)" in res["refresh"]["error"]
+
+
 def test_derived_status_reports_staleness_in_info(work):
     assert work.describe()["derived"]["current"] is True
     apply(work)

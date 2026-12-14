@@ -399,7 +399,7 @@ refresh rechecks only the touched entities and publishes the new flags with the 
   Models are not retrained. The refresh is **approximate** for entities whose neighbourhood changed, so the
   manifest tracks `stale_fraction`, the share of entities touched since the last full build.
   `lince refresh DIR` turns itself into a full rebuild when that share passes 5% (`--full-threshold`), when
-  a delta predates the touched log, or with `--full` (dense, FastRP, PageRank and types rebuilt from the
+  a delta predates the touched log, when the artefacts describe a newer version than the KB, or with `--full` (dense, FastRP, PageRank and types rebuilt from the
   whole KB, after folding delta descriptions into `descriptions.parquet`; FastRP vectors change, so retrain
   the ranker after a full rebuild). `lince info DIR` shows `derived`: the KB version, the version the
   artefacts describe, `current`, `stale_fraction` and `full_recommended`; the version log keeps a
@@ -409,8 +409,12 @@ refresh rechecks only the touched entities and publishes the new flags with the 
   refreshes the touched rows after the commit and publishes them in the same `v<N>.json` record as the delta,
   so every worker adopts the new version and its refreshed rows at once (see `docs/decisions.md`,
   2026-12-09, derived features). It also refreshes the rows touched by earlier pending deltas if their
-  touched logs are available. A failed refresh leaves the delta committed. The job result carries
-  `refresh: {"error": ...}` and `lince refresh DIR` repairs it later. If an older release marked a project
+  touched logs are available. It refuses where `lince refresh DIR` would pick a full rebuild: entities
+  touched since the last full build past the threshold (5%), a pending delta that predates the touched
+  log, or artefacts newer than the KB (a KB restored from an older copy). A rebuild or a large catch-up
+  would run for minutes under the write lock, so the online path does not attempt it. A failed or refused
+  refresh leaves the delta committed. The job result carries `refresh: {"error": "...; run lince refresh
+  --full"}` and `lince refresh DIR` repairs it later. If an older release marked a project
   current after skipping a pending delta, run `lince refresh DIR --full` once to rebuild the artefacts.
   Without an online refresh, run `lince refresh DIR` and restart the workers to serve the updated artefacts.
   Writing the files costs O(artefact size) when the entity count grows, so for big KBs batch deltas.

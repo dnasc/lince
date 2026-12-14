@@ -308,6 +308,10 @@ class Project:
         version = self.manifest.get("refresh", {}).get("version")
         return self.built_version() if version is None else version
 
+    def full_version(self) -> int:
+        """KB version of the last full build or rebuild; ``stale_fraction`` counts from it."""
+        return self.manifest.get("refresh", {}).get("full_version", 0)
+
     def built_version(self) -> int:
         """KB version the artefacts were last built or refreshed for, by their fingerprints."""
         return min(

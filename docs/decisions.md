@@ -5,6 +5,29 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-14: An online refresh refuses what the offline refresh would rebuild in full
+
+Status: active (amends 2026-12-09 "Derived features are refreshed for the touched entities, approximately, with a bounded staleness")
+
+`Refresher` (the `apply_delta` hook behind `lince delta --refresh` and `POST /kb/delta?refresh=true`)
+now applies the same rule as `plan_refresh` (`artefacts.refresh.full_reason`): entities touched since
+the last full build past the threshold (5%), a pending delta without a touched log, or artefacts that
+describe a newer version than the KB. In those cases it raises instead of refreshing, so the delta
+commits, the job result carries `refresh.error` ending in `run lince refresh --full`, and the
+watermark stays where it was. It does not run the full rebuild itself: that work holds the write lock
+and the KB file lock inside the request, and a catch-up over a 30% backlog re-encodes dense vectors,
+FastRP, PageRank and fine types for all of it (issue #130). Before this, the online path skipped the
+threshold, and both paths treated artefacts newer than the KB (`last > head`) as logged with nothing
+touched, so they recorded an incremental refresh that changed no rows.
+
+Evidence: `uv run pytest tests/test_incremental_refresh.py -k "threshold or restored"`. On the old
+code, the online test fails with `KeyError: 'error'` (the catch-up ran) and the restored-KB test with
+`'incremental' == 'full'`. Both pass with the change.
+
+Reopen if: online callers need the rebuild to happen without an operator (run it as a background
+job with its own lock), or the 5% threshold changes (see the 2026-12-09 entry).
+
+
 ## 2026-12-14: Agent merges pass the Dev Kit merge guard, pinned with the planner to one commit
 
 Status: active (amends 2026-12-09 "main is guarded locally; PRs merge only after ci-local passes")
