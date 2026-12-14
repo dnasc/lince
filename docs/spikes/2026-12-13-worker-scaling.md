@@ -46,3 +46,5 @@ memory samples, response hash and HTTP latency percentiles.
 | Four workers at 16 clients | 115.7–153.6 docs/s | 115.7 in round 1, 153.6 in round 2 | Confirmed | Raw results, worker 4 level 16 |
 | Four-worker host memory minimum | 35% | 35% and 39% | Confirmed | Raw results, `min_memory_free_pct` |
 | Same predicted URIs at each setting | 6 runs with one shared hash | One distinct hash, with concurrency parity checked in the harness | Confirmed | Raw results, `answers_sha256` |
+
+The post-refresh experiment uses the [worker-memory protocol](2026-12-13-worker-memory-after-refresh.md).
