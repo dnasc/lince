@@ -24,7 +24,8 @@ Accuracy on AIDA testb in any file here is superseded by config D, 90.11 ± 0.35
 | file | question | date (commit) | written up |
 |---|---|---|---|
 | `ood_gerbil_wd5m_D.json` | config D (seeds 0-2): in-KB accuracy and GERBIL D2KB micro-F1 on KORE50, Reuters-128, MSNBC, AQUAINT, ACE2004, RSS-500 (`bench/combo_eval.py acc`) | 2026-12-14 | [GERBIL micro-F1 OOD](../../docs/spikes/2026-12-14-gerbil-micro-f1-ood.md) |
-| `worker_scale.json` | mapped Wikidata5M HTTP service at 1, 2 and 4 workers | 2026-12-13 | [Worker scaling](../../docs/spikes/2026-12-13-worker-scaling.md) |
+| `worker_scale.json` | mapped Wikidata5M HTTP service at 1, 2 and 4 workers; superseded by `worker_scale_guarded.json` (no proof the workers mapped the shared index) | 2026-12-13 (`7a3d851`) | [Worker scaling](../../docs/spikes/2026-12-13-worker-scaling.md) |
+| `worker_scale_guarded.json` | config D HTTP service at 1, 2 and 4 workers, each worker proven to map the shared index; commit, KB fingerprint, host and load recorded | 2026-12-14 (`6fb6554`) | [Worker scaling, guarded rerun](../../docs/spikes/2026-12-14-worker-scaling-guarded.md) |
 | `worker_memory_after_refresh.json` | Rust worker RSS and footprint before and after a Wikidata5M refresh | 2026-12-13 (`5d300de`) | `docs/spikes/2026-12-13-worker-memory-after-refresh.md` |
 | `worker_memory_after_refresh_config_d.json` | config D, concurrent rebuilds, footprint before and after the shared fold | 2026-12-14 (`a61e01d` + #127) | `docs/spikes/2026-12-14-worker-memory-after-refresh-config-d.md` |
 | `synth_scale.json` | seeded KG build, startup, Rust throughput and delta performance, including host limits | 2026-12-11 | [Synthetic KG scale](synth_scale.md) |

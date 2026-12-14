@@ -2,7 +2,9 @@
 
 Can a single shared Wikidata5M index support four HTTP workers on the 16 GiB host?
 All three worker counts ran. Four workers ranged from 115.7 to 153.6 docs/s at 16 clients.
-Status: measured, 2026-12-13, #28.
+Status: superseded by [the guarded rerun](2026-12-14-worker-scaling-guarded.md) (#128). Measured
+2026-12-13, #28, before the harness checked the shared index (#119); nothing here shows the
+workers mapped it.
 
 ## Setup
 
@@ -10,7 +12,8 @@ Status: measured, 2026-12-13, #28.
 - Read-only serving and `--mmap` in all conditions, one numerical thread per worker and sequential worker groups under the same KB lock. The harness calls the existing HTTP load probe in `bench/load_test.py`.
 - Two rounds in opposite orders. Each worker group warms on 32 requests and runs the full corpus with 1, 4 and 16 clients. The harness waits for every worker startup and verifies a common SHA-256 of predicted URIs across concurrency levels and worker counts.
 - Pre-start one-minute load averages ranged from 1.95 to 4.49, compared with about 17 in the earlier spike. The runs used the same laptop under light background activity. The startup ramp from the preceding worker group can contribute to the load average.
-- The harness samples the macOS `memory_pressure -Q` free percentage roughly once a second and stops the process group below 20%. This measures host headroom. RSS sums would double-count shared mapped pages.
+- The harness samples the macOS `memory_pressure -Q` free percentage roughly once a second and stops the process group when free memory is at or below 20% (`available <= minimum` in
+  `run_server`). This measures host headroom. RSS sums would double-count shared mapped pages.
 
 For reruns, prepare current `data/kb/wd5m.duckdb.index/` and `data/kb/wd5m.duckdb.csr/` snapshots
 under the same KB lock. The harness checks that both can be mapped before launching each group and
