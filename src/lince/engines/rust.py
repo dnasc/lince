@@ -131,6 +131,13 @@ def make_engine(
     """
     import lince_core
 
+    ranker_card = (
+        json.loads(Path(model_path + ".json").read_text()) if model_path is not None else {}
+    )
+    card_set = ranker_card.get("settings", {})
+    if card_set.get("prune_max") is not None:
+        raise ValueError("adaptive pruning (prune_max) runs in Python only")
+
     idx = kb.index
     if idx is None:
         raise ValueError("load the index first (kb.load_index())")
@@ -151,15 +158,11 @@ def make_engine(
         arrays["dense_has"] = np.ascontiguousarray(dense.has, dtype=np.bool_)
         settings["model_dir"] = str(model_dir)
     if model_path is not None:
-        cards = {}
-        for key, path in (("ranker", model_path), ("prune", prune_model_path)):
-            if path is not None:
-                cards[key] = json.loads(Path(path + ".json").read_text())
         # the card's feature list fixes the column order; the engine refuses names it cannot compute
-        settings["ranker_features"] = list(cards["ranker"]["features"])
-        if "prune" in cards:
-            settings["prune_features"] = list(cards["prune"]["features"])
-        card_set = cards["ranker"].get("settings", {})
+        settings["ranker_features"] = list(ranker_card["features"])
+        if prune_model_path is not None:
+            prune_card = json.loads(Path(prune_model_path + ".json").read_text())
+            settings["prune_features"] = list(prune_card["features"])
         dc = card_set.get("doc_context", False) if doc_context is None else doc_context
         settings["doc_context"] = bool(dc)
         given = {"team_path": team_path, "gnn_path": gnn_path, "type_path": type_path}

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from lince.core.document import Document
 from lince.core.env import BatchEnv
 from lince.core.settings import Settings
+from lince.engines.rust import make_engine
 from lince.features.cache import FeatureStore
 from lince.kb.store import KnowledgeBase
 from lince.project.config import TrainConfig
@@ -101,6 +102,8 @@ def test_train_card_and_serve_adaptive_project(project, tmp_path):  # noqa: F811
         assert project_batch_engine(p, kb, "fast", s, limits=BatchEnv(batch_engine="auto")) is None
         with pytest.raises(ProjectError, match="adaptive pruning"):
             project_batch_engine(p, kb, "fast", s, limits=BatchEnv(batch_engine="rust"))
+        with pytest.raises(ValueError, match="adaptive pruning"):
+            make_engine(kb, model_path=s.model_path, prune_model_path=s.prune_model_path)
         app = create_app(kb, disambiguator=dis, writable=False)
         with TestClient(app) as client:
             response = client.post(
