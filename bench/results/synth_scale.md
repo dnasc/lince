@@ -1,8 +1,10 @@
 # Synthetic KG scale on a 16 GiB host
 
 How large can a generated KG get on this host, and what drives the cost at fixed entity count?
-The full pipeline ran at 5M. At 20M, the build reached the DuckDB spill budget.
-Status: benchmark for #92, 2026-12-11. The results cover the project fast profile with lexical retrieval, coarse typing and a trained ranker.
+The full pipeline ran at 5M. At 20M, the build hit the run's own `--duckdb-temp 30GB` spill cap
+(27.9 GiB) at 4.34 GiB RSS. Free disk was then 10.95 GiB, within 1 GiB of the run's 10 GiB reserve,
+so the run does not separate a cap that was too small from a disk that was too small.
+Status: benchmark for #92, 2026-12-11; corrected 2026-12-14, #132. The results cover the project fast profile with lexical retrieval, coarse typing and a trained ranker.
 
 ## Setup and commands
 
@@ -64,13 +66,22 @@ Each cell is apply / refresh / engine pickup in ms. These are three successive d
 
 At 1M, lowering the degree exponent nearly tripled the stored graph edges and raised build time from 20.0 to 30.7 s. With the base graph size and four times as many entities per shared name, Python's single-document median rose from 1.76 to 2.15 ms and warm Rust batch throughput fell from 21.6k to 14.7k docs/s in heap mode. That condition also trained a prune model, whereas the five-entity condition stayed within the configured prune width. Its throughput therefore includes the cost of pruning. The different mention texts and candidates are part of the variant.
 
-Mapped prewarm reduced startup time in both base sizes in these runs. It left startup peak RSS close to heap mode. A fresh process can still see files in the operating system's cache. Repeats within a process measure warm variability. All documents have four mentions, so they do not measure the many-mention per-document memory behavior in [#80](https://github.com/dnasc/lince/issues/80).
+Heap and mapped modes are each one process per size in the table, plus one earlier process
+(`base-1m-heap`, `base-5m-mmap` and so on in the JSON). At 1M, mapped startup was 0.241 and 0.235 s
+against 0.250 and 0.239 s in heap mode; at 5M, 0.679 and 0.591 s against 0.836 and 0.714 s. At both
+sizes the heap-minus-mapped gap (1M 0.009 and 0.003 s, 5M 0.157 and 0.123 s) is comparable to the
+spread between two processes of one mode (1M up to 0.011 s, 5M up to 0.122 s), so these runs do not
+show that prewarm changes startup time. Warm Rust batch throughput (median of three passes) per
+process: 1M heap 21,575 and 22,569 docs/s, mapped 18,867 and 22,345; 5M heap 17,251 and 21,855,
+mapped 17,733 and 21,101. The heap-minus-mapped gap changes sign (+2,708, +224, −482, +754) and
+is smaller than the spread between two processes of one mode (up to 4,604 docs/s), so the table
+does not rank heap against mapped throughput. Mapped mode left startup peak RSS close to heap mode. A fresh process can still see files in the operating system's cache. Repeats within a process measure warm variability. All documents have four mentions, so they do not measure the many-mention per-document memory behavior in [#80](https://github.com/dnasc/lince/issues/80).
 
-## Host limits
+## Configured limits at 20M and 50M
 
-The 20M generator produced 19.69 GiB of N-Triples in 344.6 s at 0.06 GiB peak RSS. Its build uses two DuckDB threads, a 5 GB DuckDB memory limit and a 30 GB spill cap. The phase watchdog reserves 10 GiB of free space and stops at 8 GiB process peak RSS. These are workload bounds for this 16 GiB host.
+The 20M generator produced 19.69 GiB of N-Triples in 344.6 s at 0.06 GiB peak RSS. Its build used two DuckDB threads, a 5 GB DuckDB memory limit and a 30 GB spill cap (`--duckdb-temp 30GB`). The phase watchdog reserves 10 GiB of free space and stops at 8 GiB process peak RSS. These are bounds chosen for the run, not measured limits of this 16 GiB host.
 
-The 20M build stopped after 430.3 s while inserting derived rows in DuckDB. DuckDB reported an `OutOfMemoryException` for a 64 KiB block it could no longer spill. The error identifies the full temporary spill budget, 27.9 GiB out of 27.9 GiB as DuckDB reports it. The process peaked at 4.34 GiB RSS, and the filesystem's lowest sampled free space was 10.95 GiB. The build reached the storage boundary before the RSS guard. Training, serving and delta phases require the built KB and did not run at that size.
+The 20M build stopped after 430.3 s while inserting derived rows in DuckDB. DuckDB reported an `OutOfMemoryException` for a 64 KiB block it could no longer spill: 27.9 GiB of 27.9 GiB used, which is the 30 GB cap the run set (`max_temp_directory_size`), not a full disk. The process peaked at 4.34 GiB RSS, below the 8 GiB guard, and the filesystem's lowest sampled free space was 10.95 GiB. The cap triggered first, but free disk was within 1 GiB of the 10 GiB reserve the watchdog enforces, so a larger cap would have reached that reserve almost at once. The run therefore shows that 20M needs more than a 30 GB spill budget with these settings, and does not separate a cap that was too small from a disk that was too small. Training, serving and delta phases require the built KB and did not run at that size.
 
 The 50M run stopped at preflight. Ten times the 5M source and final project sizes is an estimated 93.4 GiB even before transient spill. The volume had 59.5 GiB available before the 20M attempt. This estimate uses the same uncompressed N-Triples input and stock project build.
 
@@ -85,4 +96,7 @@ The 50M run stopped at preflight. Ten times the 5M source and final project size
 | Degree variation raises edge count | 3.38M to 10.09M | 3,378,645 to 10,089,347 | Confirmed | `base-1m-build`, `high-degree-1m-build` |
 | 5M +20k delta | 878 / 2,901 / 2,072 ms | Apply / refresh / pickup, version 3 | Confirmed | `base-5m-delta` |
 | 20M stops during build spill | 27.9 GiB spill, 4.34 GiB RSS | DuckDB error string and RSS | Confirmed | `base-20m-build.failed` |
+| 20M failure is a host limit | "Host limits" (original heading) | `duckdb_temp` 30GB = 27.9 GiB, the cap in the error, triggered first; minimum free disk 11,755,520,000 bytes (10.95 GiB), within 1 GiB of `min_free_gib` 10 | Not separable, corrected: cap or disk | `base-20m-build.failed` |
+| Mapped prewarm lowers startup | Both base sizes (original text) | Gaps 1M 0.009/0.003 s, 5M 0.157/0.123 s; process spread 1M up to 0.011 s, 5M up to 0.122 s | Not shown, corrected | `replicate-*-heap/mmap`, `base-*-heap/mmap` |
+| Heap vs mapped throughput | Table order | Gap +2,708/+224/−482/+754 docs/s; two processes of one mode differ by up to 4,604 | Within noise | `batch_docs_per_s` of the same runs |
 | 50M estimate exceeds available storage | 93.4 GiB vs 59.5 GiB | 100,323,474,950 vs 63,897,600,000 bytes | Confirmed estimate | `50m_preflight` |
