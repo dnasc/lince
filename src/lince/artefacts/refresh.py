@@ -8,7 +8,8 @@ each per-entity artefact in line with the KB:
 * coarse types: recomputed from the type facts (set-based, over all types: a class whose
   superclass changed affects its instances); only the rows that differ are published.
 * fine types: rows of the touched entities over the vocabulary frozen at build time (the typer
-  is trained on it); a rebuild may pick a different vocabulary.
+  is trained on it); a rebuild may pick a different vocabulary. An index built by
+  ``scripts/build_types.py`` is kept as is (see ``docs/decisions.md``, #144).
 * FastRP and GNN z: a new or previously isolated entity gets the L2-normalised mean of its
   neighbours' vectors (inductive, no retraining); an entity left without edges gets a zero row.
   Existing rows are kept: their neighbourhood changed, their vector did not (staleness bound in
@@ -31,12 +32,17 @@ import numpy as np
 
 from lince.artefacts.build import description_rows, fine_type_rows, team_ids, write_team_flags
 from lince.artefacts.patches import pack_rows, write_array
+from lince.artefacts.types import built_by_script
 from lince.graph.signals import graph_fingerprint
 
 if TYPE_CHECKING:
     from lince.kb.store import KnowledgeBase
 
 FULL_THRESHOLD = 0.05  # share of entities touched since the last full build that asks for one
+SCRIPT_TYPES_KEPT = (
+    "kept: built by scripts/build_types.py from P279 ancestors outside the KB; "
+    "rerun it to type entities whose classes changed"
+)
 
 
 @dataclass(frozen=True)
@@ -348,7 +354,9 @@ def refresh_rows(
         patch["team"] = {str(target.team): p}
     if target.coarse_types:
         patch["coarse"], info["coarse_types"] = _refresh_coarse(target.coarse_types, kb)
-    if touched and (target.types / "vocab.json").exists():
+    if touched and (target.types / "vocab.json").exists() and built_by_script(target.types):
+        info["fine_types"] = {"rows": 0, "status": SCRIPT_TYPES_KEPT}
+    elif touched and (target.types / "vocab.json").exists():
         p, info["fine_types"] = _refresh_fine_types(
             target.types, target.fine_type_hops, kb, touched, n
         )

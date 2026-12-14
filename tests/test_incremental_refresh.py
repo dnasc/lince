@@ -435,3 +435,57 @@ def test_touching_a_class_recomputes_its_instances(work):
     changed = _changed(before, _fine_rows(work))
     assert set(changed) == clubs
     assert all(r == sorted({*before[e], pessoa}) for e, r in changed.items())
+
+
+def _script_index(proj):
+    """Rewrite the project's fine types the way ``scripts/build_types.py`` builds Wikidata5M's: bare
+    class ids and ancestors from a parent map outside the KB (ReFinED's P279 LMDB there)."""
+    from lince.artefacts.types import ancestor_closure, build_vocab
+
+    kb = proj.kb(load_index=False)
+    try:
+        n = kb.n_entities()
+        rows = kb.con.execute("SELECT entity, replace(type, ?, '') FROM types", [C]).fetchall()
+    finally:
+        kb.close()
+    classes = {c for _, c in rows}
+    closure = ancestor_closure({c: ["Q_ancestor"] for c in classes}, classes)
+    vocab, indptr, indices = build_vocab(rows, closure, n, min_count=1, max_frac=1.0)
+    t = proj.path("types")
+    (t / "vocab.json").write_text(json.dumps(vocab))
+    np.save(t / "indptr.npy", indptr)
+    np.save(t / "indices.npy", indices)
+    card = {"vocab": len(vocab), "source": {"P31": "KB types table", "P279": "subclasses.lmdb"}}
+    (t / "card.json").write_text(json.dumps(card))
+    assert "Q_ancestor" in vocab and "Clube" in vocab
+    return vocab
+
+
+def test_refresh_keeps_the_rows_of_a_script_built_fine_type_index(work):
+    vocab = _script_index(work)
+    santos = ids_of(work, SANTOS)[SANTOS]
+    before = _fine_rows(work)
+    assert {vocab[i] for i in before[santos]} >= {"Clube", "Q_ancestor"}
+    apply(work, f'<{SANTOS}> <{ALT}> "Peixe" .\n')
+    assert _refresh_fine(work) == 0
+    assert _fine_rows(work)[: len(before)] == before
+    assert TypeIndex.load(work.path("types")).vocab == vocab
+
+
+def test_full_refresh_keeps_a_script_built_fine_type_index(work):
+    vocab = _script_index(work)
+    before = _fine_rows(work)
+    apply(work, f'<{SANTOS}> <{ALT}> "Peixe" .\n')
+    out = work.refresh(full=True, log=lambda _m: None)
+    assert out["mode"] == "full"
+    assert TypeIndex.load(work.path("types")).vocab == vocab
+    assert _fine_rows(work)[: len(before)] == before
+
+
+def test_only_a_card_naming_a_p279_source_marks_a_script_built_index(work, tmp_path):
+    from lince.artefacts.types import built_by_script
+
+    assert not built_by_script(tmp_path / "missing")
+    assert not built_by_script(work.path("types"))
+    _script_index(work)
+    assert built_by_script(work.path("types"))

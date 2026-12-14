@@ -45,6 +45,22 @@ The one published row is Q42 itself, emptied: the script-built index (`scripts/b
 bare Q-ids and LMDB P279 ancestors, while the refresh looks up full URIs and has only the `types`
 table. That is #144, and fine types stay out of `bench/refresh_worker_memory.py` until it is fixed.
 
+Amended (#144): an index built by `scripts/build_types.py` (its `card.json` `source` names a P279
+file) is not refreshed; the incremental refresh publishes no fine-type row (`"rows": 0` with a
+`status` saying why) and `lince refresh --full` keeps it instead of replacing it with
+`build_type_index`'s URI vocabulary. Supporting it was rejected: the ancestors come from ReFinED's
+`subclasses.lmdb`, an untracked download under `.tmp/refined-data` that the `lmdb` package (not a
+project dependency) reads, and storing the closure next to the index would mean rebuilding
+`data/kb/types`. The script also types every entity with a P31 fact, not only instances, so a
+second row rule would live in `fine_type_rows`. The cost: an entity whose classes a delta changes,
+or a new entity, keeps its old (or empty) row until the script is rerun. On an APFS clone of
+Wikidata5M with an alias added to Q42, the refresh publishes 0 rows, Q42 keeps its 14 classes, and
+`indptr.npy` and `indices.npy` are byte-identical (3,800,640 typed rows). Tests:
+`tests/test_incremental_refresh.py::test_refresh_keeps_the_rows_of_a_script_built_fine_type_index`
+(1 row published, the instance emptied, before the fix) and
+`::test_full_refresh_keeps_a_script_built_fine_type_index` (vocabulary replaced before the fix).
+Reopen if: Wikidata5M deltas start changing P31 facts, or the closure is stored with the index.
+
 No committed result or model is affected. `data/kb/types` was last written by the build on
 2026-12-08, and `data/kb/wd5m.duckdb` is at version 0 with no delta log. The trained models and AIDA
 numbers were produced from that build. The only refresh that ran on Wikidata5M with fine types was
