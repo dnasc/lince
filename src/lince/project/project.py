@@ -31,6 +31,7 @@ from lince.artefacts.refresh import FULL_THRESHOLD, Refresher, RefreshTarget, st
 from lince.kb.schema import ALT, Config
 from lince.kb.store import KnowledgeBase
 from lince.project.config import ConfigError, ProjectConfig
+from lince.project.sources import predicate_map
 
 PROFILE_NAMES = ("classic", "fast", "quality")
 ARTEFACT_DIRS = {
@@ -116,6 +117,7 @@ class Project:
             node_type=kb.entity_namespace,
             edge_type=kb.relation_namespace,
             description_predicates=self.config.predicates.description,
+            predicates=predicate_map(self.config),
         )
 
     def kb(

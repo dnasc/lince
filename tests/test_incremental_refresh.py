@@ -435,3 +435,60 @@ def test_touching_a_class_recomputes_its_instances(work):
     changed = _changed(before, _fine_rows(work))
     assert set(changed) == clubs
     assert all(r == sorted({*before[e], pessoa}) for e, r in changed.items())
+
+
+SUBCLASS = "http://www.w3.org/2000/01/rdf-schema#subClassOf"
+
+
+def _types_table(proj, uri):
+    kb = proj.kb(load_index=False)
+    try:
+        return {
+            r[0]
+            for r in kb.con.execute(
+                "SELECT t.type FROM types t JOIN entities e ON e.id = t.entity WHERE e.uri = ?",
+                [uri],
+            ).fetchall()
+        }
+    finally:
+        kb.close()
+
+
+def test_a_subclass_delta_is_stored_as_a_type_fact_like_ingest(work):
+    vocab = TypeIndex.load(work.path("types")).vocab
+    pessoa, org = vocab.index(C + "Pessoa"), vocab.index(C + "Organizacao")
+    assert _types_table(work, C + "Clube") == {C + "Organizacao"}
+    before = _fine_rows(work)
+    clubs = {e for e, r in enumerate(before) if C + "Clube" in {vocab[i] for i in r}}
+    assert len(clubs) > 1 and all(org in before[e] for e in clubs)
+
+    apply(work, f"<{C}Clube> <{SUBCLASS}> <{C}Pessoa> .\n")
+    assert _types_table(work, C + "Clube") == {C + "Organizacao", C + "Pessoa"}
+    assert _refresh_fine(work) == len(clubs)
+    assert all(pessoa in _fine_rows(work)[e] for e in clubs)
+
+    kb = work.kb(read_only=False, load_index=False)
+    gone = work.root / "gone.nt"
+    gone.write_text(f"<{C}Clube> <{SUBCLASS}> <{C}Organizacao> .\n")
+    kb.apply_delta(removed=[gone])
+    kb.close()
+    assert _types_table(work, C + "Clube") == {C + "Pessoa"}
+    assert _refresh_fine(work) == len(clubs)
+    after = _fine_rows(work)
+    assert all(org not in after[e] and pessoa in after[e] for e in clubs)
+
+
+def test_a_delta_keeps_only_labels_in_the_project_language(work):
+    apply(work, f'<{SANTOS}> <{LABEL}> "Santos FC"@en .\n<{SANTOS}> <{ALT}> "Alvinegro"@pt-BR .\n')
+    kb = work.kb(load_index=False)
+    try:
+        labels = {
+            r[0]
+            for r in kb.con.execute(
+                "SELECT l.label FROM labels l JOIN entities e ON e.id = l.entity WHERE e.uri = ?",
+                [SANTOS],
+            ).fetchall()
+        }
+    finally:
+        kb.close()
+    assert "Alvinegro" in labels and "Santos FC" not in labels
