@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 from lince.core.settings import Settings
+
+log = logging.getLogger(__name__)
 
 # settings that change the candidate set or the graph features a ranker was trained on
 MODEL_BOUND_SETTINGS = (
@@ -46,22 +49,84 @@ def model_card_path(model_path: str) -> str:
     return model_path + ".json"
 
 
+PATH_SETTINGS = (
+    "model_path",
+    "model2_path",
+    "dense_path",
+    "kge_path",
+    "gnn_path",
+    "prune_model_path",
+    "team_path",
+    "type_path",
+    "graph_dir",
+    "tcoh_path",
+)
+
+
+def _used_paths(stored: dict) -> list[str]:
+    """Relative artefact paths the card's settings read (``model_path`` is the card's sibling)."""
+    keys = ["dense_path", "kge_path", "gnn_path", "prune_model_path", "team_path", "type_path"]
+    if stored.get("second_pass"):
+        keys.append("model2_path")
+    extra = set(stored.get("graph_extra") or ())
+    if extra - {"tc"}:
+        keys.append("graph_dir")
+    if "tc" in extra:
+        keys.append("tcoh_path")
+    return [v for k in keys if isinstance(v := stored.get(k), str) and not Path(v).is_absolute()]
+
+
+def card_root(card_file: Path, stored: dict) -> Path | None:
+    """The directory the card's relative artefact paths were written against, or None.
+
+    Training runs from the repository root, so ``data/kb/x.cbm.json`` names ``data/kb/dense/...``:
+    the root is the nearest of the card's directory and its parents that holds every one of them.
+    """
+    here = card_file.resolve().parent
+    rel = _used_paths(stored)
+    return next((d for d in (here, *here.parents) if all((d / p).exists() for p in rel)), None)
+
+
 def serving_settings(card_path: str) -> Settings:
-    """Serve a standalone ranker with the settings recorded in its model card."""
-    path = Path(card_path)
+    """Serve a standalone ranker with the settings recorded in its model card.
+
+    Relative artefact paths resolve against ``card_root``, not the working directory."""
+    path = Path(card_path).resolve()
     model = path.with_suffix("")
     if path.suffix != ".json" or not model.is_file():
         raise ValueError(f"{path}: expected a model sidecar next to its ranker file")
     try:
         stored = json.loads(path.read_text())["settings"]
-        settings = {
-            key: tuple(value) if isinstance(value, list) else value
-            for key, value in stored.items()
-            if key in Settings.__dataclass_fields__
-        }
+        unknown = sorted(set(stored) - set(Settings.__dataclass_fields__))
+        settings = {k: tuple(v) if isinstance(v, list) else v for k, v in stored.items()}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise ValueError(f"{path}: invalid ranker card ({exc})") from exc
+    if unknown:
+        raise ValueError(f"{path}: settings unknown to this version of lince: {unknown}")
+    root = card_root(path, stored)
+    if root is None:
+        raise ValueError(
+            f"{path}: artefacts {_used_paths(stored)} are not under the card's directory "
+            "or any of its parents"
+        )
+    for k in PATH_SETTINGS:
+        if isinstance(value := settings.get(k), str):
+            settings[k] = str(root / value)
     return Settings(**{**settings, "algorithm": "ranker", "model_path": str(model)})
+
+
+def check_card_kb(card_path: str, fingerprint: dict, allow_mismatch: bool = False) -> None:
+    """Refuse to serve a card on a KB other than the one it was trained on (``kb.fingerprint``)."""
+    want = (json.loads(Path(card_path).read_text()).get("kb") or {}).get("fingerprint")
+    if not isinstance(want, dict):
+        why = f"{card_path}: the card records no KB fingerprint"
+    else:
+        diff = {k: (v, fingerprint.get(k)) for k, v in want.items() if fingerprint.get(k) != v}
+        why = f"{card_path}: KB differs from training (card, now): {diff}" if diff else ""
+    if why and not allow_mismatch:
+        raise ValueError(f"{why}; pass --allow-kb-mismatch to serve it anyway")
+    if why:
+        log.warning("%s (served anyway: --allow-kb-mismatch)", why)
 
 
 def _artefact_card(path: str | None) -> dict:
@@ -76,6 +141,17 @@ def check_team_rule(card: dict, team_path: str | None) -> bool:
     if not team_path or team["rule"] != _artefact_card(team_path).get("rule"):
         raise ValueError("team flag rule differs from training")
     return True
+
+
+def _same(key: str, was, now, root: Path) -> bool:
+    """Card paths are relative to ``card_root``, serving paths to the working directory."""
+    if (
+        was == now
+        or key not in PATH_SETTINGS
+        or not (isinstance(was, str) and isinstance(now, str))
+    ):
+        return was == now
+    return (root / was).resolve() == Path(now).resolve()
 
 
 def check_model_card(
@@ -98,10 +174,11 @@ def check_model_card(
     was = {k: tuple(v) if isinstance(v, list) else v for k, v in was.items()}  # JSON lists
     if "team_path" not in ignore and check_team_rule(card, settings.team_path):
         ignore = (*ignore, "team_path")
+    root = card_root(card_file, old) or Path.cwd()
     diff = {
         k: (was[k], getattr(settings, k))
         for k in MODEL_BOUND_SETTINGS
-        if k not in ignore and was[k] != getattr(settings, k)
+        if k not in ignore and not _same(k, was[k], getattr(settings, k), root)
     }
     if diff:
         raise ValueError(f"settings differ from training (card, now): {diff}")

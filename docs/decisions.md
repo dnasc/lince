@@ -6,6 +6,31 @@ a recorded decision without new evidence; add a dated entry and mark the old one
 Open work never lives here; it lives in issues.
 
 
+## 2026-12-14: A standalone ranker card is served only on its own KB, with its settings and paths as written
+
+Status: active
+
+The post-merge review of #98 (issue #129) found that `serve --model-card` ignored the card's
+`kb.fingerprint`, dropped settings unknown to `Settings`, resolved artefact paths against the working
+directory and re-exported the CatBoost JSON on every engine rebuild on a read-only mount. Serving now
+refuses a KB whose fingerprint differs from the card's (`--allow-kb-mismatch` serves it with a warning),
+refuses unknown settings, resolves relative paths against the nearest of the card's directory and its
+parents that holds all of them, and exports the JSON once per process and model version.
+
+Evidence: `tests/test_serve_card.py` spawns `lince serve --model-card --workers 2` from a directory that
+does not resolve the card's relative paths, with the model directory read-only, and requires single and
+batch answers (Rust engine) from both workers to equal the in-process Python reference on the toy
+project. On the previous code that test fails: the server does not start (`data/kb/kge/vectors.npy` not
+found relative to the cwd). The real config D card loads through `serving_settings` and `check_model_card`
+from an unrelated cwd.
+
+The #98 PR body cited a native and Docker comparison against in-process config D on 231 AIDA testb
+documents (5,614 mentions). Its output was never committed and it was not re-run here (it needs the
+Wikidata5M KB), so that comparison is not evidence for this decision.
+
+Reopen if a deployment needs to serve a card on a KB updated by deltas without the override, or if
+the parent-directory search picks the wrong root (two trees that both hold every named artefact).
+
 ## 2026-12-13: Token frequencies remain a snapshot for SQL lookup planning
 
 Status: active

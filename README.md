@@ -54,9 +54,12 @@ model2vec encoder is fetched from the Hugging Face hub on first use unless a cac
 
 ### Serve config D on Wikidata5M
 
-Use the trained ranker's sidecar with the KB it was trained on. Run from the directory that
-resolves the card's relative artefact paths. The same settings apply to the single-document
-endpoint and to Rust batch inference:
+Use the trained ranker's sidecar with the KB it was trained on: serving refuses a KB whose
+fingerprint differs from the card's `kb.fingerprint` (a re-ingested KB, or one changed by deltas
+since training) unless `--allow-kb-mismatch` is given. Relative artefact paths in the card resolve
+against the nearest of the card's directory and its parents that holds all of them (training runs
+from the repository root, so a card in `data/kb/` names `data/kb/...`), never against the working
+directory. The same settings apply to the single-document endpoint and to Rust batch inference:
 
 ```bash
 LINCE_BATCH_ENGINE=rust lince --kb data/kb/wd5m.duckdb --wikidata serve \
@@ -64,18 +67,21 @@ LINCE_BATCH_ENGINE=rust lince --kb data/kb/wd5m.duckdb --wikidata serve \
   --model-dir data/raw/models/potion-base-8M
 ```
 
-For Docker, mount the same asset tree and use the matching working directory:
+For Docker, mount the same asset tree:
 
 ```bash
-docker run --rm -p 127.0.0.1:8080:8080 -w /lince -v "$PWD/data:/lince/data:ro" \
-  -e LINCE_KB=data/kb/wd5m.duckdb -e LINCE_WIKIDATA=1 \
-  -e LINCE_MODEL_CARD=data/kb/ranker_combo_D_s0.cbm.json \
-  -e LINCE_MODEL_DIR=data/raw/models/potion-base-8M -e LINCE_BATCH_ENGINE=rust \
+docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/data:/lince/data:ro" \
+  -e LINCE_KB=/lince/data/kb/wd5m.duckdb -e LINCE_WIKIDATA=1 \
+  -e LINCE_MODEL_CARD=/lince/data/kb/ranker_combo_D_s0.cbm.json \
+  -e LINCE_MODEL_DIR=/lince/data/raw/models/potion-base-8M -e LINCE_BATCH_ENGINE=rust \
   lince:dev --mmap
 ```
 
-Standalone model-card serving is read-only. The sidecar must sit next to its ranker
-file, and all artefacts named in it must be readable in the serving environment.
+Standalone model-card serving is read-only. The sidecar must sit next to its ranker file, every
+setting in it must be known to this version of lince, and all artefacts it names must be readable
+in the serving environment. On a read-only mount each process exports the CatBoost JSON once per
+model file version into a private temporary directory. `--model-dir` with `--kb` needs
+`--model-card`.
 
 ## How it works
 

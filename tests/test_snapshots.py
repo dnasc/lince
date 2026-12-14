@@ -669,7 +669,8 @@ usage: lince serve [-h] [--host HOST] [--port PORT]
                    [--project PROJECT] [--profile {classic,fast,quality}] [--no-index]
                    [--workers WORKERS] [--mmap | --no-mmap] [--serialize]
                    [--threads-per-worker THREADS_PER_WORKER] [--dense DENSE] [--dense-k DENSE_K]
-                   [--kge KGE] [--model-card MODEL_CARD] [--model-dir MODEL_DIR] [--writable]
+                   [--kge KGE] [--model-card MODEL_CARD] [--model-dir MODEL_DIR]
+                   [--allow-kb-mismatch] [--writable]
 
 options:
   -h, --help            show this help message and exit
@@ -703,6 +704,7 @@ options:
   --model-dir MODEL_DIR
                         local model2vec directory: the Rust engine of /disambiguate/batch with a
                         dense stage (with --project or --model-card)
+  --allow-kb-mismatch   serve --model-card even when the KB fingerprint differs from the card's
   --writable            enable /kb/delta (and /kb/compact with one worker). One worker holds the
                         DuckDB file read-write; with --workers > 1 each delta opens it briefly and
                         every worker follows the new version

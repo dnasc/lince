@@ -278,6 +278,11 @@ def _add_serve_parser(sub: _Sub) -> None:
         "(with --project or --model-card)",
     )
     p.add_argument(
+        "--allow-kb-mismatch",
+        action="store_true",
+        help="serve --model-card even when the KB fingerprint differs from the card's",
+    )
+    p.add_argument(
         "--writable",
         action="store_true",
         help="enable /kb/delta (and /kb/compact with one worker). One worker holds the "

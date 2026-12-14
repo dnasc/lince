@@ -337,8 +337,8 @@ def _run_workers(args) -> None:
 def serve(args) -> None:
     mmap = args.mmap if args.mmap is not None else args.workers > 1
     if args.project:
-        if args.model_card:
-            raise SystemExit("error: --model-card applies to --kb files")
+        if args.model_card or args.allow_kb_mismatch:
+            raise SystemExit("error: --model-card and --allow-kb-mismatch apply to --kb files")
         _serve_project(args, mmap)
     else:
         _serve_kb(args, mmap)
@@ -346,16 +346,26 @@ def serve(args) -> None:
 
 def _serve_kb_settings(args) -> Settings:
     if args.model_card:
-        from lince.ranking.modelcard import serving_settings
+        from lince.ranking.modelcard import check_card_kb, serving_settings
 
         if args.writable or _overrides(args) or args.dense or args.dense_k or args.kge:
             raise SystemExit(
                 "error: --model-card requires read-only serving without ranking overrides"
             )
         try:
-            return serving_settings(args.model_card)
+            settings = serving_settings(args.model_card)
+            kb = _kb(args, read_only=True)
+            try:
+                check_card_kb(args.model_card, kb.fingerprint(), args.allow_kb_mismatch)
+            finally:
+                kb.close()
         except ValueError as exc:
             raise SystemExit(f"error: {exc}") from exc
+        return settings
+    if args.model_dir:
+        raise SystemExit("error: --model-dir with --kb needs --model-card")
+    if args.allow_kb_mismatch:
+        raise SystemExit("error: --allow-kb-mismatch applies to --model-card")
     settings = _settings(args)
     if args.dense:
         settings = dataclasses.replace(
@@ -383,8 +393,9 @@ def _serve_kb(args, mmap: bool) -> None:
             _thread_env(args),
             LINCE_KB=args.kb,
             LINCE_PROJECT="",
-            LINCE_MODEL_CARD=args.model_card or "",
+            LINCE_MODEL_CARD=str(Path(args.model_card).resolve()) if args.model_card else "",
             LINCE_MODEL_DIR=args.model_dir or "",
+            LINCE_ALLOW_KB_MISMATCH="1" if args.allow_kb_mismatch else "0",
             LINCE_WIKIDATA="1" if args.wikidata else "0",
             LINCE_MMAP="1" if mmap else "0",
             LINCE_WRITABLE="1" if args.writable else "0",

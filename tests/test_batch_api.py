@@ -344,7 +344,7 @@ def test_serve_card_rejects_conflicting_inputs(tmp_path, monkeypatch):
     from lince.serving.api import app_from_env
 
     card = str(tmp_path / "unknown.cbm.json")
-    with pytest.raises(SystemExit, match="applies to --kb files"):
+    with pytest.raises(SystemExit, match="apply to --kb files"):
         main(["serve", "--project", str(tmp_path), "--model-card", card])
     with pytest.raises(SystemExit, match="requires read-only serving without ranking overrides"):
         main(["--kb", "kb.duckdb", "serve", "--model-card", card, "--algorithm", "hits"])
