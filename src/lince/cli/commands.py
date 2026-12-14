@@ -285,9 +285,12 @@ def delta(args) -> None:
             raise SystemExit("error: --refresh needs --project DIR")
         refresher = Project.open(args.project).refresher()
     kb = _kb(args)
-    print(
-        json.dumps(kb.apply_delta(args.add, args.remove, args.note, refresher=refresher), indent=1)
-    )
+    out = kb.apply_delta(args.add, args.remove, args.note, refresher=refresher)
+    print(json.dumps(out, indent=1))
+    if "error" in out.get("refresh", {}):
+        # distinct from 1 (the delta failed): the delta is committed, only the refresh is not
+        sys.stderr.write(f"error: refresh failed: {out['refresh']['error']}\n")
+        raise SystemExit(3)
 
 
 @kb_command

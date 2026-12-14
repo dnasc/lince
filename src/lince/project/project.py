@@ -64,6 +64,18 @@ def write_manifest(root: Path, manifest: dict) -> None:
     tmp.replace(root / "manifest.json")
 
 
+def built_version(manifest: dict) -> int:
+    """KB version the artefacts were last built or refreshed for, by their fingerprints."""
+    return min(
+        (
+            (a.get("kb") or {}).get("version", 0)
+            for a in manifest.get("artefacts", {}).values()
+            if a.get("kb")
+        ),
+        default=0,
+    )
+
+
 def core_fingerprint(kb: KnowledgeBase) -> dict:
     """KB fingerprint without the prior size: derived artefacts do not depend on ``pem``."""
     return {k: v for k, v in kb.fingerprint().items() if k != "pem"}
@@ -271,11 +283,22 @@ class Project:
             team=self.path("team") if self.has("team") else None,
         )
 
-    def record_refresh(self, kb: KnowledgeBase, version: int, mode: str, threshold: float) -> dict:
-        """Manifest entry for a refresh: the version the artefacts now describe and how stale they are."""
-        old = self.manifest.get("refresh", {})
-        full_version = version if mode == "full" else old.get("full_version", 0)
-        frac = 0.0 if mode == "full" else stale_fraction(kb, full_version, kb.n_entities())
+    def record_refresh(
+        self,
+        kb: KnowledgeBase,
+        version: int,
+        mode: str,
+        threshold: float,
+        frac: float | None = None,
+    ) -> dict:
+        """Manifest entry for a refresh: the version the artefacts now describe and how stale they are.
+
+        ``frac``: the stale fraction at ``version`` when the caller has computed it."""
+        full_version = version if mode == "full" else self.full_version()
+        if mode == "full":
+            frac = 0.0
+        elif frac is None:
+            frac = stale_fraction(kb, full_version, kb.n_entities())
         meta = {
             "version": version,
             "mode": mode,
@@ -308,16 +331,20 @@ class Project:
         version = self.manifest.get("refresh", {}).get("version")
         return self.built_version() if version is None else version
 
+    def record_refused(self, reason: str) -> None:
+        """Note that an online refresh was refused until ``lince refresh --full`` (``lince info``)."""
+        self.manifest.setdefault("refresh", {}).update(full_recommended=True, full_required=reason)
+        self.save()
+
+    def full_version(self) -> int:
+        """KB version of the last full build or rebuild; ``stale_fraction`` counts from it.
+
+        Manifests written before the build recorded it fall back to the build version."""
+        version = self.manifest.get("refresh", {}).get("full_version")
+        return self.built_version() if version is None else version
+
     def built_version(self) -> int:
-        """KB version the artefacts were last built or refreshed for, by their fingerprints."""
-        return min(
-            (
-                (a.get("kb") or {}).get("version", 0)
-                for a in self.manifest.get("artefacts", {}).values()
-                if a.get("kb")
-            ),
-            default=0,
-        )
+        return built_version(self.manifest)
 
     def kb_version(self) -> int | None:
         """Newest KB version: the delta log's HEAD, else the version log (None while a writer holds the file)."""
@@ -352,6 +379,7 @@ class Project:
             "mode": meta.get("mode", "build"),
             "stale_fraction": meta.get("stale_fraction", 0.0),
             "full_recommended": meta.get("full_recommended", False),
+            "full_required": meta.get("full_required", ""),
         }
 
     def describe(self) -> dict:
