@@ -40,15 +40,14 @@ def titles_to_qids(titles):
                 if e.code != 429 or attempt == 4:
                     raise
                 time.sleep(int(e.headers.get("Retry-After", 10)))
-        back = {t: t for t in chunk}
-        for n in data.get("normalized", []):
-            back[n["to"]] = back.get(n["from"], n["from"])
-        for n in data.get("redirects", []):
-            back[n["to"]] = back.get(n["from"], n["from"])
+        # A set per page: "Atlanta" and "Atlanta, Georgia" in one chunk both land on "Atlanta".
+        back = {t: {t} for t in chunk}
+        for n in data.get("normalized", []) + data.get("redirects", []):
+            back.setdefault(n["to"], set()).update(back.get(n["from"], {n["from"]}))
         for page in data.get("pages", []):
             qid = page.get("pageprops", {}).get("wikibase_item")
-            if qid and page["title"] in back:
-                out[back[page["title"]]] = qid
+            for requested in back.get(page["title"], ()) if qid else ():
+                out[requested] = qid
         time.sleep(1.0)
     return out
 
@@ -67,4 +66,5 @@ def main():
     print(f"{sum(1 for _, q in rows if q)}/{len(rows)} gold URIs mapped")
 
 
-main()
+if __name__ == "__main__":
+    main()

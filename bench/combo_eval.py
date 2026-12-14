@@ -6,7 +6,8 @@
 Full-pipeline evaluation of models already trained. To train and compare variants (ablations, seeds) use
 ``lince experiment experiments/<name>.yaml`` (docs/experiments.md); corpus loading is shared with it.
 
-``acc``: in-KB accuracy per corpus (as bench/evaluate.py); several models sharing one name prefix before
+``acc``: in-KB accuracy and GERBIL D2KB micro-F1 per corpus (as bench/evaluate.py; ``--corpora``
+picks them, e.g. ``msnbc=data/corpus/ood/msnbc.jsonl``); several models sharing one name prefix before
 ``@`` (``A@0``, ``A@1``) share the Disambiguator of the first. ``lat``: per-document p50 of
 ``Disambiguator.run`` on AIDA testb, warm, min over repeats.
 """
@@ -15,15 +16,23 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import fcntl
 import json
 import statistics
+import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
-from lince.features.cache import load_docs
-from lince.kb.adapters import WIKIDATA
-from lince.kb.store import KnowledgeBase
-from lince.ranking.disambiguate import Disambiguator, Settings, model_card_path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from bench.evaluate import gerbil_d2kb, reference_gold  # noqa: E402
+
+from lince.features.cache import load_docs  # noqa: E402
+from lince.kb.adapters import WIKIDATA  # noqa: E402
+from lince.kb.store import KnowledgeBase  # noqa: E402
+from lince.ranking.disambiguate import Disambiguator, Settings, model_card_path  # noqa: E402
 
 CORPORA = {
     "testa": "aida:testa",
@@ -65,11 +74,26 @@ def main() -> None:
     ap.add_argument("--json", default=None)
     ap.add_argument("--reps", type=int, default=5)
     ap.add_argument("--kb", default="data/kb/wd5m.duckdb")
+    ap.add_argument("--corpora", default=None, help="name=spec,... (default: the four above)")
+    ap.add_argument("--lock", type=Path, default=None, help="held for the whole run (KB lock)")
     args = ap.parse_args()
+    with ExitStack() as stack:
+        if args.lock:
+            fcntl.flock(stack.enter_context(args.lock.open("a")), fcntl.LOCK_EX)
+        run(args)
+
+
+def corpora(spec: str | None) -> dict[str, str]:
+    if not spec:
+        return CORPORA
+    return dict(item.split("=", 1) for item in spec.split(","))
+
+
+def run(args) -> None:
     kb = KnowledgeBase(args.kb, WIKIDATA, read_only=True)
     _ = kb.graph
     kb.load_index()
-    corp = {k: load(v, kb) for k, v in CORPORA.items()}
+    corp = {k: load(v, kb) for k, v in corpora(args.corpora).items()}
     out: dict = {}
     diss: dict[str, Disambiguator] = {}
     for item in args.models.split(","):
@@ -85,17 +109,27 @@ def main() -> None:
             for key, (docs, gold_map, in_kb) in corp.items():
                 dis.run(docs[0])
                 n = ok = 0
+                pairs = []
                 for d in docs:
                     for r in dis.run(d)[0]:
                         g = gold_map.get(r.mention.gold, r.mention.gold)
+                        pairs.append((reference_gold(g, True, in_kb), r.uri))
                         if g in in_kb:
                             n += 1
                             ok += r.uri == g
-                res[key] = {"n": n, "correct": ok, "acc": round(ok / n, 4)}
+                res[key] = {
+                    "n": n,
+                    "correct": ok,
+                    "acc": round(ok / n, 4) if n else None,
+                    "gerbil_d2kb": gerbil_d2kb(pairs),
+                }
             out[name] = res
-            print(
-                name, {k: v["acc"] for k, v in res.items() if k != "testb"}, flush=True
-            )  # testb stays in the json only
+            shown = {
+                k: (v["acc"], v["gerbil_d2kb"]["micro"]["f1"])
+                for k, v in res.items()
+                if k != "testb"
+            }
+            print(name, shown, flush=True)  # testb stays in the json only
         else:
             docs = corp["testb"][0]
             for d in docs[:5]:
