@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import ctypes
 import fcntl
 import hashlib
 import json
@@ -24,46 +23,19 @@ import pyarrow as pa
 import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 from load_test import annotate
-from worker_scale import WorkerMemoryError, listen_port, require_shared_index, run_server
+from worker_scale import (
+    WorkerMemoryError,
+    listen_port,
+    require_shared_index,
+    run_server,
+    worker_memory,
+)
 
 from lince.artefacts.refresh import RefreshTarget, refresh_rows
 from lince.corpus.aida import read_aida
 from lince.kb.adapters import WIKIDATA
 from lince.kb.store import KnowledgeBase
 from lince.serving.api import app_from_env
-
-
-class RusageInfoV0(ctypes.Structure):
-    # Darwin <sys/resource.h>, RUSAGE_INFO_V0. The kernel writes the entire struct.
-    _fields_ = [
-        ("uuid", ctypes.c_uint8 * 16),
-        ("user_time", ctypes.c_uint64),
-        ("system_time", ctypes.c_uint64),
-        ("pkg_idle_wkups", ctypes.c_uint64),
-        ("interrupt_wkups", ctypes.c_uint64),
-        ("pageins", ctypes.c_uint64),
-        ("wired_size", ctypes.c_uint64),
-        ("resident_size", ctypes.c_uint64),
-        ("phys_footprint", ctypes.c_uint64),
-        ("proc_start_abstime", ctypes.c_uint64),
-        ("proc_exit_abstime", ctypes.c_uint64),
-    ]
-
-
-def worker_memory(pid: int) -> dict:
-    usage = RusageInfoV0()
-    proc_pid_rusage = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True).proc_pid_rusage
-    proc_pid_rusage.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_void_p)
-    proc_pid_rusage.restype = ctypes.c_int
-    if proc_pid_rusage(pid, 0, ctypes.byref(usage)) != 0:
-        error = ctypes.get_errno()
-        raise OSError(error, f"worker {pid}: {os.strerror(error)}")
-    return {
-        "pid": pid,
-        "rss_bytes": usage.resident_size,
-        "physical_footprint_bytes": usage.phys_footprint,
-        "start_abstime": usage.proc_start_abstime,
-    }
 
 
 def app():
@@ -314,7 +286,7 @@ def measure(args, workers: int, texts: list[str], root: Path, row: dict) -> dict
     )
     urls = [f"http://127.0.0.1:{port}" for port in sorted(ports)]
 
-    def run() -> dict:
+    def run(_supervisor: int) -> dict:
         before, after = [], []
         row.update(base_version=version, before=before, after=after)
         digest = observe_workers(urls, texts, version, before)
