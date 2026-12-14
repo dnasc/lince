@@ -1,10 +1,11 @@
+import dataclasses
 import shutil
 
 import pytest
 from fastapi.testclient import TestClient
 
 from lince.core.document import Document
-from lince.core.env import BatchEnv
+from lince.core.env import AnnotationEnv
 from lince.core.settings import Settings
 from lince.engines.rust import make_engine
 from lince.features.cache import FeatureStore
@@ -58,6 +59,13 @@ def test_requires_stage_one_model():
         kb.close()
 
 
+def test_settings_reject_adaptive_pruning_with_coreference_on_construction():
+    with pytest.raises(ValueError, match="cannot be combined with coreference"):
+        Settings(prune_max=30, coref=True)
+    with pytest.raises(ValueError, match="cannot be combined with coreference"):
+        dataclasses.replace(Settings(coref=True), prune_max=30)
+
+
 def test_adaptive_disambiguation_rejects_coreference():
     kb = KnowledgeBase(":memory:")
     try:
@@ -108,9 +116,12 @@ def test_train_card_and_serve_adaptive_project(project, tmp_path):  # noqa: F811
         assert store.key(fixed, str(train)) == store.key(
             p.settings("fast", prune_max=None, prune_min=2), str(train)
         )
-        assert project_batch_engine(p, kb, "fast", s, limits=BatchEnv(batch_engine="auto")) is None
+        assert (
+            project_batch_engine(p, kb, "fast", s, limits=AnnotationEnv(batch_engine="auto"))
+            is None
+        )
         with pytest.raises(ProjectError, match="adaptive pruning"):
-            project_batch_engine(p, kb, "fast", s, limits=BatchEnv(batch_engine="rust"))
+            project_batch_engine(p, kb, "fast", s, limits=AnnotationEnv(batch_engine="rust"))
         with pytest.raises(ValueError, match="adaptive pruning"):
             make_engine(kb, model_path=s.model_path, prune_model_path=s.prune_model_path)
         app = create_app(kb, disambiguator=dis, writable=False)
