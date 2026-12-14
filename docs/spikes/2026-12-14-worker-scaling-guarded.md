@@ -19,9 +19,9 @@ machine would give. Status: measured, 2026-12-14, #128. Supersedes
   `LINCE_BATCH_ENGINE=python`, one numerical thread). Worker groups ran one after another under
   the KB lock. Four rounds used the orders 1,2,4 / 4,2,1 / 1,2,4 / 4,2,1.
 - Shared index proof: after the warmup, `prove_shared` runs `lsof -d txt` on every worker pid.
-  It fails the run unless each worker maps all 18 files in `wd5m.duckdb.index/` and
-  `wd5m.duckdb.csr/`. `tests/test_worker_scale.py` shows the check rejecting a process that
-  loaded the same snapshots without mmap.
+  It checks once, at the end of the warmup, and fails the run unless each worker maps all 18
+  files in `wd5m.duckdb.index/` and `wd5m.duckdb.csr/`. `tests/test_worker_scale.py` shows the
+  check rejecting a process that loaded the same snapshots without mmap.
 - Warmup: 64 requests per worker (64, 128 or 256), up from 32 shared by every worker count. Each
   worker's CPU time during the warmup is recorded (`warmup_cpu_s`) to show that every worker took
   part.
@@ -74,6 +74,7 @@ Memory, from `proc_pid_rusage` per worker after all levels, in GiB:
 - All 12 groups returned the same URI digest (`f6123c71…`), across concurrency levels and worker
   counts.
 - Every worker mapped 18 of the 18 shared files (`workers_after_warmup[].mapped_shared_files`).
+  The proof holds as of the end of the warmup; it is not repeated after the measured levels.
   Every worker used 2.52–7.27 s of CPU during the warmup.
 - One-minute load ranged from 8.17 to 15.48 across all levels (start 9.01, end 8.17).
 

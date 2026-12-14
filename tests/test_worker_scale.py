@@ -73,18 +73,37 @@ def test_worker_sweep_terminates_group_after_supervisor_exits(worker_scale, monk
     signals = []
     waits = []
     ticks = iter([0.0, 15.0])
+
+    def killpg(pid, sig):
+        signals.append((pid, sig))
+        if len(signals) == 4:
+            raise ProcessLookupError
+
     leader = SimpleNamespace(pid=123, poll=lambda: 0, wait=lambda timeout: waits.append(timeout))
-    monkeypatch.setattr(worker_scale.os, "killpg", lambda pid, sig: signals.append((pid, sig)))
-    monkeypatch.setattr(worker_scale, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+    monkeypatch.setattr(worker_scale.os, "killpg", killpg)
+    monkeypatch.setattr(
+        worker_scale,
+        "time",
+        SimpleNamespace(monotonic=lambda: next(ticks), sleep=lambda _s: None),
+    )
 
     worker_scale.stop(leader)
 
-    assert signals == [(123, signal.SIGTERM), (123, 0), (123, signal.SIGKILL)]
+    assert signals == [(123, signal.SIGTERM), (123, 0), (123, signal.SIGKILL), (123, 0)]
     assert waits == [15]
 
 
-def test_worker_sweep_waits_while_the_group_refuses_signals(worker_scale, monkeypatch):
-    answers = iter([None, PermissionError(1, "exiting"), ProcessLookupError()])
+@pytest.mark.parametrize("survives_kill", [False, True])
+def test_worker_sweep_waits_while_the_group_refuses_signals(
+    worker_scale, monkeypatch, survives_kill
+):
+    eperm = PermissionError(1, "exiting")
+    if survives_kill:
+        answers = iter([None, eperm, None, eperm])
+        ticks = iter([0.0, 15.0])
+    else:
+        answers = iter([None, eperm, ProcessLookupError()])
+        ticks = iter([0.0, 1.0])
     signals = []
 
     def killpg(pid, sig):
@@ -95,11 +114,19 @@ def test_worker_sweep_waits_while_the_group_refuses_signals(worker_scale, monkey
 
     leader = SimpleNamespace(pid=123, poll=lambda: 0, wait=lambda timeout: None)
     monkeypatch.setattr(worker_scale.os, "killpg", killpg)
-    monkeypatch.setattr(worker_scale.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(
+        worker_scale,
+        "time",
+        SimpleNamespace(monotonic=lambda: next(ticks), sleep=lambda _s: None),
+    )
 
-    worker_scale.stop(leader)
-
-    assert signals == [signal.SIGTERM, 0, 0]
+    if survives_kill:
+        with pytest.raises(ChildProcessError, match="survived SIGKILL"):
+            worker_scale.stop(leader)
+        assert signals == [signal.SIGTERM, 0, signal.SIGKILL, 0]
+    else:
+        worker_scale.stop(leader)
+        assert signals == [signal.SIGTERM, 0, 0]
 
 
 @pytest.mark.parametrize("sample", [RuntimeError("memory probe broke"), 15])

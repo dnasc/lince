@@ -101,7 +101,7 @@ def _signal_group(pid: int, sig: int) -> bool:
     except ProcessLookupError:
         return False
     except PermissionError:
-        # #128 rerun: macOS answered EPERM to killpg(group, 0) while the group was exiting.
+        # macOS answers EPERM while the group's members are exiting.
         return True
     return True
 
@@ -117,6 +117,10 @@ def stop(process) -> None:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             _signal_group(process.pid, signal.SIGKILL)
+            time.sleep(1)
+            process.poll()
+            if _signal_group(process.pid, 0):
+                raise ChildProcessError(f"worker group {process.pid} survived SIGKILL")
             break
         time.sleep(min(0.1, remaining))
     process.wait(timeout=15)

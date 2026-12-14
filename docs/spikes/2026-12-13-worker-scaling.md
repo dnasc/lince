@@ -39,6 +39,10 @@ round and trailed two in the first round. Two workers delivered the more repeata
 The four-worker run shows the shared-memory path can serve the workload at this size.
 The two trials leave throughput beyond two workers sensitive to load or caching.
 
+Superseded: in [the guarded rerun](2026-12-14-worker-scaling-guarded.md), with every worker
+proven to map the shared index, four workers beat two at 16 clients in all 4 rounds. The table
+and the two-against-four comparison above are not evidence for the shared mapped index.
+
 [Raw results](../../bench/results/worker_scale.json) include each round's startup, host load,
 memory samples, response hash and HTTP latency percentiles.
 
