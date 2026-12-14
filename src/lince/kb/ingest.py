@@ -122,19 +122,26 @@ def cluster_and_index(c: duckdb.DuckDBPyConnection) -> None:
     c.execute("CREATE INDEX IF NOT EXISTS idx_token_df ON token_df(token)")
 
 
+def load_graph_snapshot(
+    path: Path, fingerprint: dict, mmap: bool
+) -> tuple[np.ndarray, np.ndarray] | None:
+    fp = path / "fingerprint.json"
+    if not fp.exists() or json.loads(fp.read_text()) != fingerprint:
+        return None
+    mode = "r" if mmap else None
+    return np.load(path / "indptr.npy", mmap_mode=mode), np.load(
+        path / "indices.npy", mmap_mode=mode
+    )
+
+
 def build_graph(kb: KnowledgeBase, version: int, use_cache: bool = True) -> GraphVersion:
     """CSR from the edges table; memory-maps ``<db>.csr/`` when its fingerprint matches."""
     n = kb.n_entities()
     path = Path(kb.path + ".csr")
     fp = kb.fingerprint() if use_cache and kb.path != ":memory:" else None
-    if (
-        fp is not None
-        and (path / "fingerprint.json").exists()
-        and json.loads((path / "fingerprint.json").read_text()) == fp
-    ):
-        mode = "r" if kb.mmap else None
-        indptr = np.load(path / "indptr.npy", mmap_mode=mode)
-        indices = np.load(path / "indices.npy", mmap_mode=mode)
+    snapshot = load_graph_snapshot(path, fp, kb.mmap) if fp is not None else None
+    if snapshot is not None:
+        indptr, indices = snapshot
         data = np.ones(len(indices), dtype=np.float32)
         base = sp.csr_matrix((data, indices, indptr), shape=(n, n))
         return GraphVersion(base, n, version)
