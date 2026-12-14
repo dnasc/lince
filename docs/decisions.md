@@ -40,26 +40,37 @@ or a server-side guard (Actions, rulesets), or Dev Kit changes the merge contrac
 
 Status: active
 
-The post-merge review of #98 (issue #129) found that `serve --model-card` ignored the card's
-`kb.fingerprint`, dropped settings unknown to `Settings`, resolved artefact paths against the working
-directory and re-exported the CatBoost JSON on every engine rebuild on a read-only mount. Serving now
-refuses a KB whose fingerprint differs from the card's (`--allow-kb-mismatch` serves it with a warning),
-refuses unknown settings, resolves relative paths against the nearest of the card's directory and its
-parents that holds all of them, and exports the JSON once per process and model version.
+The post-merge review of #98 (issue #129) found four problems with `serve --model-card`. It ignored
+the card's `kb.fingerprint`. It dropped settings unknown to `Settings`. It resolved artefact paths
+against the working directory. On a read-only mount it re-exported the CatBoost JSON on every engine
+rebuild. The rules are now:
 
-Evidence: `tests/test_serve_card.py` spawns `lince serve --model-card --workers 2` from a directory that
-does not resolve the card's relative paths, with the model directory read-only, and requires single and
-batch answers (Rust engine) from both workers to equal the in-process Python reference on the toy
-project. On the previous code that test fails: the server does not start (`data/kb/kge/vectors.npy` not
-found relative to the cwd). The real config D card loads through `serving_settings` and `check_model_card`
-from an unrelated cwd.
+- **KB fingerprint.** A card without `kb.fingerprint` is refused. Deltas raise the KB version and
+  change the counts, while a re-ingest restarts at version 0. So a KB version lower than the card's is
+  refused, and so is the same version with any count different. A higher version is the training KB
+  plus deltas: it is served with a warning. `--allow-kb-mismatch` (`LINCE_ALLOW_KB_MISMATCH=1` in
+  Docker) serves the refused cases with a warning.
+- **Settings.** Unknown settings are refused.
+- **Paths.** Relative paths resolve against the nearest of the card's directory and its parents that
+  holds every artefact the card uses. `--card-root` (`LINCE_CARD_ROOT`) names another directory for a
+  card copied away from its artefacts. The chosen root is logged.
+- **Export.** The JSON export is made once per process and model file version.
+
+Evidence: `tests/test_serve_card.py` spawns `lince serve --model-card --workers 2` from a directory
+where the card's relative paths do not resolve, with the model directory read-only. The workers are
+wrapped by `tests/card_worker_app.py` to report their pid. The test requires two distinct workers to
+answer, and their single and batch answers (Rust engine) to equal the in-process Python reference
+on the toy project. On the code before #129 that test fails: the server does not start
+(`data/kb/kge/vectors.npy` not found relative to the cwd). The real config D card loads through
+`serving_settings` and `check_model_card` from an unrelated cwd.
 
 The #98 PR body cited a native and Docker comparison against in-process config D on 231 AIDA testb
 documents (5,614 mentions). Its output was never committed and it was not re-run here (it needs the
 Wikidata5M KB), so that comparison is not evidence for this decision.
 
-Reopen if a deployment needs to serve a card on a KB updated by deltas without the override, or if
-the parent-directory search picks the wrong root (two trees that both hold every named artefact).
+Reopen if deltas that only delete rows (version up, counts down) must be told apart from another KB.
+Also reopen if the parent-directory search picks the wrong root, which happens when two trees both
+hold every named artefact.
 
 ## 2026-12-13: Token frequencies remain a snapshot for SQL lookup planning
 

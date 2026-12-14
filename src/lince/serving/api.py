@@ -469,16 +469,19 @@ def app_from_env() -> FastAPI:
     kb = attach(
         KnowledgeBase(e.kb, WIKIDATA if e.wikidata else Config(), read_only=True, lock_timeout=30.0)
     )
-    kb.load_index(mmap=e.mmap)
     if e.model_card:
         from lince.ranking.modelcard import check_card_kb, serving_settings
 
-        settings = serving_settings(e.model_card)
+        settings = serving_settings(e.model_card, e.card_root)
         check_card_kb(e.model_card, kb.fingerprint(), e.allow_kb_mismatch)
-        engine = project_batch_engine(None, kb, None, settings, model_dir=e.model_dir)
     else:
         settings = Settings(**e.settings)
-        engine = None
+    kb.load_index(mmap=e.mmap)
+    engine = (
+        project_batch_engine(None, kb, None, settings, model_dir=e.model_dir)
+        if e.model_card
+        else None
+    )
     if e.mmap:
         prewarm_mapped(kb, settings)
     app = create_app(kb, settings, writable=e.writable, batch_engine=engine)

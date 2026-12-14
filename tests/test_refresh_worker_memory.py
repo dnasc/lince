@@ -9,6 +9,7 @@ import pytest
 
 from lince.kb.adapters import WIKIDATA
 from lince.kb.store import KnowledgeBase
+from lince.ranking.modelcard import serving_settings
 
 Q42 = "http://www.wikidata.org/entity/Q42"
 
@@ -111,6 +112,8 @@ def test_refresh_scratch_isolates_both_models(benchmark, monkeypatch, tmp_path):
                 "settings": {
                     "model_path": str(source / "missing-original-location.cbm"),
                     "prune_model_path": str(prune_model),
+                    "graph_dir": "graph",
+                    "graph_extra": ["pr"],
                 }
             }
         )
@@ -123,8 +126,11 @@ def test_refresh_scratch_isolates_both_models(benchmark, monkeypatch, tmp_path):
             shutil.copyfile(source, target)
 
     monkeypatch.setattr(benchmark, "clone", copy)
+    (source / "graph").mkdir()
+    monkeypatch.chdir(source)
     card = benchmark.prepare_scratch(kb, card, scratch)
     settings = json.loads(card.read_text())["settings"]
+    assert serving_settings(str(card)).graph_dir == str((source / "graph").resolve())
     assert "model_path" not in settings
     assert card.with_suffix("").read_bytes() == b"stage 2 model"
     relocated = Path(settings["prune_model_path"])

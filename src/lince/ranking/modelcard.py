@@ -87,11 +87,16 @@ def card_root(card_file: Path, stored: dict) -> Path | None:
     return next((d for d in (here, *here.parents) if all((d / p).exists() for p in rel)), None)
 
 
-def serving_settings(card_path: str) -> Settings:
+# roots given with --card-root: the prune card and check_model_card resolve against them too
+_GIVEN_ROOTS: list[Path] = []
+
+
+def serving_settings(card_path: str, root: str | None = None) -> Settings:
     """Serve a standalone ranker with the settings recorded in its model card.
 
-    Relative artefact paths resolve against ``card_root``, not the working directory."""
-    path = Path(card_path).resolve()
+    Relative artefact paths resolve against ``root`` when given, else ``card_root``, never the
+    working directory."""
+    path = Path(card_path).absolute()
     model = path.with_suffix("")
     if path.suffix != ".json" or not model.is_file():
         raise ValueError(f"{path}: expected a model sidecar next to its ranker file")
@@ -103,26 +108,58 @@ def serving_settings(card_path: str) -> Settings:
         raise ValueError(f"{path}: invalid ranker card ({exc})") from exc
     if unknown:
         raise ValueError(f"{path}: settings unknown to this version of lince: {unknown}")
-    root = card_root(path, stored)
-    if root is None:
-        raise ValueError(
-            f"{path}: artefacts {_used_paths(stored)} are not under the card's directory "
-            "or any of its parents"
-        )
+    if root is not None:
+        base = Path(root).absolute()
+        missing = [p for p in _used_paths(stored) if not (base / p).exists()]
+        if missing:
+            raise ValueError(f"{path}: artefacts {missing} are not under --card-root {base}")
+        _GIVEN_ROOTS.append(base)
+    else:
+        found = card_root(path, stored)
+        if found is None:
+            raise ValueError(
+                f"{path}: artefacts {_used_paths(stored)} are not under the card's directory "
+                "or any of its parents (--card-root names another directory)"
+            )
+        base = found
+    log.info("%s: artefact paths resolve against %s", path, base)
     for k in PATH_SETTINGS:
         if isinstance(value := settings.get(k), str):
-            settings[k] = str(root / value)
+            settings[k] = str(base / value)
     return Settings(**{**settings, "algorithm": "ranker", "model_path": str(model)})
 
 
 def check_card_kb(card_path: str, fingerprint: dict, allow_mismatch: bool = False) -> None:
-    """Refuse to serve a card on a KB other than the one it was trained on (``kb.fingerprint``)."""
-    want = (json.loads(Path(card_path).read_text()).get("kb") or {}).get("fingerprint")
+    """Refuse a KB other than the one the card was trained on (``kb.fingerprint``).
+
+    Deltas raise the version and change the counts; a re-ingest restarts at version 0. So a
+    higher version is the training KB plus deltas, and a lower one, or the same one with other
+    counts, is another KB."""
+    kb = json.loads(Path(card_path).read_text()).get("kb")
+    if kb is not None and not isinstance(kb, dict):
+        raise ValueError(f"{card_path}: invalid ranker card (kb is not an object)")
+    want = (kb or {}).get("fingerprint")
+    why = ""
     if not isinstance(want, dict):
         why = f"{card_path}: the card records no KB fingerprint"
     else:
-        diff = {k: (v, fingerprint.get(k)) for k, v in want.items() if fingerprint.get(k) != v}
-        why = f"{card_path}: KB differs from training (card, now): {diff}" if diff else ""
+        was, now = want.get("version", 0), fingerprint.get("version", 0)
+        diff = {
+            k: (v, fingerprint.get(k))
+            for k, v in want.items()
+            if k != "version" and fingerprint.get(k) != v
+        }
+        if now < was:
+            why = f"{card_path}: KB version {now} is older than the card's {was}"
+        elif now == was and diff:
+            why = f"{card_path}: KB differs from training at version {now} (card, now): {diff}"
+        elif now > was:
+            log.warning(
+                "%s: KB at version %s, card trained at %s: serving with the deltas since training",
+                card_path,
+                now,
+                was,
+            )
     if why and not allow_mismatch:
         raise ValueError(f"{why}; pass --allow-kb-mismatch to serve it anyway")
     if why:
@@ -143,15 +180,15 @@ def check_team_rule(card: dict, team_path: str | None) -> bool:
     return True
 
 
-def _same(key: str, was, now, root: Path) -> bool:
-    """Card paths are relative to ``card_root``, serving paths to the working directory."""
+def _same(key: str, was, now, roots: list[Path]) -> bool:
+    """Card paths are relative to its root, serving paths to the working directory."""
     if (
         was == now
         or key not in PATH_SETTINGS
         or not (isinstance(was, str) and isinstance(now, str))
     ):
         return was == now
-    return (root / was).resolve() == Path(now).resolve()
+    return any((root / was).resolve() == Path(now).resolve() for root in roots)
 
 
 def check_model_card(
@@ -174,11 +211,12 @@ def check_model_card(
     was = {k: tuple(v) if isinstance(v, list) else v for k, v in was.items()}  # JSON lists
     if "team_path" not in ignore and check_team_rule(card, settings.team_path):
         ignore = (*ignore, "team_path")
-    root = card_root(card_file, old) or Path.cwd()
+    found = card_root(card_file, old)
+    roots = [*_GIVEN_ROOTS, *([found] if found else []), Path.cwd()]
     diff = {
         k: (was[k], getattr(settings, k))
         for k in MODEL_BOUND_SETTINGS
-        if k not in ignore and not _same(k, was[k], getattr(settings, k), root)
+        if k not in ignore and not _same(k, was[k], getattr(settings, k), roots)
     }
     if diff:
         raise ValueError(f"settings differ from training (card, now): {diff}")

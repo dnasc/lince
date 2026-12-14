@@ -278,9 +278,15 @@ def _add_serve_parser(sub: _Sub) -> None:
         "(with --project or --model-card)",
     )
     p.add_argument(
+        "--card-root",
+        default=None,
+        help="directory the --model-card's relative artefact paths start from "
+        "(default: the nearest of the card's directory and its parents that holds them)",
+    )
+    p.add_argument(
         "--allow-kb-mismatch",
         action="store_true",
-        help="serve --model-card even when the KB fingerprint differs from the card's",
+        help="serve --model-card on a KB older than the card's or re-ingested since",
     )
     p.add_argument(
         "--writable",

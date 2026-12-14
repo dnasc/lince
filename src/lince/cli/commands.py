@@ -337,8 +337,10 @@ def _run_workers(args) -> None:
 def serve(args) -> None:
     mmap = args.mmap if args.mmap is not None else args.workers > 1
     if args.project:
-        if args.model_card or args.allow_kb_mismatch:
-            raise SystemExit("error: --model-card and --allow-kb-mismatch apply to --kb files")
+        if args.model_card or args.allow_kb_mismatch or args.card_root:
+            raise SystemExit(
+                "error: --model-card, --card-root and --allow-kb-mismatch apply to --kb files"
+            )
         _serve_project(args, mmap)
     else:
         _serve_kb(args, mmap)
@@ -353,7 +355,7 @@ def _serve_kb_settings(args) -> Settings:
                 "error: --model-card requires read-only serving without ranking overrides"
             )
         try:
-            settings = serving_settings(args.model_card)
+            settings = serving_settings(args.model_card, args.card_root)
             kb = _kb(args, read_only=True)
             try:
                 check_card_kb(args.model_card, kb.fingerprint(), args.allow_kb_mismatch)
@@ -364,8 +366,8 @@ def _serve_kb_settings(args) -> Settings:
         return settings
     if args.model_dir:
         raise SystemExit("error: --model-dir with --kb needs --model-card")
-    if args.allow_kb_mismatch:
-        raise SystemExit("error: --allow-kb-mismatch applies to --model-card")
+    if args.allow_kb_mismatch or args.card_root:
+        raise SystemExit("error: --allow-kb-mismatch and --card-root apply to --model-card")
     settings = _settings(args)
     if args.dense:
         settings = dataclasses.replace(
@@ -396,6 +398,7 @@ def _serve_kb(args, mmap: bool) -> None:
             LINCE_MODEL_CARD=str(Path(args.model_card).resolve()) if args.model_card else "",
             LINCE_MODEL_DIR=args.model_dir or "",
             LINCE_ALLOW_KB_MISMATCH="1" if args.allow_kb_mismatch else "0",
+            LINCE_CARD_ROOT=str(Path(args.card_root).absolute()) if args.card_root else "",
             LINCE_WIKIDATA="1" if args.wikidata else "0",
             LINCE_MMAP="1" if mmap else "0",
             LINCE_WRITABLE="1" if args.writable else "0",
