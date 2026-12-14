@@ -62,6 +62,8 @@ class WorkerEnv(MmapEnv):
     writable: bool = False  # enable /kb/delta
     model_dir: str | None = None  # local model2vec directory (Rust batch engine, dense stage)
     model_card: str | None = None  # standalone ranker sidecar
+    allow_kb_mismatch: bool = False  # serve the card on a KB with another fingerprint
+    card_root: str | None = None  # where the card's relative artefact paths start
 
 
 def read[E: _Env](cls: type[E]) -> E:

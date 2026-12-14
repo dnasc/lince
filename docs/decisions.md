@@ -36,6 +36,49 @@ Reopen if: a merge lands without the gate line or review, the repo gains a secon
 or a server-side guard (Actions, rulesets), or Dev Kit changes the merge contract.
 
 
+## 2026-12-14: A standalone ranker card is served only on its own KB, with its settings and paths as written
+
+Status: active
+
+The post-merge review of #98 (issue #129) found four problems with `serve --model-card`. It ignored
+the card's `kb.fingerprint`. It dropped settings unknown to `Settings`. It resolved artefact paths
+against the working directory. On a read-only mount it re-exported the CatBoost JSON on every engine
+rebuild. The rules are now:
+
+- **KB fingerprint.** A card without `kb.fingerprint` is refused. Deltas raise the KB version and
+  change the counts, while a re-ingest restarts at version 0. So a KB version lower than the card's is
+  refused, and so is the same version with any count different. A higher version is the training KB
+  plus deltas: it is served with a warning. `--allow-kb-mismatch` (`LINCE_ALLOW_KB_MISMATCH=1` in
+  Docker) serves the refused cases with a warning.
+- **Settings.** Unknown settings are refused.
+- **Paths.** Relative paths resolve against the nearest of the card's directory and its parents that
+  holds every artefact the card uses. `--card-root` (`LINCE_CARD_ROOT`) names another directory for a
+  card copied away from its artefacts. `lince serve` prints the chosen root to stderr once.
+- **Export.** The JSON export is made once per process and model file version.
+
+Evidence: `tests/test_serve_card.py` spawns `lince serve --model-card --workers 2` from a directory
+where the card's relative paths do not resolve, with the model directory read-only. The workers are
+wrapped by `tests/card_worker_app.py` to report their pid. The test requires two distinct workers to
+answer, and their single and batch answers (Rust engine) to equal the in-process Python reference
+on the toy project. On the code before #129 that test fails: the server does not start
+(`data/kb/kge/vectors.npy` not found relative to the cwd). The real config D card loads through
+`serving_settings` and `check_model_card` from an unrelated cwd.
+
+The #98 PR body cited a native and Docker comparison against in-process config D on 231 AIDA testb
+documents (5,614 mentions). Its output was never committed and it was not re-run here (it needs the
+Wikidata5M KB), so that comparison is not evidence for this decision.
+
+Limits of the version rule: the fingerprint is the version and row counts, not content. A KB
+re-ingested and then given one delta has a higher version than a card trained at version 0, so it is
+only warned about, not refused. A re-ingest with identical counts at the same version passes
+unnoticed.
+
+Reopen if deltas that only delete rows (version up, counts down) must be told apart from another KB,
+or if a re-ingest that keeps the version or the counts must be refused (that needs a content hash
+in the fingerprint).
+Also reopen if the parent-directory search picks the wrong root, which happens when two trees both
+hold every named artefact.
+
 ## 2026-12-14: GERBIL micro-F1 is reported next to in-KB accuracy; the OOD corpora's Wikidata mapping is regenerated, not tracked
 
 Status: active

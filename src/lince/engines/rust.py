@@ -19,7 +19,7 @@ import pyarrow as pa
 from lince.artefacts import patches
 from lince.artefacts.patches import solid_dense
 from lince.kb.store import KnowledgeBase
-from lince.ranking.modelcard import check_team_rule
+from lince.ranking.modelcard import check_team_rule, load_catboost
 
 
 def _arrow_utf8(arr: pa.Array) -> tuple[np.ndarray, np.ndarray]:
@@ -39,32 +39,46 @@ def _arrow_utf8(arr: pa.Array) -> tuple[np.ndarray, np.ndarray]:
     )
 
 
+_PRIVATE_EXPORTS: dict[tuple[str, int, int], str] = {}
+_PRIVATE_LOCK = threading.Lock()
+_private_dir: TemporaryDirectory | None = None
+
+
+def _private_export(src: Path) -> str:
+    """Export to a directory that lives as long as the process, once per model file version:
+    on a read-only mount every engine rebuild (each refresh, in each worker) would export again."""
+    global _private_dir
+    st = src.stat()
+    key = (str(src.resolve()), st.st_mtime_ns, st.st_size)
+    with _PRIVATE_LOCK:
+        if key not in _PRIVATE_EXPORTS:
+            if _private_dir is None:
+                _private_dir = TemporaryDirectory(prefix="lince-model-")
+            out = Path(_private_dir.name) / f"{len(_PRIVATE_EXPORTS)}-{src.stem}.model.json"
+            load_catboost(str(src)).save_model(str(out), format="json")
+            _PRIVATE_EXPORTS[key] = str(out)
+        return _PRIVATE_EXPORTS[key]
+
+
 @contextmanager
 def model_json(model_path: str):
     """Keep the CatBoost JSON available until the engine has loaded it."""
-    from catboost import CatBoost
-
     src = Path(model_path)
     out = src.with_suffix(".model.json")
     if out.exists() and out.stat().st_mtime_ns >= src.stat().st_mtime_ns:
         yield str(out)
         return
-    cb = CatBoost()
-    cb.load_model(str(src))
     try:
         fd, name = mkstemp(dir=out.parent, prefix=f".{out.name}.")
     except OSError as exc:
         if exc.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
             raise
-        with TemporaryDirectory(prefix="lince-model-") as directory:
-            tmp = Path(directory) / out.name
-            cb.save_model(str(tmp), format="json")
-            yield str(tmp)
+        yield _private_export(src)
         return
     os.close(fd)
     tmp = Path(name)
     try:
-        cb.save_model(str(tmp), format="json")
+        load_catboost(str(src)).save_model(str(tmp), format="json")
         tmp.chmod(src.stat().st_mode & 0o666)
         tmp.replace(out)
     finally:
