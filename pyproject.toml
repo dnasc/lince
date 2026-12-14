@@ -162,3 +162,11 @@ ignore_imports = [
     "lince.graph.signals -> lince.artefacts.types",
     "lince.features.cache -> lince.ranking.disambiguate",
 ]
+
+[[tool.importlinter.contracts]]
+name = "The lince package initializer does not import its submodules"
+type = "forbidden"
+source_modules = ["lince"]
+forbidden_modules = ["lince.**"]
+as_packages = false
+allow_indirect_imports = true
