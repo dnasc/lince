@@ -21,6 +21,9 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::collections::HashMap;
 
+#[cfg(feature = "stubs")]
+pyo3_stub_gen::define_stub_info_gatherer!(stub_info);
+
 fn sl<'a, T: numpy::Element>(a: &'a PyReadonlyArray1<'a, T>) -> PyResult<&'a [T]> {
     a.as_slice()
         .map_err(|e| PyValueError::new_err(format!("array must be contiguous: {e}")))
@@ -29,6 +32,7 @@ fn sl<'a, T: numpy::Element>(a: &'a PyReadonlyArray1<'a, T>) -> PyResult<&'a [T]
 type BfsOut = (Vec<i64>, Vec<i8>, Vec<i32>, Vec<i32>);
 
 /// Same semantics as lince.graph.csr.bfs_subgraph for a base graph without deltas.
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (indptr, indices, seeds, max_depth, max_out_degree=None))]
 fn bfs_subgraph<'py>(
@@ -107,6 +111,7 @@ fn bfs_subgraph<'py>(
 }
 
 /// Core of MemIndex.entities_with_tokens: AND of posting lists (rarest first), kind filter, unique entities.
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 fn postings_and<'py>(
     py: Python<'py>,
@@ -147,6 +152,23 @@ fn postings_and<'py>(
 }
 
 /// Top-k of dot(vectors[id], q) + bonus, descending, stable on ties.
+// pyo3-stub-gen's NumPy mapping does not include half::f16.
+#[cfg_attr(
+    feature = "stubs",
+    pyo3_stub_gen::derive::gen_stub_pyfunction(python = r#"
+        import numpy
+        import numpy.typing
+
+        def dense_topk(
+            vectors: numpy.typing.NDArray[numpy.float16],
+            ids: numpy.typing.NDArray[numpy.int64],
+            q: numpy.typing.NDArray[numpy.float32],
+            bonus: numpy.typing.NDArray[numpy.float32] | None,
+            k: int,
+        ) -> tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.float32]]:
+            """Top-k of dot(vectors[id], q) + bonus, descending, stable on ties."""
+    "#)
+)]
 #[pyfunction]
 #[pyo3(signature = (vectors, ids, q, bonus, k))]
 fn dense_topk<'py>(

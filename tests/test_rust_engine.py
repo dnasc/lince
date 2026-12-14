@@ -552,7 +552,9 @@ def test_fast_paths_identical(real_kb):
         assert max(abs(a - b) for r, q in zip(ref, got) for (_, a), (_, b) in zip(r, q)) <= 1e-6
     assert again == first and batch == first
     assert stats["phase"]["hits"] > 0 and stats["prior"]["hits"] > 0
-    assert max(np.abs(a - b).max() for a, b in zip(qref, qfast)) <= 1e-6
+    for a, b in zip(qref, qfast, strict=True):
+        assert a is not None and b is not None
+        assert np.abs(a - b).max() <= 1e-6
 
 
 def test_candidates_match_python_through_deltas(tmp_path):

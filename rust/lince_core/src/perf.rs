@@ -69,12 +69,14 @@ pub fn end(id: usize, t: Option<Instant>) {
 }
 
 /// Enable or disable the per-stage timers (CPU time summed over threads).
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn profile_enable(on: bool) {
     ON.store(on, Relaxed);
 }
 
 /// Stage -> seconds since the last call (resets the counters).
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn profile_take<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
@@ -102,6 +104,7 @@ pub static POOL_CAP: AtomicUsize = AtomicUsize::new(8_000);
 
 /// Switch fast paths on/off (None keeps the current value): prefix_encode, block_gbdt, prune_skip,
 /// prune_early_exit, cache, accelerate.
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (prefix_encode=None, block_gbdt=None, prune_skip=None, prune_early_exit=None, cache=None, cache_entries=None, pool_entries=None, accelerate=None))]
 pub fn set_opts(
@@ -135,6 +138,7 @@ pub fn set_opts(
 }
 
 /// Counters of the fast paths: prefix-sum windows / exact fallbacks, prune rows scored / total.
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (reset=false))]
 pub fn counters<'py>(py: Python<'py>, reset: bool) -> PyResult<Bound<'py, PyDict>> {
