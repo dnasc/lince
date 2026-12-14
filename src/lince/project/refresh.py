@@ -14,7 +14,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from lince.artefacts.refresh import FULL_THRESHOLD, refresh_rows, stale_fraction
+from lince.artefacts.refresh import (
+    FULL_THRESHOLD,
+    has_touched_log,
+    refresh_rows,
+    stale_fraction,
+    touched_since,
+)
 from lince.kb.store import KnowledgeBase
 
 if TYPE_CHECKING:
@@ -32,16 +38,8 @@ class RefreshPlan:
 def plan_refresh(project: Project, kb: KnowledgeBase, full: bool, threshold: float) -> RefreshPlan:
     head = kb.con.execute("SELECT coalesce(max(version), 0) FROM versions").fetchall()[0][0]
     meta = project.manifest.get("refresh", {})
-    last = meta.get("version")
-    if last is None:
-        last = project.built_version()
-    seen = {
-        r[0]
-        for r in kb.con.execute(
-            "SELECT DISTINCT version FROM delta_touched WHERE version > ?", [last]
-        ).fetchall()
-    }
-    logged = set(range(last + 1, head + 1)) <= seen
+    last = project.refresh_version()
+    logged = has_touched_log(kb, last, head)
     frac = stale_fraction(kb, meta.get("full_version", 0), kb.n_entities())
     if not full and logged and head == last:
         return RefreshPlan("current", head, last)
@@ -52,16 +50,6 @@ def plan_refresh(project: Project, kb: KnowledgeBase, full: bool, threshold: flo
     if frac > threshold:
         return RefreshPlan("full", head, last, f"{frac:.1%} of entities touched")
     return RefreshPlan("incremental", head, last)
-
-
-def _touched_since(kb: KnowledgeBase, version: int) -> list[int]:
-    return [
-        r[0]
-        for r in kb.con.execute(
-            "SELECT DISTINCT entity FROM delta_touched WHERE version > ? AND entity >= 0 ORDER BY 1",
-            [version],
-        ).fetchall()
-    ]
 
 
 def _refresh_open(
@@ -79,7 +67,7 @@ def _refresh_open(
         out["reason"] = plan.reason
         out.update(rebuild_derived(project, kb))
     elif plan.mode == "incremental":
-        touched = _touched_since(kb, plan.last)
+        touched = touched_since(kb, plan.last, plan.head)
         out["touched"] = len(touched)
         _patch, out["artefacts"] = refresh_rows(
             project.refresh_target(), kb, plan.head, kb.n_entities(), touched

@@ -59,9 +59,30 @@ class RefreshTarget:
 class RefreshedProject(Protocol):
     def refresh_target(self) -> RefreshTarget: ...
 
+    def refresh_version(self) -> int: ...
+
     def record_refresh(
         self, kb: KnowledgeBase, version: int, mode: str, threshold: float
     ) -> dict: ...
+
+
+def has_touched_log(kb, last: int, head: int) -> bool:
+    count = kb.con.execute(
+        "SELECT count(DISTINCT version) FROM delta_touched WHERE version > ? AND version <= ?",
+        [last, head],
+    ).fetchall()[0][0]
+    return count == max(0, head - last)
+
+
+def touched_since(kb, last: int, head: int) -> list[int]:
+    return [
+        row[0]
+        for row in kb.con.execute(
+            "SELECT DISTINCT entity FROM delta_touched "
+            "WHERE version > ? AND version <= ? AND entity >= 0 ORDER BY 1",
+            [last, head],
+        ).fetchall()
+    ]
 
 
 def neighbours(kb, ids: list[int]) -> dict[int, set[int]]:
@@ -316,6 +337,11 @@ class Refresher:
 
     def __call__(self, kb, version: int, n: int, touched: list[int]) -> tuple[dict, dict]:
         project = self.open_project()
+        last = project.refresh_version()
+        if last < version - 1:
+            if not has_touched_log(kb, last, version):
+                raise ValueError("delta predates the touched log; run lince refresh --full")
+            touched = touched_since(kb, last, version)
         patch, info = refresh_rows(project.refresh_target(), kb, version, n, touched)
         meta = project.record_refresh(kb, version, "incremental", self.threshold)
         return patch, {"mode": "incremental", "touched": len(touched), "artefacts": info, **meta}

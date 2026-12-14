@@ -38,6 +38,34 @@ def test_team_requires_descriptions(tmp_path):
     assert next(s.status for s in steps if s.name == "team") == "unavailable"
 
 
+@pytest.mark.parametrize("missing_history", [False, True])
+def test_team_refresh_catches_up_pending_delta(tmp_path, missing_history):
+    p, _ = build_project(config(tmp_path), tmp_path / "project", only=["team"])
+    kb = p.kb(read_only=False)
+    try:
+        patch = tmp_path / "club.nt"
+        patch.write_text(
+            f'<{CLUB}> <{LABEL}> "Harbor FC" .\n'
+            f'<{CLUB}> <{DESC}> "A professional football club." .\n'
+        )
+        delta = kb.apply_delta([patch])
+        if missing_history:
+            kb.con.execute("DELETE FROM delta_touched WHERE version = ?", [delta["version"]])
+        unrelated = tmp_path / "unrelated.nt"
+        unrelated.write_text(f'<{R}Elsewhere> <{LABEL}> "Elsewhere" .\n')
+        result = kb.apply_delta([unrelated], refresher=p.refresher())
+        reopened = Project.open(p.root)
+        if missing_history:
+            assert "touched log" in result["refresh"]["error"]
+            assert reopened.built_version() < delta["version"]
+            return
+        assert result["refresh"]["artefacts"]["team"]["teams"] >= 1
+        assert team_flags(p.path("team"))[kb.ids([CLUB])[CLUB]] == 1
+        assert reopened.built_version() == result["version"]
+    finally:
+        kb.close()
+
+
 def test_team_flags_build_refresh_and_move(tmp_path):
     cfg = config(tmp_path)
     p, _ = build_project(cfg, tmp_path / "base", only=["team"])
