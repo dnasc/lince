@@ -43,9 +43,8 @@ manifest and is skipped on the next run when neither changed (`--force` rebuilds
 rebuilds the KB and invalidates everything derived from entity ids (the old `models/` directory is
 moved aside as `models.stale-<time>`).
 
-The input to the disambiguator is text with `<entity>…</entity>` marks (or NIF/JSONL spans through
-the Python API). Disambiguation does not find mentions: put a NER model, a dictionary spotter or
-your editors' tags in front.
+The disambiguator accepts `<entity>…</entity>` marks, HTTP mention offsets, or NIF/JSONL spans
+through the Python API. Supply the mentions from a NER model, a dictionary spotter or your editors.
 
 ### HTTP: one document or a batch
 
@@ -54,6 +53,13 @@ your editors' tags in front.
 | `POST /disambiguate` | `{"text": "<entity>Santos</entity> venceu."}` | `{"kb_version", "entities": [{"namedEntity", "start", "offset", "disambiguatedURL", "score"}]}`; `400` for malformed marks |
 | `POST /disambiguate/batch` | `{"documents": [{"id": "a1", "text": "..."}, ...]}` (`id` optional, echoed as given, duplicates allowed; default the position) | `200 {"kb_version", "results": [...]}`, positional (the k-th result is the k-th document): per document `{"id", "kb_version", "entities"}`, or `{"id", "error": {"status", "detail"}}` with the status `/disambiguate` would have answered |
 | `POST /AGDISTIS` | form `text=...&type=agdistis` (the original API) | the `entities` list |
+
+Both JSON routes also accept plain text with a `mentions` array on each document.
+For example, `{"text":"Santos venceu.","mentions":[{"start":0,"end":6}]}`.
+Positions are zero-based Unicode character offsets with exclusive ends. Spans must be nonempty,
+within the text and disjoint. Responses order mentions by position. A document can use inline
+tags or offsets. An empty `mentions` array supplies no mentions. Invalid spans get `400`
+or the same status inside a batch result.
 
 One bad document does not fail the others. The documents run in parallel: with `--project` and a
 profile the Rust engine can run (see `lince annotate`; a dense stage needs `--model-dir`, the local

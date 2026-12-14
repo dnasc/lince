@@ -49,3 +49,30 @@ class Document:
             cursor += len(surface)
             pos = end + 9
         return cls(doc_id, "".join(out), mentions)
+
+    @classmethod
+    def from_offsets(
+        cls,
+        text: str,
+        offsets: list[tuple[int, int]],
+        doc_id: str = "doc",
+        *,
+        max_mentions: int | None = None,
+    ) -> Document:
+        """Use positions in the plain text, with exclusive end offsets."""
+        if max_mentions is not None and len(offsets) > max_mentions:
+            raise MentionLimitError(f"document exceeds the limit of {max_mentions} mentions")
+        if "<entity>" in text or "</entity>" in text:
+            raise ValueError("mention offsets require plain text without <entity> tags")
+        mentions = []
+        previous_end = 0
+        for start, end in sorted(offsets):
+            if not 0 <= start < end <= len(text):
+                raise ValueError(
+                    f"invalid mention offsets ({start}, {end}) for text of length {len(text)}"
+                )
+            if start < previous_end:
+                raise ValueError("mention offsets overlap")
+            mentions.append(Mention(start, end, text[start:end]))
+            previous_end = end
+        return cls(doc_id, text, mentions)

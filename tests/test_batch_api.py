@@ -38,6 +38,63 @@ def singles(client, texts):
     return [client.post("/disambiguate", json={"text": t}).json() for t in texts]
 
 
+def test_mention_offsets_match_inline_marks_for_single_and_batch(kb):
+    client = TestClient(create_app(kb, writable=False))
+    marked = "🙂 À <entity>Berlin</entity>, <entity>Angela Merkel</entity>."
+    plain = "🙂 À Berlin, Angela Merkel."
+    offsets = {
+        "text": plain,
+        "mentions": [{"start": 12, "end": 25}, {"start": 4, "end": 10}],
+    }
+    expected = singles(client, [marked])[0]
+    assert [e["start"] for e in expected["entities"]] == [4, 12]
+    single = client.post("/disambiguate", json=offsets)
+    assert single.status_code == 200 and single.json() == expected
+    result = client.post(
+        "/disambiguate/batch", json={"documents": [offsets, {"text": plain, "mentions": []}]}
+    )
+    assert result.status_code == 200
+    assert result.json()["results"] == [
+        {"id": "0", **expected},
+        {"id": "1", "kb_version": 0, "entities": []},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "spans", "status"),
+    [
+        ("Berlin", [(-1, 4)], 400),
+        ("Berlin", [(0, 7)], 400),
+        ("Berlin", [(2, 2)], 400),
+        ("Berlin", [(3, 2)], 400),
+        ("Berlin", [(2, 5), (0, 3)], 400),
+        ("<entity>Berlin</entity>", [], 400),
+        ("A Berlin", [(0, 1), (2, 8)], 413),
+    ],
+)
+def test_mention_offset_errors_stay_per_document(kb, text, spans, status):
+    limit = 1 if status == 413 else 2
+    client = TestClient(create_app(kb, writable=False, limits=BatchEnv(max_mentions=limit)))
+    wrong = {"text": text, "mentions": [{"start": start, "end": end} for start, end in spans]}
+    assert client.post("/disambiguate", json=wrong).status_code == status
+    response = client.post(
+        "/disambiguate/batch",
+        json={"documents": [wrong, {"text": "Berlin", "mentions": [{"start": 0, "end": 6}]}]},
+    )
+    assert response.status_code == 200
+    bad, good = response.json()["results"]
+    assert bad["error"]["status"] == status
+    assert good["entities"][0]["disambiguatedURL"] == R + "Berlin"
+
+
+@pytest.mark.parametrize("start", ["0", 0.0, False])
+def test_mention_offsets_require_json_integers(kb, start):
+    client = TestClient(create_app(kb, writable=False))
+    invalid = {"text": "Berlin", "mentions": [{"start": start, "end": 6}]}
+    assert client.post("/disambiguate", json=invalid).status_code == 422
+    assert client.post("/disambiguate/batch", json={"documents": [invalid]}).status_code == 422
+
+
 def test_batch_equals_single_requests_with_errors_in_place(kb):
     client = TestClient(create_app(kb, writable=False))
     texts = [*TEXTS[:2], "<entity>open", TEXTS[2]]

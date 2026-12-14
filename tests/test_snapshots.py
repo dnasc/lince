@@ -126,7 +126,12 @@ def test_link_errors(client):
     )
 
 
-DISAMBIGUATE_SCHEMAS = ("DisambiguateIn", "HTTPValidationError", "ValidationError")
+DISAMBIGUATE_SCHEMAS = (
+    "DisambiguateIn",
+    "MentionOffsets",
+    "HTTPValidationError",
+    "ValidationError",
+)
 BATCH_SCHEMAS = (
     "BatchIn",
     "BatchDocIn",
@@ -183,10 +188,31 @@ def test_openapi_of_the_link_routes(client):
     assert {k: schemas[k] for k in DISAMBIGUATE_SCHEMAS} == snapshot(
         {
             "DisambiguateIn": {
-                "properties": {"text": {"type": "string", "title": "Text"}},
+                "properties": {
+                    "text": {"type": "string", "title": "Text"},
+                    "mentions": {
+                        "anyOf": [
+                            {
+                                "items": {"$ref": "#/components/schemas/MentionOffsets"},
+                                "type": "array",
+                            },
+                            {"type": "null"},
+                        ],
+                        "title": "Mentions",
+                    },
+                },
                 "type": "object",
                 "required": ["text"],
                 "title": "DisambiguateIn",
+            },
+            "MentionOffsets": {
+                "properties": {
+                    "start": {"type": "integer", "title": "Start"},
+                    "end": {"type": "integer", "title": "End"},
+                },
+                "type": "object",
+                "required": ["start", "end"],
+                "title": "MentionOffsets",
             },
             "HTTPValidationError": {
                 "properties": {
@@ -273,6 +299,16 @@ still answers 200. Over the limits (``BatchEnv``) the whole request answers 413.
                 "properties": {
                     "id": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Id"},
                     "text": {"type": "string", "title": "Text"},
+                    "mentions": {
+                        "anyOf": [
+                            {
+                                "items": {"$ref": "#/components/schemas/MentionOffsets"},
+                                "type": "array",
+                            },
+                            {"type": "null"},
+                        ],
+                        "title": "Mentions",
+                    },
                 },
                 "type": "object",
                 "required": ["text"],

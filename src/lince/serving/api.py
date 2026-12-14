@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import FastAPI, Form, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictInt
 
 from lince.artefacts.patches import attach
 from lince.core.document import Document, MentionLimitError
@@ -29,13 +29,18 @@ from lince.serving.limits import AnnotationBodyLimit
 log = logging.getLogger(__name__)
 
 
+class MentionOffsets(BaseModel):
+    start: StrictInt
+    end: StrictInt
+
+
 class DisambiguateIn(BaseModel):
-    text: str  # with <entity>…</entity> marks
-
-
-class BatchDocIn(BaseModel):
-    id: str | None = None  # echoed in the result; default: the position in the list
     text: str
+    mentions: list[MentionOffsets] | None = None
+
+
+class BatchDocIn(DisambiguateIn):
+    id: str | None = None  # echoed in the result; default: the position in the list
 
 
 class BatchIn(BaseModel):
@@ -134,16 +139,22 @@ class _Routes:
         self.read_lock = threading.Lock() if serialize else None
         self.jobs = DeltaJobs(kb, refresher=refresher)
 
-    def document(self, text: str, doc_id: str = "doc") -> Document:
+    def document(
+        self, text: str, doc_id: str = "doc", *, mentions: list[MentionOffsets] | None = None
+    ) -> Document:
         try:
-            return Document.from_annotated(text, doc_id, max_mentions=self.limits.max_mentions)
+            max_mentions = self.limits.max_mentions
+            if mentions is None:
+                return Document.from_annotated(text, doc_id, max_mentions=max_mentions)
+            offsets = [(mention.start, mention.end) for mention in mentions]
+            return Document.from_offsets(text, offsets, doc_id, max_mentions=max_mentions)
         except MentionLimitError as exc:
             raise HTTPException(413, f"{exc} (LINCE_MAX_MENTIONS)") from exc
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
-    def run(self, text: str) -> dict:
-        doc = self.document(text)
+    def run(self, text: str, *, mentions: list[MentionOffsets] | None = None) -> dict:
+        doc = self.document(text, mentions=mentions)
         self.kb.refresh()  # adopt versions published by another process (no-op unless following)
         if self.read_lock is not None:
             with self.read_lock:
@@ -156,7 +167,7 @@ class _Routes:
         }
 
     def disambiguate(self, body: DisambiguateIn) -> dict:
-        return self.run(body.text)
+        return self.run(body.text, mentions=body.mentions)
 
     def disambiguate_batch(self, body: BatchIn) -> dict:
         """Many documents in one request, linked against one KB version. A document that fails
@@ -178,7 +189,7 @@ class _Routes:
         docs, slots = [], []
         for k, d in enumerate(body.documents):
             try:
-                docs.append(self.document(d.text, ids[k]))
+                docs.append(self.document(d.text, ids[k], mentions=d.mentions))
                 slots.append(k)
             except HTTPException as exc:
                 results[k] = {
