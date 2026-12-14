@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 
@@ -99,9 +100,6 @@ def measure_levels(url: str, texts: list[str], workers: int) -> tuple[list[dict]
 
 
 def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
-    free = [memory_free()]
-    if free[0] < 2 * minimum:
-        raise RuntimeError(f"worker sweep preflight had only {free[0]}% free memory")
     port = listen_port()
     cmd = [
         sys.executable,
@@ -130,6 +128,36 @@ def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
         VECLIB_MAXIMUM_THREADS="1",
         HF_HUB_OFFLINE="1",
     )
+
+    def measure() -> dict:
+        runs, digest = measure_levels(f"http://127.0.0.1:{port}", texts, workers)
+        return {"answers_sha256": digest, "levels": runs}
+
+    return run_server(workers, cmd, env, log, minimum, measure)
+
+
+class WorkerMemoryError(RuntimeError):
+    def __init__(self, detail: str, minimum: int, observed: int):
+        super().__init__(detail)
+        self.threshold_pct = minimum
+        self.observed_pct = observed
+
+
+def run_server(
+    workers: int,
+    cmd: list[str],
+    env: dict[str, str],
+    log: Path,
+    minimum: int,
+    measure: Callable[[], dict],
+    *,
+    preflight: int | None = None,
+) -> dict:
+    free = [memory_free()]
+    if free[0] < (preflight if preflight is not None else 2 * minimum) or free[0] <= minimum:
+        raise WorkerMemoryError(
+            f"worker sweep preflight had only {free[0]}% free memory", minimum, free[0]
+        )
     initial_load = os.getloadavg()
     t0 = time.perf_counter()
     with log.open("w") as logs:
@@ -149,7 +177,7 @@ def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
                 memory_failure = exc
             else:
                 free.append(available)
-                if available >= minimum:
+                if available > minimum:
                     continue
                 memory_failure = RuntimeError(f"only {available}% free memory, need {minimum}%")
             try:
@@ -166,7 +194,7 @@ def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
                 raise RuntimeError(f"{workers} workers failed startup; see {log}")
             time.sleep(0.1)
         startup = time.perf_counter() - t0
-        runs, digest = measure_levels(f"http://127.0.0.1:{port}", texts, workers)
+        measurements = measure()
     finally:
         ended.set()
         watch.join()
@@ -174,8 +202,10 @@ def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
             stop(process)
         else:
             cleanup = f". Could not stop workers: {cleanup_failure}" if cleanup_failure else ""
-            raise RuntimeError(
-                f"worker sweep stopped by memory monitor: {memory_failure}{cleanup}"
+            raise WorkerMemoryError(
+                f"worker sweep stopped by memory monitor: {memory_failure}{cleanup}",
+                minimum,
+                min(free),
             ) from memory_failure
     return {
         "workers": workers,
@@ -184,8 +214,7 @@ def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
         "preflight_memory_free_pct": free[0],
         "min_memory_free_pct": min(free),
         "threshold_pct": minimum,
-        "answers_sha256": digest,
-        "levels": runs,
+        **measurements,
     }
 
 
