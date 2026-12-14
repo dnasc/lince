@@ -412,12 +412,13 @@ def build_coarse_types(
 
 def fine_type_rows(
     kb: KnowledgeBase, vocab: Sequence[str], hops: int = 4, ids: Sequence[int] | None = None
-) -> dict[int, list[int]]:
+) -> tuple[dict[int, list[int]], bool]:
     """Vocabulary indices of each instance's classes and their ancestors, with the vocabulary fixed.
 
     Same rule as ``build_type_index`` (instances only, closure over ``hops``), so a row equals the
     one a rebuild gives whenever the rebuilt vocabulary holds the same classes. ``ids`` limits the
     rows; when one of them is itself a class its instances may change too, so all rows come back.
+    Returns the non-empty rows and whether they cover every entity (False: only ``ids``).
     """
     from lince.artefacts.types import ancestor_closure
 
@@ -430,7 +431,7 @@ def fine_type_rows(
     ).fetchall():
         parents.setdefault(uri, []).append(typ)
     closure = ancestor_closure(parents, classes, hops)
-    where = ""
+    where, complete = "", True
     if ids is not None:
         got = cur.execute(
             "SELECT uri FROM entities WHERE id IN (SELECT unnest(?::INTEGER[]))",
@@ -438,6 +439,7 @@ def fine_type_rows(
         ).fetchall()
         if not any(u in classes for (u,) in got):
             where = f"AND t.entity IN ({', '.join(str(int(i)) for i in ids) or 'NULL'})"
+            complete = False
     ix = {c: i for i, c in enumerate(vocab)}
     out: dict[int, set[int]] = {}
     for e, typ in cur.execute(
@@ -445,7 +447,7 @@ def fine_type_rows(
         f"WHERE e.uri NOT IN (SELECT DISTINCT type FROM types) {where}"
     ).fetchall():
         out.setdefault(e, set()).update(ix[c] for c in closure.get(typ, {typ}) if c in ix)
-    return {e: sorted(s) for e, s in out.items() if s}
+    return {e: sorted(s) for e, s in out.items() if s}, complete
 
 
 # ----- fine-grained type index (multi-hot over a class vocabulary) ------------------------------

@@ -252,8 +252,10 @@ def _splice_csr(indptr, indices, rows: dict[int, list[int]], n: int):
 def _refresh_fine_types(t: Path, hops: int, kb, touched: list[int], n: int) -> tuple[dict, dict]:
     vocab = json.loads((t / "vocab.json").read_text())
     indptr, indices = np.load(t / "indptr.npy"), np.load(t / "indices.npy")
-    fresh = fine_type_rows(kb, vocab, hops, touched)
-    cand = set(touched) | set(fresh) | set(np.flatnonzero(np.diff(indptr)).tolist())
+    fresh, complete = fine_type_rows(kb, vocab, hops, touched)
+    cand = set(touched) | set(fresh)
+    if complete:
+        cand |= set(np.flatnonzero(np.diff(indptr)).tolist())
     changed = {}
     for e in cand:
         old = indices[indptr[e] : indptr[e + 1]].tolist() if e + 1 < len(indptr) else []
