@@ -10,7 +10,8 @@ dependencies = ["numpy"]
 
 [tool.maturin]
 module-name = "lince_core"
+features = ["pyo3/extension-module"]
 
 [tool.uv]
 # uv rebuilds a path dependency only when these change.
-cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "Cargo.lock" }, { file = "src/**/*.rs" }]
+cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "Cargo.lock" }, { file = "lince_core.pyi" }, { file = "src/**/*.rs" }]

@@ -103,6 +103,7 @@ struct Prefix {
     max_chars: usize,
 }
 
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyclass)]
 #[pyclass(frozen)]
 pub struct Engine {
     _keep: Vec<Py<PyAny>>,
@@ -209,6 +210,7 @@ pub(crate) fn h2f(h: f16) -> f32 {
 }
 
 /// Number of f16 bit patterns (of 65536) for which `h2f` differs from `half`'s conversion (NaNs compare by class).
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn h2f_selftest() -> usize {
     (0..=u16::MAX)
@@ -910,6 +912,7 @@ impl Engine {
     }
 }
 
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pymethods)]
 #[pymethods]
 impl Engine {
     /// `arrays`: name -> 1-d numpy array. Arrow arrays are passed as `<name>_offsets` / `<name>_data`

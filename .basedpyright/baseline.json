@@ -104,16 +104,6 @@
                 }
             }
         ],
-        "./src/lince/engines/rust.py": [
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
-                    "startColumn": 26,
-                    "endColumn": 32,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/lince/features/cache.py": [
             {
                 "code": "reportReturnType",

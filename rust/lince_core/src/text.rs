@@ -241,28 +241,34 @@ pub fn duck_hash_bytes(b: &[u8]) -> u64 {
 
 // ---- Python API -----------------------------------------------------------------------
 
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 fn tokens(text: &str) -> Vec<String> {
     py_tokens(text)
 }
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 fn label_key(text: &str) -> String {
     py_label_key(text)
 }
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 fn preprocess(label: &str) -> String {
     preprocess_impl(label)
 }
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (source, target, n=3))]
 fn ngram_similarity(source: &str, target: &str, n: usize) -> f64 {
     ngram_impl(source, target, n)
 }
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 fn clean_corporation_affix(label: &str) -> String {
     clean_affix_impl(label)
 }
 /// Mutates `seen` in place like the Python version.
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 fn heuristic_expansion(seen: &Bound<'_, PyList>, label: &str) -> PyResult<String> {
     let seen_v: Vec<String> = seen.extract()?;
@@ -285,19 +291,23 @@ fn heuristic_expansion(seen: &Bound<'_, PyList>, label: &str) -> PyResult<String
         }
     }
 }
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 fn duck_key(s: &str) -> String {
     duck_key_impl(s)
 }
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 fn duck_tokens(s: &str) -> Vec<String> {
     duck_tokens_impl(s)
 }
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 fn duck_hash(s: &str) -> u64 {
     duck_hash_bytes(s.as_bytes())
 }
 /// Batch: uint64 array of DuckDB hashes.
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 fn duck_hash_many<'py>(py: Python<'py>, xs: Vec<String>) -> Bound<'py, PyArray1<u64>> {
     xs.iter()
