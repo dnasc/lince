@@ -367,3 +367,71 @@ def test_every_worker_sees_the_refreshed_rows(work):
     # the record carries the rows; without them the workers would have indexed past the arrays
     rec = json.loads((work.root / "kb" / "kb.duckdb.deltas" / "v00000001.json").read_text())
     assert rec["artefacts"]["n"] > club
+
+
+def _fine_rows(proj):
+    t = TypeIndex.load(proj.path("types"))
+    return [t.indices[t.indptr[e] : t.indptr[e + 1]].tolist() for e in range(len(t.indptr) - 1)]
+
+
+def _refresh_fine(proj):
+    assert proj.refresh(log=lambda _m: None)["mode"] == "incremental"
+    kb = proj.kb(load_index=False)
+    log = kb.refresh_log()
+    kb.close()
+    return log["artefacts"]["fine_types"]["rows"]
+
+
+def _changed(before, after):
+    return {e: after[e] for e in range(len(before)) if after[e] != before[e]}
+
+
+def test_refreshing_one_instance_keeps_the_other_fine_type_rows(work):
+    before = _fine_rows(work)
+    assert sum(bool(r) for r in before) > 1
+    apply(work, f'<{SANTOS}> <{ALT}> "Peixe" .\n')
+    assert _refresh_fine(work) == 0
+    assert _fine_rows(work)[: len(before)] == before
+
+
+def test_removed_type_and_deleted_entity_publish_only_their_empty_rows(work):
+    santos, palmeiras = (
+        ids_of(work, SANTOS)[SANTOS],
+        ids_of(work, R + "clube_palmeiras")[R + "clube_palmeiras"],
+    )
+    before = _fine_rows(work)
+    assert before[santos] and before[palmeiras]
+    kb = work.kb(read_only=False, load_index=False)
+    gone = work.root / "gone.nt"
+    gone.write_text(f"<{SANTOS}> <{TYPE}> <{C}Clube> .\n")
+    kb.apply_delta(removed=[gone])
+    kb.close()
+    assert _refresh_fine(work) == 1
+    assert _changed(before, _fine_rows(work)) == {santos: []}
+    kb = work.kb(read_only=False, load_index=False)
+    kb.apply_delta(delete_entities=[R + "clube_palmeiras"])
+    kb.close()
+    assert _refresh_fine(work) == 1
+    assert _changed(before, _fine_rows(work)) == {santos: [], palmeiras: []}
+
+
+def test_touching_a_class_recomputes_its_instances(work):
+    from lince.artefacts.build import fine_type_rows
+
+    vocab = TypeIndex.load(work.path("types")).vocab
+    pessoa = vocab.index(C + "Pessoa")
+    clube, santos = ids_of(work, C + "Clube")[C + "Clube"], ids_of(work, SANTOS)[SANTOS]
+    kb = work.kb(load_index=False)
+    try:
+        assert fine_type_rows(kb, vocab, ids=[santos])[1] is False
+        assert fine_type_rows(kb, vocab, ids=[clube])[1] is True
+    finally:
+        kb.close()
+    before = _fine_rows(work)
+    clubs = {e for e, r in enumerate(before) if C + "Clube" in {vocab[i] for i in r}}
+    assert santos in clubs and len(clubs) > 1
+    apply(work, f"<{C}Clube> <{TYPE}> <{C}Pessoa> .\n")  # how a subclass fact is stored
+    assert _refresh_fine(work) == len(clubs)
+    changed = _changed(before, _fine_rows(work))
+    assert set(changed) == clubs
+    assert all(r == sorted({*before[e], pessoa}) for e, r in changed.items())

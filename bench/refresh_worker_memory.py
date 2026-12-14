@@ -117,7 +117,7 @@ def refresh(kb_path: Path, root: Path, descriptions: Path, entity: str) -> dict:
     delta.write_text(
         f'<{entity}> <http://www.w3.org/2004/02/skos/core#altLabel> "Lince benchmark alias zz95673"@en .\n'
     )
-    # Fine types stay out until #138: a one-entity refresh rewrites all 3.8 M typed rows.
+    # Fine types stay out: the refresh empties the touched rows of the script-built index (#144).
     target = RefreshTarget(
         root / "dense",
         root / "kge",
