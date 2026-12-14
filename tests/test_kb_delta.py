@@ -387,6 +387,14 @@ def test_multi_worker_server_serves_new_version_from_every_worker(tmp_path):
                     f"{base}/disambiguate", json={"text": "<entity>Hamburg</entity>"}
                 ).json()
                 assert out["entities"][0]["disambiguatedURL"] == NEW and out["kb_version"] == 1
+        offset_doc = {"text": "🙂 Hamburg", "mentions": [{"start": 2, "end": 9}]}
+        batch = httpx.post(
+            f"{base}/disambiguate/batch", json={"documents": [offset_doc]}, timeout=5
+        )
+        batch.raise_for_status()
+        assert batch.json()["kb_version"] == 1
+        entity = batch.json()["results"][0]["entities"][0]
+        assert (entity["disambiguatedURL"], entity["start"], entity["offset"]) == (NEW, 2, 7)
     finally:
         server.terminate()
         try:

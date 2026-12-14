@@ -92,7 +92,8 @@ def test_mention_offsets_require_json_integers(kb, start):
     client = TestClient(create_app(kb, writable=False))
     invalid = {"text": "Berlin", "mentions": [{"start": start, "end": 6}]}
     assert client.post("/disambiguate", json=invalid).status_code == 422
-    assert client.post("/disambiguate/batch", json={"documents": [invalid]}).status_code == 422
+    documents = [{"text": "<entity>Berlin</entity>"}, invalid]
+    assert client.post("/disambiguate/batch", json={"documents": documents}).status_code == 422
 
 
 def test_batch_equals_single_requests_with_errors_in_place(kb):

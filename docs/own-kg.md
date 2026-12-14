@@ -59,9 +59,11 @@ For example, `{"text":"Santos venceu.","mentions":[{"start":0,"end":6}]}`.
 Positions are zero-based Unicode character offsets with exclusive ends. Spans must be nonempty,
 within the text and disjoint. Responses order mentions by position. A document can use inline
 tags or offsets. An empty `mentions` array supplies no mentions. Invalid spans get `400`
-or the same status inside a batch result.
+or the same status inside a batch result. A body that fails schema validation, such as
+non-integer offsets, gets `422` for the request.
 
-One bad document does not fail the others. The documents run in parallel: with `--project` and a
+Errors found while parsing spans or running inference are reported per document.
+The documents run in parallel: with `--project` and a
 profile the Rust engine can run (see `lince annotate`; a dense stage needs `--model-dir`, the local
 model2vec directory), in one `annotate_batch` call on the engine's threads, against one consistent
 KB snapshot. The engine is built on the first batch. Otherwise they run on a thread pool over the
