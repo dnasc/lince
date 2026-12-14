@@ -375,3 +375,65 @@ def test_annotate_falls_back_only_for_what_the_engine_lacks(setup):
     proj = cast(Any, SimpleNamespace(config=SimpleNamespace(encoder=SimpleNamespace(model=ENC))))
     with pytest.raises(ValueError, match="mention_model_dir"):
         make_rust_engine(proj, kb, dataclasses.replace(s, dense_path=None), None)
+
+
+def _debug(eng):
+    out = [eng.annotate_debug(*annotate_args(Document.from_annotated(t))) for t in TEXTS]
+    return [{k: v.tolist() if isinstance(v, np.ndarray) else v for k, v in d.items()} for d in out]
+
+
+def _stage_seconds(eng):
+    rc.profile_enable(True)
+    rc.profile_take()
+    try:
+        _debug(eng)
+    finally:
+        rc.profile_enable(False)
+    return rc.profile_take()
+
+
+# "-graph" also drops the gnn_coh, pagerank and ppr extras, which the engine skipped before
+@pytest.mark.parametrize(
+    ("drop", "idle_stages"),
+    [
+        (("-graph",), ("s2_coherence", "s2_kge")),
+        (("-team",), ()),
+        (("-doc_context",), ("dense_encode_doc",)),
+    ],
+)
+def test_ablated_card_skips_its_groups(setup, tmp_path, drop, idle_stages):
+    """A group the card omits is not computed, and the prediction is the reference's: Python on the
+    same settings, and the engine with the skip switched off."""
+    kb, s, model_dir = setup
+    team = tmp_path / "team"
+    team.mkdir()
+    np.save(team / "flags.npy", (np.arange(kb.graph.n) % 2).astype(np.uint8))
+    full = dataclasses.replace(s, team_path=str(team), doc_context=True)
+    cut = ranker(dataclasses.replace(full, drop_features=drop), tmp_path / "cut.cbm")
+    dropped = set(feature_columns(full)) - set(feature_columns(cut))
+    assert dropped and not dropped & set(
+        json.loads(Path(cut.model_path + ".json").read_text())["features"]
+    )
+    eng = engine(kb, cut, model_dir)
+    compare(kb, cut, eng)
+    skipped = _debug(eng)
+    busy = _stage_seconds(eng)
+    rc.set_opts(skip_groups=False)
+    try:
+        assert _debug(eng) == skipped
+        idle = _stage_seconds(eng)
+    finally:
+        rc.set_opts(skip_groups=True)
+    for stage in idle_stages:
+        assert busy[stage] == 0 < idle[stage], stage
+
+
+def test_engine_refuses_a_registry_that_moved_a_column(setup, monkeypatch):
+    from lince.features import registry
+
+    kb, s, model_dir = setup
+    kge = registry.LEAVES["kge"]
+    moved = dataclasses.replace(kge, columns=kge.columns[:2])
+    monkeypatch.setitem(registry.LEAVES, "kge", moved)
+    with pytest.raises(ValueError, match="feature registry group 'kge'"):
+        engine(kb, s, model_dir)

@@ -95,6 +95,8 @@ pub static PRUNE_EARLY_EXIT: AtomicBool = AtomicBool::new(false);
 pub static CACHE_ON: AtomicBool = AtomicBool::new(true);
 /// Accelerate's sgemm for the mention MLPs (macOS only; `matrixmultiply` when off or elsewhere).
 pub static ACCELERATE: AtomicBool = AtomicBool::new(true);
+/// Skip the stage-2 groups none of whose columns the ranker card lists (off: compute them all).
+pub static SKIP_GROUPS: AtomicBool = AtomicBool::new(true);
 pub static PREFIX_WINDOWS: AtomicU64 = AtomicU64::new(0);
 pub static PREFIX_FALLBACK: AtomicU64 = AtomicU64::new(0);
 pub static PRUNE_ROWS_TOTAL: AtomicU64 = AtomicU64::new(0);
@@ -103,10 +105,10 @@ pub static CACHE_CAP: AtomicUsize = AtomicUsize::new(400_000);
 pub static POOL_CAP: AtomicUsize = AtomicUsize::new(8_000);
 
 /// Switch fast paths on/off (None keeps the current value): prefix_encode, block_gbdt, prune_skip,
-/// prune_early_exit, cache, accelerate.
+/// prune_early_exit, cache, accelerate, skip_groups.
 #[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
-#[pyo3(signature = (prefix_encode=None, block_gbdt=None, prune_skip=None, prune_early_exit=None, cache=None, cache_entries=None, pool_entries=None, accelerate=None))]
+#[pyo3(signature = (prefix_encode=None, block_gbdt=None, prune_skip=None, prune_early_exit=None, cache=None, cache_entries=None, pool_entries=None, accelerate=None, skip_groups=None))]
 pub fn set_opts(
     prefix_encode: Option<bool>,
     block_gbdt: Option<bool>,
@@ -116,6 +118,7 @@ pub fn set_opts(
     cache_entries: Option<usize>,
     pool_entries: Option<usize>,
     accelerate: Option<bool>,
+    skip_groups: Option<bool>,
 ) {
     for (v, a) in [
         (prefix_encode, &PREFIX_ENCODE),
@@ -124,6 +127,7 @@ pub fn set_opts(
         (prune_early_exit, &PRUNE_EARLY_EXIT),
         (cache, &CACHE_ON),
         (accelerate, &ACCELERATE),
+        (skip_groups, &SKIP_GROUPS),
     ] {
         if let Some(b) = v {
             a.store(b, Relaxed);

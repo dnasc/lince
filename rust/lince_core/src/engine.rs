@@ -5,9 +5,11 @@
 //! keeps strong references to them and reads them through `&'static` slices. They must not be
 //! mutated or resized while the engine lives (the MemIndex arrays are immutable snapshots).
 use crate::coh::{self, Emb};
+use crate::context_cols::{GNN_COH, GNN_SIM, TYPES};
 use crate::digits::py_isdigit;
 use crate::extras::{Ctx, ExtraCfg, Extras};
 use crate::gbdt::Gbdt;
+use crate::graph_extra::{PAGERANK, PPR};
 use crate::perf::{self, Caches, PoolEnt};
 use crate::stage1;
 use crate::text::{
@@ -137,6 +139,16 @@ struct Pipe {
     max_out_degree: Option<usize>,
     /// STAGE1 columns requested: stage 1 scores every pair, also when no mention needs a cut
     stage1: bool,
+    /// groups with at least one column in `ranker_names`; the others are not computed
+    need: Need,
+}
+
+struct Need {
+    coherence: bool,
+    hits: bool,
+    kge: bool,
+    team: bool,
+    doc: bool,
 }
 
 fn get_arr<'py>(d: &Bound<'py, PyDict>, name: &str) -> PyResult<Bound<'py, PyAny>> {
@@ -923,7 +935,7 @@ impl Engine {
                         dense_pool=50_000, dense_pop=0.05, dense_gate=0.9, context_chars=150, ranker_json=None,
                         prune_json=None, prune_k=10, max_out_degree=None, ranker_features=None,
                         prune_features=None, doc_context=false, ppr_iters=8, ppr_alpha=0.85,
-                        gnn_window=150, type_window=150, mention_model_dir=None))]
+                        gnn_window=150, type_window=150, mention_model_dir=None, feature_groups=None))]
     fn new(
         arrays: &Bound<'_, PyDict>,
         prior_k: usize,
@@ -950,7 +962,11 @@ impl Engine {
         gnn_window: usize,
         type_window: usize,
         mention_model_dir: Option<String>,
+        feature_groups: Option<HashMap<String, Vec<String>>>,
     ) -> PyResult<Self> {
+        if let Some(reg) = &feature_groups {
+            check_groups(reg)?;
+        }
         let reuse_window = mention_model_dir.is_some() && mention_model_dir == model_dir;
         let mut k: Vec<Py<PyAny>> = Vec::new();
         let a = Arrays {
@@ -1071,6 +1087,14 @@ impl Engine {
                     ));
                 }
                 let stage1 = ranker_names.iter().any(|n| STAGE1.contains(n));
+                let lists = |cols: &[&str]| ranker_names.iter().any(|n| cols.contains(n));
+                let need = Need {
+                    coherence: lists(&CSR_COHERENCE),
+                    hits: lists(&HITS),
+                    kge: lists(&KGE),
+                    team: lists(&TEAM),
+                    doc: lists(&DOC),
+                };
                 Some(Pipe {
                     indptr: view(arrays, "indptr", &mut k)?,
                     indices: view(arrays, "indices", &mut k)?,
@@ -1086,6 +1110,7 @@ impl Engine {
                     prune_k,
                     max_out_degree,
                     stage1,
+                    need,
                 })
             }
         };
@@ -1519,6 +1544,41 @@ const TEAM: [&str; 4] = [
 ];
 const DOC: [&str; 2] = ["doc_sim", "doc_sim_gap"];
 const STAGE1: [&str; 2] = ["stage1_score", "stage1_gap"];
+const CSR_COHERENCE: [&str; 2] = ["coherence", "coherence_gap"];
+const HITS: [&str; 2] = ["hits_auth", "local_pagerank"];
+const KGE: [&str; 3] = ["kge_coh", "kge_coh_w", "kge_gap"];
+
+/// Leaf groups of `features/registry.py` the engine computes as a unit, skipping one whose columns
+/// the ranker card does not list.
+const GROUPS: [(&str, &[&str]); 11] = [
+    ("csr_coherence", &CSR_COHERENCE),
+    ("hits", &HITS),
+    ("kge", &KGE),
+    ("team", &TEAM),
+    ("doc_context", &DOC),
+    ("stage1", &STAGE1),
+    ("pagerank", &PAGERANK),
+    ("ppr", &PPR),
+    ("gnn_sim", &GNN_SIM),
+    ("gnn_coh", &GNN_COH),
+    ("types", &TYPES),
+];
+
+/// Refuse a feature registry whose groups differ from the engine's: skipping a group by the
+/// engine's own column lists would otherwise drop a column the registry moved into it.
+fn check_groups(reg: &HashMap<String, Vec<String>>) -> PyResult<()> {
+    for (name, cols) in GROUPS {
+        let got = reg
+            .get(name)
+            .map(|v| v.iter().map(String::as_str).collect::<Vec<_>>());
+        if got.as_deref() != Some(cols) {
+            return Err(PyValueError::new_err(format!(
+                "feature registry group '{name}' is {got:?}, the engine computes {cols:?}"
+            )));
+        }
+    }
+    Ok(())
+}
 
 /// Feature list of a model card (default `dflt`), each name must be one of `avail`; unknown names are refused.
 fn resolve(
@@ -1859,13 +1919,16 @@ impl Engine {
             .dense
             .as_ref()
             .map(|dn| self.encode(dn, text, mentions));
-        let t = perf::start();
-        let dvec = if pipe.doc_context {
-            self.dense.as_ref().map(|dn| self.encode_doc(dn, text))
+        let skip = perf::SKIP_GROUPS.load(Relaxed);
+        let on = |needed: bool| needed || !skip;
+        let dvec = if pipe.doc_context && on(pipe.need.doc) {
+            let t = perf::start();
+            let v = self.dense.as_ref().map(|dn| self.encode_doc(dn, text));
+            perf::end(perf::ENC_DOC, t);
+            v
         } else {
             None
         };
-        perf::end(perf::ENC_DOC, t);
         let (mut per, mut seeds, priors, meta_v) = self.run(text, &spans, qv.as_deref());
         let pr: HashMap<(usize, i32), f64> = priors.iter().map(|&(i, e, p)| ((i, e), p)).collect();
         let meta: HashMap<(usize, i32), (u8, f64)> = meta_v
@@ -1938,45 +2001,51 @@ impl Engine {
         let m = ps.pairs.len();
         let mut best = vec![(-1i32, 0.0f64); n];
         if m > 0 {
-            let div = (n.saturating_sub(1)).max(1) as f64;
-            let t = perf::start();
-            let coh: Vec<f64> = self
-                .coherence(pipe, &ps, n)
-                .into_iter()
-                .map(|c| c / div)
-                .collect();
-            perf::end(perf::S2_COH, t);
-            let mut gap = vec![0.0; m];
-            for &(lo, hi) in &ps.groups {
-                let mx = coh[lo..hi]
-                    .iter()
-                    .cloned()
-                    .fold(f64::NEG_INFINITY, f64::max);
-                for i in lo..hi {
-                    gap[i] = mx - coh[i];
+            if on(pipe.need.coherence) {
+                let div = (n.saturating_sub(1)).max(1) as f64;
+                let t = perf::start();
+                let coh: Vec<f64> = self
+                    .coherence(pipe, &ps, n)
+                    .into_iter()
+                    .map(|c| c / div)
+                    .collect();
+                perf::end(perf::S2_COH, t);
+                let mut gap = vec![0.0; m];
+                for &(lo, hi) in &ps.groups {
+                    let mx = coh[lo..hi]
+                        .iter()
+                        .cloned()
+                        .fold(f64::NEG_INFINITY, f64::max);
+                    for i in lo..hi {
+                        gap[i] = mx - coh[i];
+                    }
                 }
+                cols.put("coherence", coh);
+                cols.put("coherence_gap", gap);
             }
             let pv = cols.get("prior").to_vec();
+            if on(pipe.need.kge) {
+                let t = perf::start();
+                let [kc, kw, kg] = match &pipe.kge {
+                    Some(emb) => coh::coherence(emb, &ps.pairs, &ps.groups, &pv, n),
+                    None => [vec![0.0; m], vec![0.0; m], vec![0.0; m]],
+                };
+                perf::end(perf::S2_KGE, t);
+                cols.put("kge_coh", kc);
+                cols.put("kge_coh_w", kw);
+                cols.put("kge_gap", kg);
+            }
             let t = perf::start();
-            let [kc, kw, kg] = match &pipe.kge {
-                Some(emb) => coh::coherence(emb, &ps.pairs, &ps.groups, &pv, n),
-                None => [vec![0.0; m], vec![0.0; m], vec![0.0; m]],
-            };
-            perf::end(perf::S2_KGE, t);
-            let t = perf::start();
-            cols.put("coherence", coh);
-            cols.put("hits_auth", vec![0.0; m]);
-            cols.put("local_pagerank", vec![0.0; m]);
-            cols.put("coherence_gap", gap);
-            cols.put("kge_coh", kc);
-            cols.put("kge_coh_w", kw);
-            cols.put("kge_gap", kg);
+            if on(pipe.need.hits) {
+                cols.put("hits_auth", vec![0.0; m]);
+                cols.put("local_pagerank", vec![0.0; m]);
+            }
             if pipe.stage1 {
                 let [v, g] = stage1::columns(&s1, &ps.pairs, &ps.groups);
                 cols.put("stage1_score", v);
                 cols.put("stage1_gap", g);
             }
-            if let Some(flags) = pipe.team {
+            if let Some(flags) = pipe.team.filter(|_| on(pipe.need.team)) {
                 let ent: Vec<i32> = ps.pairs.iter().map(|p| p.1).collect();
                 let team: Vec<f64> = ent
                     .iter()
@@ -2004,7 +2073,7 @@ impl Engine {
                 );
                 cols.put("doc_digits", vec![digits; m]);
             }
-            if pipe.doc_context {
+            if pipe.doc_context && on(pipe.need.doc) {
                 let (mut ds, mut dg) = (vec![0.0; m], vec![0.0; m]);
                 if let (Some(dn), Some(dv)) = (&self.dense, &dvec) {
                     for (i, &(_, e)) in ps.pairs.iter().enumerate() {
