@@ -1,8 +1,8 @@
 # Synthetic ambiguity, skew, coherence and NIL
 
 Question (#91). Which synthetic conditions reproduce KORE50's bare-name errors, and when do collective features recover them?
-At twenty entities per name, bare names and a stronger wrong prior create ranking misses resembling KORE50. Collective features recover more with direct-neighbour sampling, and golds lost in pruning stay lost.
-Status: exploratory probe, 2026-12-11. Each condition has three independent generator and model seeds.
+At twenty entities per name, bare names and a stronger wrong prior create ranking misses resembling KORE50. At five entities per name, collective features recover more as direct-neighbour sampling rises; in the KORE-like setting their effect is small (1.1, 3.2 and 5.3 points pooled), larger at 100% than at 0% in each of the three paired seeds, and three seeds do not establish a monotone trend. Golds lost in pruning stay lost.
+Status: exploratory probe, 2026-12-11; corrected 2026-12-14, #132. Each condition has three independent generator and model seeds.
 
 ## Setup
 
@@ -95,11 +95,11 @@ These are linked accuracies in percent. The first three columns use five entitie
 | drop-dense | 81.6 | 90.0 | 95.6 | 54.9 | 54.0 | 60.3 |
 | drop-kge | 78.1 | 90.0 | 94.1 | 58.7 | 53.1 | 60.6 |
 
-Removing all graph columns costs 22.1, 32.8 and 33.3 percentage points at five candidates as direct-neighbour sampling increases. At twenty candidates in the KORE-like condition, it costs 1.2, 3.2 and 5.3 points. At 100% in that harder condition, individual drops of dense, FastRP, PPR and fine types cost about 0.8–1.4 points. Each single drop is smaller than the full graph drop. The graph group overlaps with the other variants and the ranker can retrain with substitute signals. The hard condition varies by seed, with full D at 52.2–68.6% at 100% neighbour sampling.
+Removing all graph columns costs 22.1, 32.8 and 33.3 percentage points at five candidates as direct-neighbour sampling increases. The 0% column is not a no-coherence control: the generator still draws the other mentions from the anchor's topic (`bench/synth.py`, `related`) and the document text names that topic, and the graph columns still recover 18.4 to 26.0 points per seed there, so part of the base effect is topic leakage rather than direct-neighbour coherence. At twenty candidates in the KORE-like condition, it costs 1.1, 3.2 and 5.3 points pooled; per seed (11/17/23) the cost is 0.0/0.0/3.4, −0.1/4.3/5.5 and 4.4/5.4/6.1 points. At 100% it is positive in every seed and exceeds the 0% cost in all three paired seeds (4.4 > 0.0, 5.4 > 0.0, 6.1 > 3.4), but the 70% seed 11 (−0.1) breaks the order, so three seeds do not establish a monotone trend. Full D itself is not monotonic in that condition: 58.4, 54.9 and 61.7% at 0, 70 and 100%. At 100% in that harder condition, individual drops of dense, FastRP, PPR and fine types cost about 0.8–1.4 points. Each single drop is smaller than the full graph drop. The graph group overlaps with the other variants and the ranker can retrain with substitute signals. The hard condition varies by seed, with full D at 52.2–68.6% at 100% neighbour sampling.
 
 ## Interpretation
 
-The top-10 prune cap limits the benefit that any final-ranker feature can deliver under high ambiguity. The joint effect of collective features is larger than that of any single tested ablation. The strongest condition here is an explicit synthetic relation between document mentions. Its gains should be read in light of the generator's fixed topic text, exact aliases and small KG. The probe selects no serving default.
+The top-10 prune cap limits the benefit that any final-ranker feature can deliver under high ambiguity. The joint effect of collective features is larger than that of any single tested ablation at five entities per name; at twenty the collective effect is small (at most 6.1 points in any seed). The strongest condition here is an explicit synthetic relation between document mentions. Its gains should be read in light of the generator's fixed topic text, exact aliases and small KG. The probe selects no serving default.
 
 ## Claim check
 
@@ -110,4 +110,7 @@ The top-10 prune cap limits the benefit that any final-ranker feature can delive
 | KORE-like ranking misses | 866, with 746 in the higher-prior subgroup | 267 + 328 + 271 ranking misses, subgroup sum 746 | Confirmed | `kore-like/*` error counts |
 | Real KORE50 seed 0 | 83/141, 14 miss before pruning, 21/34 ranking misses choose a higher-prior reading | Same counts in the audit | Confirmed | [KORE50 audit](../reviews/2026-12-09-kore50-errors/report.md) |
 | Collective features at strong direct-neighbour sampling | 33.3 points in base, 5.3 in KORE-like | 94.9 − 61.6, 61.7 − 56.4 | Confirmed | `coherence-100/*` and `kore-like-coherence-100/*` |
+| Collective features recover more with direct-neighbour sampling | Headline, all settings (original text) | Base: 22.1/32.8/33.3 pooled. KORE-like: 1.1/3.2/5.3 pooled ((1585 − 1554)/2716 at 0%); per seed 0.0/0.0/3.4, −0.1/4.3/5.5, 4.4/5.4/6.1; 100% exceeds 0% in all three paired seeds (4.4 > 0.0, 5.4 > 0.0, 6.1 > 3.4); monotone trend not established | Partial, corrected: clear in base, small in KORE-like | `{coherence-0,base,coherence-100,kore-like-coherence-0,kore-like,kore-like-coherence-100}/*`, D and drop-graph `all` counts |
+| D accuracy rises with direct-neighbour sampling, KORE-like | Implied by the trend | 58.4, 54.9, 61.7%; per seed 55.1–60.9, 51.3–58.1, 52.2–68.6 | Wrong: non-monotonic | `kore-like*/*` D counts |
+| The 0% setting removes coherence | "Coherence 0%" label | Same-topic draws remain; graph columns still recover 18.4/26.0/22.1 points per seed | Wrong: topic leakage | `coherence-0/*`, generator `coherence` parameter |
 | NIL at the high-rate setting | 893/893 | 286 + 300 + 307 correct out of 893 | Confirmed | `nil-30/*` |

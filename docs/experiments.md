@@ -39,8 +39,11 @@ Composites: `base` (prior, string, popularity, mention), `gnn` (gnn_sim, gnn_coh
 kge, gnn_coh, pagerank, mw, ppr, tc: every signal computed from the link graph or from embeddings of it),
 `local` (the complement of `graph` among the first-pass groups).
 
-Adaptive pruning bounds are checked against the inherited settings. Set `coref: false`
-when using adaptive pruning to keep the candidate budget comparable.
+Adaptive pruning bounds are checked against the inherited settings. Adaptive pruning
+(`prune_max` set) cannot be combined with coreference: `lince experiment` rejects the base or
+variant whose effective settings have both, and `Disambiguator` refuses them
+(`Settings.validate_pruning_coref`). A base with `coref: true` needs `coref: false` in the adaptive
+variant's settings.
 
 `drop_features` items: a column name, a group name, or `-group`. A bare name that is both a column and a group
 (`ppr`) means the column (the old behaviour); the `-` prefix always selects the group. Column order is part of
