@@ -5,6 +5,30 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-14: A project's team flags are refreshed by each delta; script-built flags are not
+
+Status: active (supersedes 2026-12-09 "Team flags are not refreshed by a delta; ids past the file read as no flag")
+
+#109 (closes #59) met that entry's reopen condition: team flags became a project artefact.
+`artefacts.team: true` makes `lince build` write `team/flags.npy` and record its path and rule
+(`TEAM_PATTERN`) in the manifest (`ProjectBuilder._team`). After a delta, `refresh_rows`
+recomputes the flag of every touched entity from the merged descriptions
+(`artefacts/refresh.py::_refresh_team`), replaces the file atomically and names it in the
+delta's patch record; a full refresh rebuilds it (`project/refresh.py::rebuild_derived`). Both
+engines refuse a card whose flag rule differs from the project's.
+`tests/test_team_refresh.py::test_team_flags_build_refresh_and_move` adds a football club by a
+delta, checks that the refreshed file equals a fresh `build_team_flags` over the same KB, that
+Python and Rust return the same entity and score, and that removing the description clears the
+flag. Not covered: Python re-reads the file when it is replaced rather than when a worker adopts
+the version, and a full refresh with no descriptions left skips the rebuild (#131).
+
+Flags built outside a project by `scripts/build_team_flags.py` (the Wikidata5M `data/kb/team`)
+are still not refreshed by a delta. Python keeps reading ids past the end of that file as no
+flag (`ColumnResources.team_at`), as Rust does.
+
+Reopen if: the team group ships in a served profile that uses script-built flags, or a project
+refresh leaves a touched entity's flag different from a fresh build.
+
 ## 2026-12-14: Agent merges pass the Dev Kit merge guard, pinned with the planner to one commit
 
 Status: active (amends 2026-12-09 "main is guarded locally; PRs merge only after ci-local passes")
@@ -103,7 +127,7 @@ Reopen if: the owner ships the group, or a stage1 variant wins on testa without 
 
 ## 2026-12-11: Bound annotation bodies and mentions before engine dispatch
 
-Status: active
+Status: active (evidence qualified 2026-12-14, #132: the MiB peaks are not backed by committed output)
 
 Per-document coherence and personalised PageRank allocate working memory that grows with
 mentions and candidates. All annotation routes share a configurable cap of 160 mentions per
@@ -112,12 +136,16 @@ mentions before either the Python or Rust engine sees the document. A rejected d
 a 413 item in a batch. The byte cap applies while reading the stream, before decoding.
 
 `bench/serving_limits.py` sends a synthetic document with 1,000 repeated marked names to the
-toy project with KGE enabled and one batch thread. Fresh processes on macOS arm64 peaked at
-1,223 MiB (Python) and 654 MiB (Rust) when the cap was raised to admit the document. With the
-default cap both answered 413 for that document and peaked at 265 MiB (Python) and 267 MiB
-(Rust). The 160-mention cap admits every AIDA testb document (maximum 140). The peaks include the
-toy project build, training and a warm-up request. This measures the serving behavior on the
-toy profile; memory for admitted documents still depends on candidate width and graph degree.
+toy project with KGE enabled and one batch thread. The peaks below are `unverified`: they are
+quoted from the body of PR #96, and the script's output was not committed (#132). Fresh
+processes on macOS arm64 peaked at 1,223 MiB (Python) and 654 MiB (Rust) when the cap was
+raised to admit the document. With the default cap both answered 413 for that document and
+peaked at 265 MiB (Python) and 267 MiB (Rust). The peaks include the toy project build, training
+and a warm-up request. This measures the serving behavior on the toy profile; memory for
+admitted documents still depends on candidate width and graph degree. The 160-mention cap
+admits every AIDA testb document (maximum 140, also from PR #96);
+`tests/test_batch_api.py::test_default_mention_cap_admits_the_longest_testb_document_size`
+checks that the default admits a 140-mention document.
 
 Reopen if: a representative workload needs more than 160 mentions per document, or documents
 admitted by the cap exhaust the worker memory budget. Recheck coherence and PageRank allocation
@@ -459,7 +487,7 @@ breaking them), or an on-disk format starts pickling `lince` classes outside the
 
 ## 2026-12-09: Team flags are not refreshed by a delta; ids past the file read as no flag
 
-Status: active
+Status: superseded by 2026-12-14 "A project's team flags are refreshed by each delta; script-built flags are not"
 
 `team_path/flags.npy` is the output of `scripts/build_team_flags.py` (a regex over the base
 descriptions parquet), not a project artefact: `Project` and `refresh_rows` never know its path,

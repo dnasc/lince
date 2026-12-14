@@ -267,7 +267,9 @@ as result items. Schema errors return 422 for the request, and batch limits retu
                             }
                         },
                     },
-                    "413": {"description": "over LINCE_BATCH_MAX_DOCS or LINCE_BATCH_MAX_CHARS"},
+                    "413": {
+                        "description": "over LINCE_BATCH_MAX_DOCS, LINCE_BATCH_MAX_CHARS or LINCE_MAX_REQUEST_BYTES"
+                    },
                     "422": {
                         "description": "Validation Error",
                         "content": {

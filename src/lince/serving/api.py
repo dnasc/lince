@@ -354,7 +354,11 @@ def create_app(
     app.post(
         "/disambiguate/batch",
         response_model=BatchOut,
-        responses={413: {"description": "over LINCE_BATCH_MAX_DOCS or LINCE_BATCH_MAX_CHARS"}},
+        responses={
+            413: {
+                "description": "over LINCE_BATCH_MAX_DOCS, LINCE_BATCH_MAX_CHARS or LINCE_MAX_REQUEST_BYTES"
+            }
+        },
     )(routes.disambiguate_batch)
     app.post("/AGDISTIS")(routes.agdistis_compat)
     app.post("/kb/delta")(routes.delta)
