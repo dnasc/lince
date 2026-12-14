@@ -40,6 +40,18 @@ follow `language` in `.github/flow.toml`. The owner chats in Portuguese.
   after `ci-local` passes `make check` on its head. Admin `gh` actions (transfer, visibility,
   collaborators) are an accepted risk; the owner's `gh` login doesn't carry `delete_repo`. See the
   README, "What guards `main`".
+- **Merging goes through the Dev Kit merge guard** (`github-flow@lince-dev-kit`, a PreToolUse
+  hook; decision 2026-12-14). It refuses `gh pr merge` unless the PR is open, mergeable, not
+  behind `main`, has a milestone, `Closes #N`, a `**State**` comment, no unresolved threads, and a
+  favorable review of the exact head from a collaborator (not a bot): an approval from another
+  login, or a comment review with the lines `Reviewed head: <sha>`, `Independent review: yes`
+  and `Verdict: ready to merge`. A `Verdict: changes requested` blocks until the same reviewer
+  posts a favorable review of the new head. The command is
+  `gh pr merge <N> --squash --delete-branch --match-head-commit <sha> --subject "..."
+  --body-file .tmp/squash.md`, run from this checkout.
+  While Actions is unavailable the body file holds ``Gate: `ci_local.py run <N>` passed on <sha>.``
+  and the head needs a `ci-local` success status; when Actions runs, the line is
+  ``Gate: `gh pr checks <N>` passed on <sha>.``
 - Titles: `type(scope): summary`, max 72 characters. The body proves: command, number, where to
   check.
 - **No attribution footers.** Never `Co-Authored-By: Claude`, "Generated with", robot emoji or
@@ -97,7 +109,7 @@ checkout with GitHub CLI:
 
 ```sh
 mkdir -p .tmp/plan-backlog
-gh api 'repos/dnasc/dev-kit/contents/workflows/github-flow/skills/plan-backlog/plan_backlog.py?ref=c0e8176342c5582b4d45363e59af07ee885b4ab2' -H 'Accept: application/vnd.github.raw+json' > .tmp/plan-backlog/plan_backlog.py
+gh api 'repos/dnasc/dev-kit/contents/workflows/github-flow/skills/plan-backlog/plan_backlog.py?ref=dc19eab34ccaa130058112866d98bc453f255a9d' -H 'Accept: application/vnd.github.raw+json' > .tmp/plan-backlog/plan_backlog.py
 python3 .tmp/plan-backlog/plan_backlog.py plan
 ```
 

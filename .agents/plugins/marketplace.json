@@ -1,0 +1,14 @@
+{
+  "name": "lince-dev-kit",
+  "plugins": [
+    {
+      "name": "github-flow",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/dnasc/dev-kit.git",
+        "path": "./plugins/github-flow",
+        "sha": "dc19eab34ccaa130058112866d98bc453f255a9d"
+      }
+    }
+  ]
+}
