@@ -85,3 +85,48 @@ def test_refresh_worker_probe_requires_each_pid_and_exact_version(
     else:
         assert len(benchmark.observe_workers(["http://a", "http://b"], ["doc"], 6, seen)) == 64
         assert seen == [{"pid": 123}, {"pid": 456}]
+
+
+def test_refresh_scratch_isolates_both_models(benchmark, monkeypatch, tmp_path):
+    import json
+    import shutil
+
+    source = tmp_path / "source"
+    source.mkdir()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    kb = source / "kb.duckdb"
+    kb.touch()
+    for suffix in (".index", ".csr"):
+        Path(f"{kb}{suffix}").mkdir()
+    card = source / "ranker.cbm.json"
+    card.with_suffix("").write_bytes(b"stage 2 model")
+    prune_model = source / "prune.cbm"
+    prune_model.write_bytes(b"stage 1 model")
+    prune_card = Path(f"{prune_model}.json")
+    prune_card.write_text('{"stage": 1}')
+    card.write_text(
+        json.dumps(
+            {
+                "settings": {
+                    "model_path": str(source / "missing-original-location.cbm"),
+                    "prune_model_path": str(prune_model),
+                }
+            }
+        )
+    )
+
+    def copy(source, target):
+        if source.is_dir():
+            shutil.copytree(source, target)
+        else:
+            shutil.copyfile(source, target)
+
+    monkeypatch.setattr(benchmark, "clone", copy)
+    card = benchmark.prepare_scratch(kb, card, scratch)
+    settings = json.loads(card.read_text())["settings"]
+    assert "model_path" not in settings
+    assert card.with_suffix("").read_bytes() == b"stage 2 model"
+    relocated = Path(settings["prune_model_path"])
+    assert relocated.is_relative_to(scratch) and relocated.read_bytes() == b"stage 1 model"
+    assert Path(f"{relocated}.json").read_text() == prune_card.read_text()

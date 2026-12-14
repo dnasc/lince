@@ -47,26 +47,4 @@ memory samples, response hash and HTTP latency percentiles.
 | Four-worker host memory minimum | 35% | 35% and 39% | Confirmed | Raw results, `min_memory_free_pct` |
 | Same predicted URIs at each setting | 6 runs with one shared hash | One distinct hash, with concurrency parity checked in the harness | Confirmed | Raw results, `answers_sha256` |
 
-## Post-refresh worker memory
-
-The memory sweep runs Config A with the native Rust batch backend. The worker counts run in order.
-Each group reads one APFS scratch clone of Wikidata5M and its artefacts. Each worker listens on
-its own loopback port so the harness can verify one native batch result per PID before and after
-the refresh. The mutation adds an alias to an existing item and refreshes its dense and FastRP
-artefacts. The first eight AIDA testb documents must produce the same URI answers in both stages
-and across worker counts. The production data stays read-only.
-
-From the main checkout on macOS, with the KB snapshots and local potion encoder already present:
-
-```sh
-uv run --no-sync python bench/refresh_worker_memory.py \
-  --kb data/kb/wd5m.duckdb --card data/kb/ranker_combo_A_s0.cbm.json \
-  --descriptions data/kb/descriptions.parquet --model-dir data/raw/models/potion-base-8M \
-  --scratch .tmp --lock .tmp/kb.lock --out .tmp/worker-refresh/results.json
-```
-
-The report stores RSS and macOS physical footprint separately for each worker at both stages.
-RSS includes shared resident mappings. Compare the per-worker physical footprint and the minimum
-host headroom as separate quantities. A group stops when the host reaches 20% available memory or
-when memory sampling fails. If a group stops, the report preserves completed measurements and
-the stop reason. The scratch directory must be on the same APFS volume as the source data.
+The post-refresh experiment uses the [worker-memory protocol](2026-12-13-worker-memory-after-refresh.md).

@@ -88,12 +88,21 @@ def prepare_scratch(kb: Path, card: Path, root: Path) -> Path:
     scratch_card = root / card.name
     clone(card.with_suffix(""), scratch_card.with_suffix(""))
     data = json.loads(card.read_text())
+    data["settings"].pop("model_path", None)  # serving_settings uses the file next to the card
     for key, value in data["settings"].items():
         if key.endswith("_path") and value:
             source = Path(value).resolve(strict=True)
             if key in ("dense_path", "kge_path"):
                 target = root / key.removesuffix("_path")
                 clone(source, target)
+                source = target
+            elif key == "prune_model_path":
+                target = root / "prune" / source.name
+                target.parent.mkdir()
+                clone(source, target)
+                sidecar = Path(f"{source}.json")
+                if sidecar.is_file():
+                    clone(sidecar, Path(f"{target}.json"))
                 source = target
             data["settings"][key] = str(source)
     scratch_card.write_text(json.dumps(data))
@@ -132,7 +141,7 @@ def refresh(kb_path: Path, root: Path, descriptions: Path, entity: str) -> dict:
         result = kb.apply_delta([delta], refresher=lambda *args: refresh_rows(target, *args))
     details = result["refresh"]
     if "dense" not in details or "kge" not in details or not details["dense"]["rows"]:
-        raise RuntimeError(f"the refresh did not publish dense and FastRP rows: {details}")
+        raise RuntimeError(f"the refresh did not publish the expected artefact patch: {details}")
     return result
 
 
