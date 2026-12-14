@@ -2,7 +2,7 @@
 
 Issue #4: does adding Wikipedia anchor mentions (BLINK pretraining rows, one mention per document, no NER tag, named-entity mentions only, at most 50 per entity) to AIDA train improve config D's ranker? 18k anchors (about 1x the AIDA train mentions) and 180k (about 10x), appended to the train rows only; candidates, columns, early stopping and scoring as in the base. The corpora are built by scripts/prepare_anchor_corpus.py (command in docs/spikes/2026-12-14-anchor-training.md).
 
-commit `70085ac` (dirty) | config `b311e4bbc0d7fa8d` | 2026-12-14T20:46:36-0300 | seeds [0, 1] | 700s | feature cache {'hit': 0, 'extract': 8, 'sliced': 0}
+commit `183735d` | config `b311e4bbc0d7fa8d` | 2026-12-14T20:50:30-0300 | seeds [0, 1] | 0s | feature cache {'hit': 8, 'extract': 0, 'sliced': 0}
 
 Train: `train` (tag dropout 0.3). **Select**: `testa` (early stopping and model choice; scored here with the tags as given). **Report**: `testb`, `kore50`, `reuters128` (scored once after the configuration is fixed, never used to choose).
 CatBoost {"iterations": 1500, "depth": 6, "learning_rate": 0.05, "loss": "YetiRank", "od_wait": 100, "threads": 8}. Cells: in-KB accuracy in points, mean ± sample sd over 2 seeds, (Δ vs base).

@@ -228,6 +228,11 @@ prune_k=10 +stage1: 54 features, extraction group 4970f6ceac
 prune_k=30: 52 features, extraction group a72b734cb1
 prune_k=30 +stage1: 54 features, extraction group a72b734cb1
 """,
+    "anchor_training": """\
+base: 52 features, extraction group 4970f6ceac
+anchors_18k: 52 features, extraction group 4970f6ceac
+anchors_180k: 52 features, extraction group 4970f6ceac
+""",
     "prune_s1_oof": """\
 base: 52 features, extraction group 4970f6ceac
 prune_k=10 oof: 52 features, extraction group 4970f6ceac+oof:data/kb/prune_potion_oof

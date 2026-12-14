@@ -327,11 +327,11 @@
   }
  ],
  "meta": {
-  "commit": "70085ac",
-  "dirty": true,
+  "commit": "183735d",
+  "dirty": false,
   "config_hash": "b311e4bbc0d7fa8d",
-  "created": "2026-12-14T20:46:36-0300",
-  "seconds": 700.4,
+  "created": "2026-12-14T20:50:30-0300",
+  "seconds": 0.5,
   "seeds": [
    0,
    1
@@ -347,8 +347,8 @@
    "pem": 16081769
   },
   "cache": {
-   "hit": 0,
-   "extract": 8,
+   "hit": 8,
+   "extract": 0,
    "sliced": 0
   },
   "select_only": false,
