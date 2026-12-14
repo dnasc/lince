@@ -69,8 +69,11 @@ rebuilds the flags even with no descriptions file left (all zero). Test:
 publishes v2 (a description that makes an entity a team): the follower that replays scores it with
 flag 1 in both engines (1.5895 = 1.5895), the one still at v1 keeps flag 0 in both (-1.5878 =
 -1.5878); before the fix it read flag 1 in Python (1.5895) while Rust held 0 (-1.5878). Still
-not covered: a worker that loads the flags for the first time while behind the head reads the
-newest file, as for the other artefacts.
+not covered, as for the other artefacts: a worker that loads the flags for the first time while
+behind the head reads the newest file; and an offline `lince refresh`, incremental or full,
+publishes no record, so running workers keep their flags until they restart (the old per-document
+`stat` did pick those up). Reopen if offline refreshes must reach running workers: publish a record
+from the offline path.
 
 Flags built outside a project by `scripts/build_team_flags.py` (the Wikidata5M `data/kb/team`)
 are still not refreshed by a delta. Python keeps reading ids past the end of that file as no
