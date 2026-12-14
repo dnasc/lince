@@ -304,3 +304,26 @@ def test_every_worker_sees_the_refreshed_rows(work):
     # the record carries the rows; without them the workers would have indexed past the arrays
     rec = json.loads((work.root / "kb" / "kb.duckdb.deltas" / "v00000001.json").read_text())
     assert rec["artefacts"]["n"] > club
+
+
+def test_refreshing_one_instance_keeps_the_other_fine_type_rows(work):
+    def rows():
+        t = TypeIndex.load(work.path("types"))
+        return [t.indices[t.indptr[e] : t.indptr[e + 1]].tolist() for e in range(len(t.indptr) - 1)]
+
+    def refreshed_rows():
+        assert work.refresh(log=lambda _m: None)["mode"] == "incremental"
+        kb = work.kb(load_index=False)
+        log = kb.refresh_log()
+        kb.close()
+        return log["artefacts"]["fine_types"]["rows"]
+
+    before = rows()
+    assert sum(bool(r) for r in before) > 1
+    apply(work, f'<{SANTOS}> <{ALT}> "Peixe" .\n')
+    assert refreshed_rows() == 0
+    assert rows()[: len(before)] == before
+    # touching a class recomputes every row; unchanged ones are still not published
+    apply(work, f'<{C}Clube> <{LABEL}> "Clube" .\n')
+    assert refreshed_rows() == 0
+    assert rows()[: len(before)] == before
