@@ -5,11 +5,30 @@
         "source": "github",
         "repo": "dnasc/dev-kit"
       }
+    },
+    "lince-dev-kit": {
+      "source": {
+        "source": "settings",
+        "name": "lince-dev-kit",
+        "owner": { "name": "dnasc" },
+        "plugins": [
+          {
+            "name": "github-flow",
+            "source": {
+              "source": "git-subdir",
+              "url": "https://github.com/dnasc/dev-kit.git",
+              "path": "plugins/github-flow",
+              "sha": "dc19eab34ccaa130058112866d98bc453f255a9d"
+            }
+          }
+        ]
+      }
     }
   },
   "enabledPlugins": {
     "core@dev-kit": true,
-    "github-flow@dev-kit": true
+    "github-flow@dev-kit": false,
+    "github-flow@lince-dev-kit": true
   },
   "permissions": {
     "allow": [
