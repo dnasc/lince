@@ -58,7 +58,8 @@ Both JSON routes also accept plain text with a `mentions` array on each document
 For example, `{"text":"Santos venceu.","mentions":[{"start":0,"end":6}]}`.
 Positions are zero-based Unicode character offsets with exclusive ends. Spans must be nonempty,
 within the text and disjoint. Responses order mentions by position. A document can use inline
-tags or offsets; with offsets the text is literal, so `<entity>` in it is text. An empty `mentions` array supplies no mentions. Invalid spans get `400`
+tags or offsets; with offsets the text is literal, so `<entity>` in it is text. An empty
+`mentions` array supplies no mentions. Invalid spans get `400`
 or the same status inside a batch result. A body that fails schema validation, such as
 non-integer offsets, gets `422` for the request.
 
