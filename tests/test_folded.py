@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+from typing import Any
 
 import numpy as np
 import pytest
@@ -87,23 +88,181 @@ def test_ram_workers_fold_in_process(toy):
     kb.close()
 
 
-def test_a_file_without_the_record_rows_keeps_the_overlay(tmp_path, monkeypatch):
-    d = tmp_path / "kge"
+class _Kb:
+    """What ``apply_patch`` and ``folded`` read from a KB: its delta directory."""
+
+    def __init__(self, root, version=0):
+        self.delta_dir = root / "kb.duckdb.deltas"
+        self.delta_dir.mkdir(exist_ok=True)
+        self.head(version)
+        self._coarse = None
+
+    def head(self, version):
+        (self.delta_dir / "HEAD").write_text(str(version))
+
+
+def _artefact(root):
+    d = root / "kge"
     d.mkdir()
     np.save(d / "vectors.npy", np.zeros((3, 2), dtype=np.float16))
     np.save(d / "has.npy", np.zeros(3, dtype=bool))
     (d / "card.json").write_text('{"model": "hash:2"}')
-    monkeypatch.setattr(dense, "_MMAP_DEFAULT", True)
-    DenseIndex.load(d)
-    rows = patches.pack_rows(np.array([1]), np.ones((1, 2)), np.array([True]))
-    patches.apply_patch(None, {"n": 2, "rows": {str(d): rows}})
-    assert isinstance(DenseIndex.load(d).vectors, PatchedRows)
+    return d
+
+
+def _persist_row_1(d):
     patches.write_array(d / "vectors.npy", np.array([1]), np.ones((1, 2), np.float16), 3)
     patches.write_array(d / "has.npy", np.array([1]), np.array([True]), 3)
-    patches.apply_patch(None, {"n": 2, "rows": {str(d): rows}})
+
+
+def _record(d, version):
+    rows = patches.pack_rows(np.array([1]), np.ones((1, 2)), np.array([True]))
+    return {"n": 2, "kb_version": version, "rows": {str(d): rows}}
+
+
+def test_a_file_without_the_record_rows_keeps_the_overlay(tmp_path, monkeypatch):
+    d = _artefact(tmp_path)
+    kb = _Kb(tmp_path, 1)
+    monkeypatch.setattr(dense, "_MMAP_DEFAULT", True)
+    DenseIndex.load(d)
+    patches.apply_patch(kb, _record(d, 1))
+    assert isinstance(DenseIndex.load(d).vectors, PatchedRows)
+    _persist_row_1(d)
+    patches.apply_patch(kb, _record(d, 1))
     got = DenseIndex.load(d)
     assert mapped_file(got.vectors) is not None
     assert got.vectors[1].tolist() == [1.0, 1.0] and bool(got.has[1])
+
+
+def test_a_lagging_worker_keeps_the_overlay_until_the_head_record(tmp_path, monkeypatch):
+    d = _artefact(tmp_path)
+    kb = _Kb(tmp_path, 2)  # the files already hold version 2: in-place writes of a later delta
+    _persist_row_1(d)
+    monkeypatch.setattr(dense, "_MMAP_DEFAULT", True)
+    DenseIndex.load(d)
+    patches.apply_patch(kb, _record(d, 1))
+    assert isinstance(DenseIndex.load(d).vectors, PatchedRows)
+    patches.apply_patch(kb, _record(d, 2))
+    assert mapped_file(DenseIndex.load(d).vectors) is not None
+
+
+def test_gnn_remaps_mapped_vectors_and_overlays_otherwise(tmp_path):
+    from lince.artefacts.gnn import GnnIndex
+
+    d = _artefact(tmp_path)
+    np.savez(d / "tower.npz", w1=np.zeros((1, 1)))
+    kb = _Kb(tmp_path, 1)
+    gi = GnnIndex.load(str(d))
+    try:
+        patches.apply_patch(kb, _record(d, 1))
+        assert isinstance(gi.vectors, PatchedRows) and isinstance(gi.has, PatchedRows)
+        _persist_row_1(d)
+        patches.apply_patch(kb, _record(d, 1))
+        assert mapped_file(gi.vectors) is not None and bool(gi.has[1])
+    finally:
+        GnnIndex._cache.pop(str(d), None)
+
+
+def _save(value):
+    def write(path):
+        np.save(path / "a.npy", np.asarray(value))
+
+    return write
+
+
+def _read(path):
+    return np.load(path / "a.npy", mmap_mode="r")
+
+
+def test_a_crashed_writer_leaves_nothing_that_is_read(tmp_path):
+    kb = _Kb(tmp_path)
+    root = kb.delta_dir / "folded"
+    first = folded._shared(kb.delta_dir, "t", {"s": 1}, _save([1, 2]), _read)
+    assert first is not None
+    target = next(root.glob("t-*"))
+    np.save(target / "a.npy", np.asarray([9]))  # files cut short after an OS crash
+    (root / ".t-dead.123").mkdir()
+    (root / ".t-dead.123" / "a.npy").write_bytes(b"partial")
+    got = folded._shared(kb.delta_dir, "t", {"s": 1}, _save([1, 2]), _read)
+    assert got is not None and got.tolist() == [1, 2]
+    assert not list(root.glob(".t-*"))
+    (target / "done").unlink()
+    again = folded._shared(kb.delta_dir, "t", {"s": 1}, _save([3]), _read)
+    assert again is not None and again.tolist() == [3]
+
+
+def test_a_failing_write_removes_its_temp_and_falls_back(tmp_path, caplog):
+    kb = _Kb(tmp_path)
+
+    def write(path):
+        np.save(path / "a.npy", np.zeros(4))
+        raise ValueError("bad fold")
+
+    folded._warned.discard("t")
+    with caplog.at_level("WARNING"):
+        assert folded._shared(kb.delta_dir, "t", {"s": 2}, write, _read) is None
+        assert folded._shared(kb.delta_dir, "t", {"s": 2}, write, _read) is None
+    assert not list((kb.delta_dir / "folded").glob(".t-*"))
+    assert sum("not shared" in r.message for r in caplog.records) == 1
+
+
+def test_a_read_only_delta_directory_folds_in_process(tmp_path, caplog):
+    kb = _Kb(tmp_path)
+    kb.delta_dir.chmod(0o500)
+    folded._warned.discard("t")
+    try:
+        with caplog.at_level("WARNING"):
+            assert folded._shared(kb.delta_dir, "t", {"s": 3}, _save([1]), _read) is None
+    finally:
+        kb.delta_dir.chmod(0o700)
+    assert any("not shared" in r.message for r in caplog.records)
+
+
+def test_old_states_are_evicted_past_keep(tmp_path):
+    kb = _Kb(tmp_path)
+    for i in range(folded.KEEP + 2):
+        assert folded._shared(kb.delta_dir, "t", {"s": i}, _save([i]), _read) is not None
+    kept = list((kb.delta_dir / "folded").glob("t-*"))
+    assert len(kept) == folded.KEEP
+
+
+def test_numpy_values_name_the_same_state():
+    from lince.graph.csr import GraphVersion
+
+    g = GraphVersion.from_edges(np.array([0]), np.array([1]), 3)
+    add: Any = [(np.int64(2), np.int64(1)), (2, 0)]
+    g = g.apply(add=add)
+    state = folded._csr_state(g, [])
+    assert state["add"] == [[2, [0, 1]]]
+    assert folded.json.dumps(state)
+
+
+CONTEND = """
+import sys, time
+from pathlib import Path
+import numpy as np
+from lince.engines import folded
+
+def write(path):
+    with open(sys.argv[2], "a") as f:
+        f.write("w")
+    time.sleep(0.5)
+    np.save(path / "a.npy", np.arange(3))
+
+got = folded._shared(Path(sys.argv[1]), "c", {"s": 1}, write, lambda p: np.load(p / "a.npy").tolist())
+assert got == [0, 1, 2], got
+"""
+
+
+def test_two_processes_fold_one_state_once(tmp_path):
+    kb = _Kb(tmp_path)
+    log = tmp_path / "writes.log"
+    procs = [
+        subprocess.Popen([sys.executable, "-c", CONTEND, str(kb.delta_dir), str(log)])  # noqa: S603
+        for _ in range(2)
+    ]
+    assert [p.wait(timeout=60) for p in procs] == [0, 0]
+    assert log.read_text().count("w") == 1
 
 
 def test_fingerprint_lets_a_follower_release_the_file(toy):

@@ -83,6 +83,17 @@ def mapped_file(arr) -> str | None:
     return None
 
 
+def _at_head(kb, patch: dict) -> bool:
+    """Whether ``patch`` is the newest record: only then do the files hold this version's rows.
+
+    Files are updated in place, so a worker replaying an older record would map rows of later
+    versions; it keeps the overlay until it reaches the head record."""
+    from lince.kb.versions import head
+
+    d = getattr(kb, "delta_dir", None)
+    return d is not None and "kb_version" in patch and head(d) == int(patch["kb_version"])
+
+
 def _remapped(d: str, ids: np.ndarray, vec: np.ndarray, has: np.ndarray, n: int):
     """``(vectors, has)`` of ``d`` mapped again when the files already hold the record's rows.
 
@@ -250,7 +261,7 @@ def apply_patch(kb, patch: dict) -> None:
     for d, p in patch.get("rows", {}).items():
         ids, vec, has = unpack_rows(p)
         want = _key(d)
-        files = _remapped(want, ids, vec, has, n)
+        files = _remapped(want, ids, vec, has, n) if _at_head(kb, patch) else None
         with _LOCK:
             for key, di in list(_INDEXES.items()):
                 if key.split("|")[0] != want:

@@ -92,6 +92,7 @@ class KnowledgeBase:
                 self._con.execute(stmt)
         self._write_lock = threading.Lock()
         self._refresh_lock = threading.Lock()
+        self._fingerprint_lock = threading.RLock()
         self._graph: GraphVersion | None = None
         self.mmap = False  # set by load_index(mmap=...); also used for the CSR cache
         self._index: MemIndex | None = None
@@ -133,12 +134,15 @@ class KnowledgeBase:
 
         A follower releases the file again afterwards: an engine rebuild that checks an artefact
         card must not keep the writer of the next delta out."""
-        reopened = self._released and self._con is None
-        try:
+        if not self._released:
             return self._fingerprint()
-        finally:
-            if reopened:
-                self.release_connection()
+        with self._fingerprint_lock:
+            opened = self._con is None
+            try:
+                return self._fingerprint()
+            finally:
+                if opened:
+                    self.release_connection()
 
     def _fingerprint(self) -> dict:
         cur = self.con.cursor()

@@ -777,31 +777,39 @@ delta, 13.1 GiB for two workers rebuilding at once (`docs/spikes/2026-12-14-work
 #127). The 2026-12-13 spike that called this within budget read compressed memory as free.
 
 - `patches.apply_patch`: the writer persists the rows before it publishes the record, so a worker
-  serving mapped dense, FastRP or GNN files maps them again instead of overlaying, when the files
-  hold the record's rows (checked row by row; otherwise the overlay as before). The engine then
-  reads the shared pages; nothing is folded.
+  serving mapped dense, FastRP or GNN files maps them again instead of overlaying, when the record
+  is the head version and the files hold its rows (checked row by row; otherwise the overlay as
+  before). The engine then reads the shared pages; nothing is folded. A lagging worker keeps the
+  overlay until it replays the head record, since in-place writes already carry later rows.
 - `engines.folded`: the index with the delta's overlay (`MemIndex.merged`) and the patched CSR are
   written once per KB state to `<kb>.deltas/folded/` under a file lock by the first worker that
   needs them; the others map them. A state is named by a digest of the mapped base files and the
-  overlay content, so a worker never maps another state's arrays. The last 4 states per kind are
-  kept; an older engine keeps its unlinked files mapped. RAM serving, a missing or read-only delta
-  directory fold in process as before.
+  overlay content, so a worker never maps another state's arrays. Files and directory are fsynced
+  before the rename and `done`, written last, lists every file's size; a state whose sizes do not
+  match is rebuilt, and temps of dead writers are removed under the lock. The last 4 states per
+  kind are kept; an older engine keeps its unlinked files mapped. RAM serving, a missing or
+  read-only delta directory, or any write or read error fold in process as before, with one
+  warning per process.
 - `KnowledgeBase.fingerprint` releases a follower's connection again: config D's engine rebuild
   read it through `GraphAux.load` and kept the DuckDB file open, so no other process could write
   the next delta.
 
 Evidence: `uv run pytest tests/test_folded.py` (two mapped followers of a refresh delta map the
-same folded files, Rust equals Python, RAM serving still folds in process; it fails without the
-remap and the fingerprint release). Wikidata5M, config D, all workers rebuilding at once:
+same folded files, Rust equals Python, RAM serving still folds in process; a lagging worker keeps
+the overlay; crashed or partial states are rebuilt, temps swept, old states evicted; a read-only
+directory falls back with a warning; two processes fold one state once). Wikidata5M, config D, all workers rebuilding at once:
 0.9–2.5 GiB per worker after the refresh, peak total 3.6 / 5.0 / 6.0 GiB at 2 / 3 / 4 workers,
 lowest host sample 30% free (`bench/results/worker_memory_after_refresh_config_d.json`). Four
 workers are the measured safe count on 16 GiB; before the fix it was one. Parity is unchanged:
 the folded arrays are what `merged()` and `csr_arrays()` return, and the URI digest was the same
 before and after the fix.
 
-Reopen if: the fold of one delta (about 1.4 GB written at Wikidata5M size) shows up in latency
-at the delta rate, the folded directory grows past a few states, or the fine-type fold (#138)
-or the per-rebuild in-degree and PageRank copies become a large share of a worker's footprint.
+Reopen if: the fold of one delta (about 1.4 GB written and fsynced at Wikidata5M size) shows up
+in latency at the delta rate; a request needs exact per-version rows while the files change in
+place under its engine (a mapped base sees a later delta's rows of other entities, as before this
+change: versioned artefact files would close it); the folded directory grows past a few states;
+or the fine-type fold (#138) or the per-rebuild in-degree and PageRank copies become a large
+share of a worker's footprint.
 
 ## 2026-12-09: The `classic` profile departs from the Java AGDISTIS code in six places
 

@@ -18,6 +18,7 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import logging
 import os
 import shutil
 from collections.abc import Callable, Iterator
@@ -52,38 +53,92 @@ def _locked(path: Path) -> Iterator[None]:
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
+_warned: set[str] = set()
+
+
+def _warn_once(kind: str, exc: Exception) -> None:
+    if kind not in _warned:
+        _warned.add(kind)
+        logging.getLogger(__name__).warning(
+            "folded %s arrays are not shared (%s); each worker folds its own copy", kind, exc
+        )
+
+
+def _fsync(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _sizes(path: Path) -> dict[str, int]:
+    return {f.name: f.stat().st_size for f in sorted(path.iterdir()) if f.name != "done"}
+
+
+def _complete(path: Path) -> bool:
+    """``done`` is written last and names every file with its size: a crash leaves no match."""
+    try:
+        done = json.loads((path / "done").read_text())
+        return done["sizes"] == _sizes(path)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _age(path: Path) -> int:
+    try:
+        return (path / "done").stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def _write(root: Path, kind: str, digest: str, target: Path, write: Callable[[Path], None]):
+    tmp = root / f".{kind}-{digest}.{os.getpid()}"
+    try:
+        tmp.mkdir()
+        write(tmp)
+        sizes = _sizes(tmp)
+        for name in sizes:
+            _fsync(tmp / name)
+        (tmp / "done").write_text(json.dumps({"sizes": sizes}))
+        _fsync(tmp / "done")
+        _fsync(tmp)
+        tmp.rename(target)
+        _fsync(root)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def _shared[T](
-    kb: KnowledgeBase,
+    d: Path | None,
     kind: str,
     state: object,
     write: Callable[[Path], None],
     read: Callable[[Path], T],
 ) -> T | None:
-    """``read`` of the folded files of ``state``; ``write`` makes them if no worker has yet."""
-    d = kb.delta_dir
+    """``read`` of the folded files of ``state``; ``write`` makes them if no worker has yet.
+
+    None (the caller folds in process) when the files cannot be written or read."""
     if d is None:
         return None
-    digest = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()[:24]
     root = d / "folded"
-    target = root / f"{kind}-{digest}"
     try:
+        digest = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()[:24]
+        target = root / f"{kind}-{digest}"
         root.mkdir(parents=True, exist_ok=True)
         with _locked(root / f"{kind}.lock"):
-            if not (target / "done").exists():
-                tmp = root / f".{kind}-{digest}.{os.getpid()}"
-                shutil.rmtree(tmp, ignore_errors=True)
+            for dead in root.glob(f".{kind}-*"):  # temps of writers that died holding this lock
+                shutil.rmtree(dead, ignore_errors=True)
+            if not _complete(target):
                 shutil.rmtree(target, ignore_errors=True)
-                tmp.mkdir()
-                write(tmp)
-                (tmp / "done").write_text(json.dumps(state, sort_keys=True))
-                tmp.rename(target)
+                _write(root, kind, digest, target, write)
             os.utime(target / "done")
             out = read(target)
-            old = sorted(root.glob(f"{kind}-*"), key=lambda p: (p / "done").stat().st_mtime_ns)
-            for stale in old[:-KEEP]:
+            for stale in sorted(root.glob(f"{kind}-*"), key=_age)[:-KEEP]:
                 shutil.rmtree(stale, ignore_errors=True)
             return out
-    except OSError:
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        _warn_once(kind, exc)
         return None
 
 
@@ -96,10 +151,21 @@ def _overlay_state(idx: MemIndex) -> dict | None:
     return {
         "base": {name: _identity(path) for name, path in files.items() if path},
         "rows": [len(idx.l_entity), len(idx.uri), len(idx.redirect_to)],
-        "labels": [list(r) for r in ov.labels],
-        "removed": sorted(list(r) for r in ov.removed),
-        "facts": sorted([k, list(v)] for k, v in ov.facts.items()),
-        "uris": sorted([k, v] for k, v in ov.uris.items()),
+        "labels": [[int(e), int(k), str(t), str(key)] for e, k, t, key in ov.labels],
+        "removed": sorted([int(e), int(k), str(t)] for e, k, t in ov.removed),
+        "facts": sorted(
+            [int(i), [int(t), bool(dis), int(f)]] for i, (t, dis, f) in ov.facts.items()
+        ),
+        "uris": sorted([int(i), str(u)] for i, u in ov.uris.items()),
+    }
+
+
+def _csr_state(g: GraphVersion, files: list[str]) -> dict:
+    return {
+        "base": [_identity(f) for f in files],
+        "n": int(g.n),
+        "add": sorted([int(u), sorted(int(v) for v in vs)] for u, vs in g.add.items()),
+        "deleted": sorted(int(k) for k in g.deleted),
     }
 
 
@@ -124,7 +190,7 @@ def merged_index(kb: KnowledgeBase, idx: MemIndex) -> MemIndex:
         names = json.loads((path / "fingerprint.json").read_text())["fields"]
         return replace(idx, **MemIndex.load_fields(path, names, mmap=True), overlay=Overlay())
 
-    got = _shared(kb, "index", state, write, read)
+    got = _shared(kb.delta_dir, "index", state, write, read)
     return got if got is not None else idx.merged()
 
 
@@ -133,14 +199,9 @@ def csr_arrays(kb: KnowledgeBase, g: GraphVersion) -> tuple[np.ndarray, np.ndarr
     if not g.add and not g.deleted and len(g.base.indptr) - 1 == g.n:
         return g.csr_arrays()
     files = [mapped_file(g.base.indptr), mapped_file(g.base.indices)]
-    if not kb.mmap or not all(files):
+    if not kb.mmap or None in files:
         return g.csr_arrays()
-    state = {
-        "base": [_identity(f) for f in files if f],
-        "n": g.n,
-        "add": sorted([int(u), [int(v) for v in vs]] for u, vs in g.add.items()),
-        "deleted": sorted(int(k) for k in g.deleted),
-    }
+    state = _csr_state(g, [f for f in files if f])
 
     def write(path: Path) -> None:
         indptr, indices = g.csr_arrays()
@@ -153,5 +214,5 @@ def csr_arrays(kb: KnowledgeBase, g: GraphVersion) -> tuple[np.ndarray, np.ndarr
             np.load(path / "indices.npy", mmap_mode="r"),
         )
 
-    got = _shared(kb, "csr", state, write, read)
+    got = _shared(kb.delta_dir, "csr", state, write, read)
     return got if got is not None else g.csr_arrays()
