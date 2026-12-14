@@ -58,7 +58,7 @@ Both JSON routes also accept plain text with a `mentions` array on each document
 For example, `{"text":"Santos venceu.","mentions":[{"start":0,"end":6}]}`.
 Positions are zero-based Unicode character offsets with exclusive ends. Spans must be nonempty,
 within the text and disjoint. Responses order mentions by position. A document can use inline
-tags or offsets. An empty `mentions` array supplies no mentions. Invalid spans get `400`
+tags or offsets; with offsets the text is literal, so `<entity>` in it is text. An empty `mentions` array supplies no mentions. Invalid spans get `400`
 or the same status inside a batch result. A body that fails schema validation, such as
 non-integer offsets, gets `422` for the request.
 
@@ -71,15 +71,16 @@ Python disambiguator (one at a time with `--serialize` or `--no-index`) with one
 batch; the index and artefact rows follow live state, as for single requests. Answers are those of
 one `/disambiguate` request per document. All three annotation routes enforce the same body and
 mention limits. The body cap counts bytes before decoding JSON or form data. A document over
-the mention cap gets `413`, as an individual error item in a batch. The batch document and
-character limits apply after JSON decoding:
+the mention cap gets `413`, as an individual error item in a batch; a `mentions` array over the
+cap is counted before its items are validated, so malformed items in it do not turn the `413`
+into a `422`. The document and character limits apply after JSON decoding:
 
 | Variable | Default | |
 |---|---|---|
 | `LINCE_MAX_REQUEST_BYTES` | 16777216 (16 MiB) | body bytes on each annotation request; more answers `413` |
 | `LINCE_MAX_MENTIONS` | 160 | marked mentions per document; more answers `413` before engine dispatch |
 | `LINCE_BATCH_MAX_DOCS` | 256 | documents per request; more answers `413` |
-| `LINCE_BATCH_MAX_CHARS` | 1000000 | characters of all texts together; more answers `413` |
+| `LINCE_BATCH_MAX_CHARS` | 1000000 | characters per request: the one text of `/disambiguate` or `/AGDISTIS`, all texts of a batch together; more answers `413` |
 | `LINCE_BATCH_THREADS` | 0: all cores; with `--workers N`, `--threads-per-worker` (default 1) unless set | documents linked in parallel, shared by concurrent batches |
 | `LINCE_BATCH_ENGINE` | `auto` | `python` keeps the batch on the Python pool; `rust` makes a profile or setting the engine refuses (or a missing `--model-dir`) a startup error |
 

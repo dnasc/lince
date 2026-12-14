@@ -5,6 +5,25 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-14: Annotation limits are checked before the costly parsing, on every route
+
+Status: active
+
+Refines the limits of 2026-12-10 (batch) and 2026-12-11 (bodies and mentions), #133.
+A `mentions` array longer than `LINCE_MAX_MENTIONS` is counted in a wrap validator of the request
+model and its items are never validated; the cap reaches the model through a context variable
+that `serving.limits.AnnotationBodyLimit` sets for the annotation routes. On the synthetic test KB,
+one `/disambiguate` request of 16.56 MB with 690,000 mention objects (scratch script, three runs
+each) took 0.84 to 0.91 s and grew the peak RSS by 531 MiB before its `413` on main, and 0.10 to
+0.12 s and 148 MiB with the check (the rest is FastAPI's JSON decode). Items past the cap may be
+malformed and still answer `413`, not `422`. `LINCE_BATCH_MAX_CHARS` now bounds the text of a
+single `/disambiguate` or `/AGDISTIS` request too, which had no character cap. Offsets mode takes
+the text literally: `<entity>` in an HTML or XML source is text, not a `400`. The settings class is
+`core.env.AnnotationEnv` (was `BatchEnv`); the variable names did not change.
+
+Reopen if: FastAPI's JSON decode itself becomes the bottleneck under the body cap, or a client
+needs malformed items past the cap reported as `422`.
+
 ## 2026-12-14: The DBpedia profile needs derived altLabels and transitive types
 
 Status: active

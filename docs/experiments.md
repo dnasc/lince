@@ -40,9 +40,9 @@ kge, gnn_coh, pagerank, mw, ppr, tc: every signal computed from the link graph o
 `local` (the complement of `graph` among the first-pass groups).
 
 Adaptive pruning bounds are checked against the inherited settings. Adaptive pruning
-(`prune_max` set) cannot be combined with coreference: `lince experiment` rejects the base or
-variant whose effective settings have both, and `Disambiguator` refuses them
-(`Settings.validate_pruning_coref`). A base with `coref: true` needs `coref: false` in the adaptive
+(`prune_max` set) cannot be combined with coreference: `Settings` refuses both when it is built,
+also through `dataclasses.replace`, so `lince experiment` rejects the base or variant whose
+effective settings have both. A base with `coref: true` needs `coref: false` in the adaptive
 variant's settings.
 
 `drop_features` items: a column name, a group name, or `-group`. A bare name that is both a column and a group

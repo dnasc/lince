@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from lince.core.env import BatchEnv, EnvError, read
+from lince.core.env import AnnotationEnv, EnvError, read
 from lince.kb.store import KnowledgeBase
 from lince.serving.api import create_app, project_batch_engine
 from tests.test_concurrency import docs as random_docs
@@ -68,13 +68,13 @@ def test_mention_offsets_match_inline_marks_for_single_and_batch(kb):
         ("Berlin", [(2, 2)], 400),
         ("Berlin", [(3, 2)], 400),
         ("Berlin", [(2, 5), (0, 3)], 400),
-        ("<entity>Berlin</entity>", [], 400),
+        ("Berlin", [(0, 6), (1, 3)], 400),
         ("A Berlin", [(0, 1), (2, 8)], 413),
     ],
 )
 def test_mention_offset_errors_stay_per_document(kb, text, spans, status):
     limit = 1 if status == 413 else 2
-    client = TestClient(create_app(kb, writable=False, limits=BatchEnv(max_mentions=limit)))
+    client = TestClient(create_app(kb, writable=False, limits=AnnotationEnv(max_mentions=limit)))
     wrong = {"text": text, "mentions": [{"start": start, "end": end} for start, end in spans]}
     assert client.post("/disambiguate", json=wrong).status_code == status
     response = client.post(
@@ -94,6 +94,43 @@ def test_mention_offsets_require_json_integers(kb, start):
     assert client.post("/disambiguate", json=invalid).status_code == 422
     documents = [{"text": "<entity>Berlin</entity>"}, invalid]
     assert client.post("/disambiguate/batch", json={"documents": documents}).status_code == 422
+
+
+def test_mentions_over_the_cap_are_counted_before_parsing(kb):
+    # items past the cap are malformed: validating them would answer 422 for the request
+    client = TestClient(create_app(kb, writable=False, limits=AnnotationEnv(max_mentions=2)))
+    spans = [{"start": 0, "end": 6}, {"start": 7, "end": 8}, {"start": "x"}, {}]
+    over = {"text": "Berlin y", "mentions": spans}
+    single = client.post("/disambiguate", json=over)
+    assert single.status_code == 413 and "LINCE_MAX_MENTIONS" in single.json()["detail"]
+    ok = {"text": "Berlin", "mentions": spans[:1]}
+    r = client.post("/disambiguate/batch", json={"documents": [over, ok]})
+    assert r.status_code == 200
+    bad, good = r.json()["results"]
+    assert bad["error"]["status"] == 413
+    assert good["entities"][0]["disambiguatedURL"] == R + "Berlin"
+    at_cap = {"text": "Berlin y", "mentions": [*spans[:1], {"start": "x"}]}
+    assert client.post("/disambiguate", json=at_cap).status_code == 422
+
+
+def test_offsets_accept_literal_entity_tags_in_plain_text(kb):
+    client = TestClient(create_app(kb, writable=False))
+    text = "<entity>: Berlin</entity>"
+    r = client.post("/disambiguate", json={"text": text, "mentions": [{"start": 10, "end": 16}]})
+    assert r.status_code == 200
+    (entity,) = r.json()["entities"]
+    assert (entity["namedEntity"], entity["start"]) == ("Berlin", 10)
+    assert entity["disambiguatedURL"] == R + "Berlin"
+
+
+def test_single_routes_share_the_character_cap(kb):
+    client = TestClient(create_app(kb, writable=False, limits=AnnotationEnv(batch_max_chars=30)))
+    for text, status in [("x" * 30, 200), ("x" * 31, 413)]:
+        single = client.post("/disambiguate", json={"text": text})
+        legacy = client.post("/AGDISTIS", data={"text": text, "type": "agdistis"})
+        assert (single.status_code, legacy.status_code) == (status, status)
+    assert "LINCE_BATCH_MAX_CHARS" in single.json()["detail"]
+    assert "LINCE_BATCH_MAX_CHARS" in legacy.json()["detail"]
 
 
 def test_batch_equals_single_requests_with_errors_in_place(kb):
@@ -139,7 +176,7 @@ def test_a_failing_document_does_not_fail_the_batch(kb):
 
 
 def test_limits(kb):
-    lim = BatchEnv(batch_max_docs=2, batch_max_chars=80)
+    lim = AnnotationEnv(batch_max_docs=2, batch_max_chars=80)
     client = TestClient(create_app(kb, writable=False, limits=lim))
     r = batch(client, TEXTS)
     assert r.status_code == 413 and "LINCE_BATCH_MAX_DOCS" in r.json()["detail"]
@@ -155,16 +192,16 @@ def test_limits(kb):
 def test_limits_from_the_environment(monkeypatch, kb):
     monkeypatch.setenv("LINCE_BATCH_MAX_DOCS", "1")
     monkeypatch.setenv("LINCE_BATCH_THREADS", "3")
-    lim = read(BatchEnv)
+    lim = read(AnnotationEnv)
     assert (lim.batch_max_docs, lim.threads(), lim.batch_engine) == (1, 3, "auto")
     assert batch(TestClient(create_app(kb, writable=False)), TEXTS[:2]).status_code == 413
     monkeypatch.setenv("LINCE_BATCH_MAX_DOCS", "0")
     with pytest.raises(EnvError, match="LINCE_BATCH_MAX_DOCS"):
-        read(BatchEnv)
+        read(AnnotationEnv)
     monkeypatch.setenv("LINCE_BATCH_ENGINE", "gpu")
     monkeypatch.delenv("LINCE_BATCH_MAX_DOCS")
     with pytest.raises(EnvError, match="LINCE_BATCH_ENGINE"):
-        read(BatchEnv)
+        read(AnnotationEnv)
 
 
 @pytest.mark.parametrize("rust", [False, True])
@@ -250,7 +287,7 @@ def test_toy_project_rust_and_python_batches_equal_single_requests(toy, tmp_path
     proj = Project.open(root)
     kb = proj.kb(read_only=False)
     dis = proj.disambiguator(kb, "fast")
-    rust = project_batch_engine(proj, kb, "fast", dis.s, BatchEnv(batch_engine="rust"))
+    rust = project_batch_engine(proj, kb, "fast", dis.s, AnnotationEnv(batch_engine="rust"))
     assert rust is not None
     apps = {
         "rust": TestClient(create_app(kb, disambiguator=dis, batch_engine=rust)),
@@ -278,17 +315,17 @@ def test_project_batch_engine_choice(toy, tmp_path, caplog):
     pytest.importorskip("lince_core")
     kb = toy.kb(read_only=True)
     s = toy.settings("fast")
-    rust = BatchEnv(batch_engine="rust")
-    assert project_batch_engine(toy, kb, "fast", s, BatchEnv(batch_engine="python")) is None
-    lazy = project_batch_engine(toy, kb, "fast", s, BatchEnv())
+    rust = AnnotationEnv(batch_engine="rust")
+    assert project_batch_engine(toy, kb, "fast", s, AnnotationEnv(batch_engine="python")) is None
+    lazy = project_batch_engine(toy, kb, "fast", s, AnnotationEnv())
     assert lazy is not None and lazy.versioned._state is None  # built on the first batch
-    assert project_batch_engine(toy, kb, "quality", s, BatchEnv()) is None
+    assert project_batch_engine(toy, kb, "quality", s, AnnotationEnv()) is None
     assert "runs in Python only" in caplog.text
     with pytest.raises(ProjectError, match="LINCE_BATCH_ENGINE=rust is not possible: profile"):
         project_batch_engine(toy, kb, "quality", s, rust)
     # a dense stage needs the local model2vec directory (serve --model-dir)
     dense = dataclasses.replace(s, dense_path=str(tmp_path / "dense"))
-    assert project_batch_engine(toy, kb, "fast", dense, BatchEnv()) is None
+    assert project_batch_engine(toy, kb, "fast", dense, AnnotationEnv()) is None
     with pytest.raises(ProjectError, match=r"--model-dir"):
         project_batch_engine(toy, kb, "fast", dense, rust)
     assert project_batch_engine(toy, kb, "fast", dense, rust, model_dir=str(tmp_path)) is not None
@@ -404,7 +441,9 @@ def test_an_engine_that_cannot_be_built(kb, caplog):
     res = batch(auto, TEXTS[:1]).json()["results"]
     assert res[0]["entities"][1]["disambiguatedURL"] == R + "Berlin"  # the Python pool answered
     assert "Python engine from now on (no artefacts)" in caplog.text
-    forced = create_app(kb, writable=False, batch_engine=fake, limits=BatchEnv(batch_engine="rust"))
+    forced = create_app(
+        kb, writable=False, batch_engine=fake, limits=AnnotationEnv(batch_engine="rust")
+    )
     r = batch(TestClient(forced), TEXTS[:1])
     assert r.status_code == 500 and "cannot be built: no artefacts" in r.json()["detail"]
 

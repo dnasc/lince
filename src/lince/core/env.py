@@ -37,14 +37,14 @@ class MmapEnv(_Env):
     mmap: bool = False  # memory-map the index and dense vectors instead of loading them
 
 
-class BatchEnv(_Env):
+class AnnotationEnv(_Env):
     """Annotation request limits and batch execution settings."""
 
     max_mentions: Annotated[int, Field(ge=1)] = 160
     max_request_bytes: Annotated[int, Field(ge=1)] = 16 * 1024 * 1024
     batch_max_docs: Annotated[int, Field(ge=1)] = 256  # documents per request; more answers 413
     batch_max_chars: Annotated[int, Field(ge=1)] = (
-        1_000_000  # characters of all texts together; more: 413
+        1_000_000  # characters per request (a batch: all texts together); more: 413
     )
     batch_threads: Annotated[int, Field(ge=0)] = 0  # documents linked in parallel; 0 = all cores
     batch_engine: Literal["auto", "rust", "python"] = "auto"  # auto: Rust when the profile allows
