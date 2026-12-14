@@ -59,6 +59,19 @@ Python and Rust return the same entity and score, and that removing the descript
 flag. Not covered: Python re-reads the file when it is replaced rather than when a worker adopts
 the version, and a full refresh with no descriptions left skips the rebuild (#131).
 
+Amended by #131: a process adopts refreshed flags with the KB version, never by noticing the file.
+The delta record carries the touched rows (`patch["team"] = {dir: {"ids", "flags"}}`, as for
+PageRank); `apply_patch` folds them into a new array and bumps `generation`, so the Python path and
+the next Rust snapshot switch on the same record. `team_flags` reads the file only on first use
+(no `stat` per document). A record in the old list form drops the cached flags. A full refresh
+rebuilds the flags even with no descriptions file left (all zero). Test:
+`test_followers_adopt_team_flags_with_the_kb_version` runs two follower processes at v1, a writer
+publishes v2 (a description that makes an entity a team): the follower that replays scores it with
+flag 1 in both engines (1.5895 = 1.5895), the one still at v1 keeps flag 0 in both (-1.5878 =
+-1.5878); before the fix it read flag 1 in Python (1.5895) while Rust held 0 (-1.5878). Still
+not covered: a worker that loads the flags for the first time while behind the head reads the
+newest file, as for the other artefacts.
+
 Flags built outside a project by `scripts/build_team_flags.py` (the Wikidata5M `data/kb/team`)
 are still not refreshed by a delta. Python keeps reading ids past the end of that file as no
 flag (`ColumnResources.team_at`), as Rust does.

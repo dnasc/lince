@@ -156,8 +156,6 @@ def team_ids(
 
 
 def write_team_flags(out: Path, flags: np.ndarray, card: dict) -> dict:
-    from lince.artefacts.patches import invalidate_team
-
     path = out / "flags.npy"
     temp = out / "flags.npy.tmp"
     with temp.open("wb") as f:
@@ -165,13 +163,14 @@ def write_team_flags(out: Path, flags: np.ndarray, card: dict) -> dict:
     temp.replace(path)
     stored = {**card, "teams": int(flags.sum()), "rows": len(flags)}
     atomic_write(out / "card.json", json.dumps(stored, indent=1))
-    invalidate_team(out)
     return stored
 
 
 def build_team_flags(
     kb: KnowledgeBase, descriptions: str | Path | None, out: Path, key: str = "uri"
 ) -> dict:
+    from lince.artefacts.patches import invalidate_team
+
     start = time.perf_counter()
     flags = np.zeros(kb.n_entities() + 1, dtype=np.uint8)
     flags[team_ids(kb, descriptions, key)] = 1
@@ -183,7 +182,9 @@ def build_team_flags(
         "seconds": round(time.perf_counter() - start, 1),
         "created": _now(),
     }
-    return write_team_flags(out, flags, card)
+    stored = write_team_flags(out, flags, card)
+    invalidate_team(out)
+    return stored
 
 
 # ----- dense description vectors --------------------------------------------------------------
