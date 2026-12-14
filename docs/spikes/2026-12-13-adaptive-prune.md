@@ -1,7 +1,7 @@
 # Train and serve with the same adaptive candidate budget
 
 Does retuning Config D for adaptive pruning recover its AIDA accuracy at fixed-10 candidate cost?
-No. By the accuracy protocol (choose on testa) fixed-10 wins in all three seeds (testa correct
+No. By the accuracy protocol (choose on testa), applied after the fact in the 2026-12-14 correction because the original report led with testb and KORE50, fixed-10 wins in all three seeds (testa correct
 4313/4332/4309 against 4298/4313/4305), so adaptive is not chosen. The KORE50 gain is about 5.7 of
 141 mentions per seed, and testb +0.05 points (+3, -10, +14 mentions) is noise.
 Status: measured, 2026-12-13, #103; corrected 2026-12-14, #132.
