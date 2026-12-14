@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from lince.artefacts.types import TypeIndex
 from lince.core.document import Document
 from lince.index.dense import DenseIndex
+from lince.project.builder import build_project
 from lince.project.project import Project, ProjectError
 from lince.serving.api import create_app
 from tests.test_kb_delta import wait_job
@@ -205,11 +206,31 @@ def test_online_refresh_refuses_a_catch_up_past_the_threshold(work):
         rec = wait_job(c, r.json()["job_id"])
     kb.close()
     assert rec["status"] == "done" and rec["result"]["version"] == 3
-    err = rec["result"]["refresh"]["error"]
-    assert "of entities touched" in err and "lince refresh --full" in err
-    assert Project.open(work.root).derived_status()["artefacts_version"] == 0
+    refresh = rec["result"]["refresh"]
+    assert refresh["needs_full"] is True
+    assert "of entities touched" in refresh["error"] and "lince refresh --full" in refresh["error"]
+    d = Project.open(work.root).describe()["derived"]
+    assert d["artefacts_version"] == 0 and d["full_recommended"] is True
+    assert "of entities touched" in d["full_required"]
     out = work.refresh(threshold=0.0001, log=lambda _m: None)
-    assert out["mode"] == "full" and Project.open(work.root).derived_status()["current"] is True
+    d = Project.open(work.root).derived_status()
+    assert out["mode"] == "full" and d["current"] is True and d["full_required"] == ""
+
+
+def test_a_build_after_deltas_starts_the_stale_count_there(project, tmp_path):  # noqa: F811
+    root = tmp_path / "p"
+    shutil.copytree(project.root, root)
+    proj = Project.open(root)
+    many = "".join(f'<{R}novo_{i}> <{LABEL}> "Novo {i}" .\n' for i in range(40))
+    apply(proj, many)
+    build_project(TOY / "config.yaml", root, log=lambda _m: None)
+    proj = Project.open(root)
+    res = apply(proj, f'<{R}x1> <{LABEL}> "Xis Um" .\n', refresher=proj.refresher())
+    assert res["refresh"].get("mode") == "incremental", res["refresh"]
+    proj = Project.open(root)
+    assert proj.full_version() == 1
+    del proj.manifest["refresh"]
+    assert proj.full_version() == proj.built_version() == 2
 
 
 def test_artefacts_newer_than_a_restored_kb_need_a_full_refresh(work, tmp_path):

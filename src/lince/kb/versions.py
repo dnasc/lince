@@ -210,6 +210,8 @@ def _run_refresher(
             kb.record_refresh(version, refresh)
         except Exception as exc:
             patch, refresh = None, {"error": f"{type(exc).__name__}: {exc}"}
+            if getattr(exc, "needs_full", False):
+                refresh["needs_full"] = True
     return patch, refresh
 
 

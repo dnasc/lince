@@ -64,13 +64,24 @@ class RefreshedProject(Protocol):
     def full_version(self) -> int: ...
 
     def record_refresh(
-        self, kb: KnowledgeBase, version: int, mode: str, threshold: float
+        self,
+        kb: KnowledgeBase,
+        version: int,
+        mode: str,
+        threshold: float,
+        frac: float | None = None,
     ) -> dict: ...
+
+    def record_refused(self, reason: str) -> None: ...
+
+
+class RefreshRefusedError(ValueError):
+    """An online refresh that only ``lince refresh --full`` can do; the delta stays committed."""
+
+    needs_full = True
 
 
 def has_touched_log(kb, last: int, head: int) -> bool:
-    if last > head:
-        return False
     count = kb.con.execute(
         "SELECT count(DISTINCT version) FROM delta_touched WHERE version > ? AND version <= ?",
         [last, head],
@@ -283,14 +294,15 @@ def stale_fraction(kb, full_version: int, n: int) -> float:
     return k / max(n, 1)
 
 
-def full_reason(kb, last: int, head: int, full_version: int, n: int, threshold: float) -> str:
-    """Why rows touched between ``last`` and ``head`` cannot be refreshed incrementally ('' if they can)."""
+def full_reason(kb, last: int, head: int, frac: float, threshold: float) -> str:
+    """Why rows touched between ``last`` and ``head`` cannot be refreshed incrementally ('' if they can).
+
+    ``frac`` is ``stale_fraction`` at ``head``."""
     if last > head:
         # a KB restored from an older copy: no log covers the way back
         return f"the artefacts describe version {last}, newer than the KB ({head})"
     if not has_touched_log(kb, last, head):
         return "delta predates the touched log"
-    frac = stale_fraction(kb, full_version, n)
     if frac > threshold:
         return f"{frac:.1%} of entities touched"
     return ""
@@ -357,11 +369,13 @@ class Refresher:
         last = project.refresh_version()
         # Past the threshold offline picks a full rebuild; online, that or a large catch-up would run
         # for minutes under the write lock and time out the request, so it is left to the CLI.
-        reason = full_reason(kb, last, version, project.full_version(), n, self.threshold)
+        frac = stale_fraction(kb, project.full_version(), n)
+        reason = full_reason(kb, last, version, frac, self.threshold)
         if reason:
-            raise ValueError(f"{reason}; run lince refresh --full")
+            project.record_refused(reason)
+            raise RefreshRefusedError(f"{reason}; run lince refresh --full")
         if last < version - 1:
             touched = touched_since(kb, last, version)
         patch, info = refresh_rows(project.refresh_target(), kb, version, n, touched)
-        meta = project.record_refresh(kb, version, "incremental", self.threshold)
+        meta = project.record_refresh(kb, version, "incremental", self.threshold, frac)
         return patch, {"mode": "incremental", "touched": len(touched), "artefacts": info, **meta}

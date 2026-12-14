@@ -397,12 +397,16 @@ refresh rechecks only the touched entities and publishes the new flags with the 
   | prior | rebuilt from aliases and the recorded corpora (offline `lince refresh` only) | yes |
 
   Models are not retrained. The refresh is **approximate** for entities whose neighbourhood changed, so the
-  manifest tracks `stale_fraction`, the share of entities touched since the last full build.
+  manifest tracks `stale_fraction`, the share of entities touched since the last full build. A full build
+  is `lince build` rebuilding every KB-derived artefact (the KB version then is recorded as
+  `refresh.full_version`; older manifests count from the build version) or `lince refresh DIR --full`.
   `lince refresh DIR` turns itself into a full rebuild when that share passes 5% (`--full-threshold`), when
-  a delta predates the touched log, when the artefacts describe a newer version than the KB, or with `--full` (dense, FastRP, PageRank and types rebuilt from the
-  whole KB, after folding delta descriptions into `descriptions.parquet`; FastRP vectors change, so retrain
-  the ranker after a full rebuild). `lince info DIR` shows `derived`: the KB version, the version the
-  artefacts describe, `current`, `stale_fraction` and `full_recommended`; the version log keeps a
+  a delta predates the touched log, when the artefacts describe a newer version than the KB, or with
+  `--full` (dense, FastRP, PageRank and types rebuilt from the whole KB, after folding delta descriptions
+  into `descriptions.parquet`; FastRP vectors change, so retrain the ranker after a full rebuild).
+  `lince info DIR` shows `derived`: the KB version, the version the artefacts describe, `current`,
+  `stale_fraction`, `full_recommended` and `full_required` (why the last online refresh was refused,
+  empty otherwise); the version log keeps a
   `refreshed` entry per refreshed version (`kb.refresh_log()`, `kb.stats()["refreshed_version"]`).
 * **Refresh inside the delta**: `lince --project DIR delta --add new.nt --refresh`, or `refresh=true` on
   `POST /kb/delta` (or `"refresh": true` in the JSON body) on a server started with `--project`. The writer
@@ -412,9 +416,15 @@ refresh rechecks only the touched entities and publishes the new flags with the 
   touched logs are available. It refuses where `lince refresh DIR` would pick a full rebuild: entities
   touched since the last full build past the threshold (5%), a pending delta that predates the touched
   log, or artefacts newer than the KB (a KB restored from an older copy). A rebuild or a large catch-up
-  would run for minutes under the write lock, so the online path does not attempt it. A failed or refused
-  refresh leaves the delta committed. The job result carries `refresh: {"error": "...; run lince refresh
-  --full"}` and `lince refresh DIR` repairs it later. If an older release marked a project
+  would run for minutes under the write lock, so the online path does not attempt it. The share only grows
+  between full builds, so once it passes the threshold **every** later online refresh is refused, however
+  small, until `lince refresh DIR --full` (or `lince refresh DIR`, which picks the full rebuild itself) runs;
+  `lince info DIR` shows `full_recommended: true` and the reason in `full_required` meanwhile. A failed or
+  refused refresh leaves the delta committed, and the HTTP job still ends `done`. The job result carries
+  `refresh: {"error": "..."}`; a refusal adds `"needs_full": true` and its error ends in `run lince refresh
+  --full`. `lince delta --refresh` prints the same result and exits with status 3 when the refresh failed
+  or was refused (the delta is committed; 1 means the delta itself failed). `lince refresh DIR` repairs it
+  later. If an older release marked a project
   current after skipping a pending delta, run `lince refresh DIR --full` once to rebuild the artefacts.
   Without an online refresh, run `lince refresh DIR` and restart the workers to serve the updated artefacts.
   Writing the files costs O(artefact size) when the entity count grows, so for big KBs batch deltas.

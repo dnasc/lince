@@ -18,6 +18,7 @@ from lince.artefacts.refresh import (
     FULL_THRESHOLD,
     full_reason,
     refresh_rows,
+    stale_fraction,
     touched_since,
 )
 from lince.kb.store import KnowledgeBase
@@ -41,7 +42,8 @@ def plan_refresh(project: Project, kb: KnowledgeBase, full: bool, threshold: flo
         return RefreshPlan("full", head, last, "requested")
     if head == last:
         return RefreshPlan("current", head, last)
-    reason = full_reason(kb, last, head, project.full_version(), kb.n_entities(), threshold)
+    frac = stale_fraction(kb, project.full_version(), kb.n_entities())
+    reason = full_reason(kb, last, head, frac, threshold)
     if reason:
         return RefreshPlan("full", head, last, reason)
     return RefreshPlan("incremental", head, last)
