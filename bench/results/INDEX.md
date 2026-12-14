@@ -28,7 +28,7 @@ Accuracy on AIDA testb in any file here is superseded by config D, 90.11 ± 0.35
 | `worker_scale_guarded.json` | config D HTTP service at 1, 2 and 4 workers, each worker proven to map the shared index; commit, KB fingerprint, host and load recorded | 2026-12-14 (`6fb6554`) | [Worker scaling, guarded rerun](../../docs/spikes/2026-12-14-worker-scaling-guarded.md) |
 | `worker_memory_after_refresh.json` | Rust worker RSS and footprint before and after a Wikidata5M refresh | 2026-12-13 (`5d300de`) | `docs/spikes/2026-12-13-worker-memory-after-refresh.md` |
 | `worker_memory_after_refresh_config_d.json` | config D, concurrent rebuilds, footprint before and after the shared fold | 2026-12-14 (`a61e01d` + #127) | `docs/spikes/2026-12-14-worker-memory-after-refresh-config-d.md` |
-| `synth_scale.json` | seeded KG build, startup, Rust throughput and delta performance, including host limits | 2026-12-11 | [Synthetic KG scale](synth_scale.md) |
+| `synth_scale.json` | seeded KG build, startup, Rust throughput and delta performance, including the 20M stop at the run's spill cap | 2026-12-11 | [Synthetic KG scale](synth_scale.md) |
 | `aida_testb_wd5m_hits_k0.json` | Java-equivalent HITS on AIDA testb | 2026-12-08 (`bf1650a`) | `docs/spikes/2026-12-08-aida-prior-ranker.md` |
 | `aida_testb_wd5m_pagerank_k0.json` | PageRank on AIDA testb | 2026-12-08 (`bf1650a`) | same |
 | `aida_testb_wd5m_coherence_k0.json` | coherence on AIDA testb | 2026-12-08 (`bf1650a`) | same |
