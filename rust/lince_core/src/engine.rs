@@ -5,11 +5,10 @@
 //! keeps strong references to them and reads them through `&'static` slices. They must not be
 //! mutated or resized while the engine lives (the MemIndex arrays are immutable snapshots).
 use crate::coh::{self, Emb};
-use crate::context_cols::{GNN_COH, GNN_SIM, TYPES};
 use crate::digits::py_isdigit;
 use crate::extras::{Ctx, ExtraCfg, Extras};
 use crate::gbdt::Gbdt;
-use crate::graph_extra::{PAGERANK, PPR};
+use crate::groups::{check_groups, Need, CHEAP, DOC, FULL, STAGE1, TEAM};
 use crate::perf::{self, Caches, PoolEnt};
 use crate::stage1;
 use crate::text::{
@@ -141,14 +140,6 @@ struct Pipe {
     stage1: bool,
     /// groups with at least one column in `ranker_names`; the others are not computed
     need: Need,
-}
-
-struct Need {
-    coherence: bool,
-    hits: bool,
-    kge: bool,
-    team: bool,
-    doc: bool,
 }
 
 fn get_arr<'py>(d: &Bound<'py, PyDict>, name: &str) -> PyResult<Bound<'py, PyAny>> {
@@ -1087,14 +1078,7 @@ impl Engine {
                     ));
                 }
                 let stage1 = ranker_names.iter().any(|n| STAGE1.contains(n));
-                let lists = |cols: &[&str]| ranker_names.iter().any(|n| cols.contains(n));
-                let need = Need {
-                    coherence: lists(&CSR_COHERENCE),
-                    hits: lists(&HITS),
-                    kge: lists(&KGE),
-                    team: lists(&TEAM),
-                    doc: lists(&DOC),
-                };
+                let need = Need::of(&ranker_names);
                 Some(Pipe {
                     indptr: view(arrays, "indptr", &mut k)?,
                     indices: view(arrays, "indices", &mut k)?,
@@ -1476,109 +1460,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 }
 
 // ----- phase 3: features, pruning, ranking -----------------------------------------------------
-
-/// Column order of `Disambiguator.CHEAP_FEATURES` / `FEATURES` (checked against the model cards in Python).
-const CHEAP: [&str; 23] = [
-    "prior",
-    "log_prior",
-    "prior_rank",
-    "prior_rel",
-    "src_exact",
-    "src_fuzzy",
-    "src_prior",
-    "src_partial",
-    "string_sim",
-    "log_indegree",
-    "n_candidates",
-    "mention_chars",
-    "mention_tokens",
-    "n_mentions",
-    "indegree_rank",
-    "entity_coarse",
-    "mention_tag",
-    "type_match",
-    "dense_sim",
-    "dense_rank",
-    "dense_gap",
-    "has_description",
-    "src_dense",
-];
-const FULL: [&str; 30] = [
-    "prior",
-    "log_prior",
-    "prior_rank",
-    "prior_rel",
-    "src_exact",
-    "src_fuzzy",
-    "src_prior",
-    "src_partial",
-    "string_sim",
-    "coherence",
-    "hits_auth",
-    "local_pagerank",
-    "log_indegree",
-    "n_candidates",
-    "mention_chars",
-    "mention_tokens",
-    "n_mentions",
-    "indegree_rank",
-    "coherence_gap",
-    "entity_coarse",
-    "mention_tag",
-    "type_match",
-    "dense_sim",
-    "dense_rank",
-    "dense_gap",
-    "has_description",
-    "src_dense",
-    "kge_coh",
-    "kge_coh_w",
-    "kge_gap",
-];
-
-const TEAM: [&str; 4] = [
-    "cand_is_team",
-    "mention_team_share",
-    "doc_sportiness",
-    "doc_digits",
-];
-const DOC: [&str; 2] = ["doc_sim", "doc_sim_gap"];
-const STAGE1: [&str; 2] = ["stage1_score", "stage1_gap"];
-const CSR_COHERENCE: [&str; 2] = ["coherence", "coherence_gap"];
-const HITS: [&str; 2] = ["hits_auth", "local_pagerank"];
-const KGE: [&str; 3] = ["kge_coh", "kge_coh_w", "kge_gap"];
-
-/// Leaf groups of `features/registry.py` the engine computes as a unit, skipping one whose columns
-/// the ranker card does not list.
-const GROUPS: [(&str, &[&str]); 11] = [
-    ("csr_coherence", &CSR_COHERENCE),
-    ("hits", &HITS),
-    ("kge", &KGE),
-    ("team", &TEAM),
-    ("doc_context", &DOC),
-    ("stage1", &STAGE1),
-    ("pagerank", &PAGERANK),
-    ("ppr", &PPR),
-    ("gnn_sim", &GNN_SIM),
-    ("gnn_coh", &GNN_COH),
-    ("types", &TYPES),
-];
-
-/// Refuse a feature registry whose groups differ from the engine's: skipping a group by the
-/// engine's own column lists would otherwise drop a column the registry moved into it.
-fn check_groups(reg: &HashMap<String, Vec<String>>) -> PyResult<()> {
-    for (name, cols) in GROUPS {
-        let got = reg
-            .get(name)
-            .map(|v| v.iter().map(String::as_str).collect::<Vec<_>>());
-        if got.as_deref() != Some(cols) {
-            return Err(PyValueError::new_err(format!(
-                "feature registry group '{name}' is {got:?}, the engine computes {cols:?}"
-            )));
-        }
-    }
-    Ok(())
-}
 
 /// Feature list of a model card (default `dflt`), each name must be one of `avail`; unknown names are refused.
 fn resolve(
