@@ -103,9 +103,8 @@ mounted (`HF_HOME`). `make docker-smoke` checks the image against a local server
 
 ### Config D on Wikidata5M
 
-Serve the trained ranker's model card with the KB it was trained on, from the directory that
-resolves the card's relative artefact paths. The single-document endpoint and Rust batch
-inference use the same settings:
+Serve the trained ranker's model card with the KB it was trained on. The single-document endpoint
+and Rust batch inference use the same settings:
 
 ```bash
 LINCE_BATCH_ENGINE=rust lince --kb data/kb/wd5m.duckdb --wikidata serve \
@@ -113,18 +112,31 @@ LINCE_BATCH_ENGINE=rust lince --kb data/kb/wd5m.duckdb --wikidata serve \
   --model-dir data/raw/models/potion-base-8M
 ```
 
-In Docker, mount the same asset tree and set the matching working directory:
+Relative artefact paths in the card resolve against the nearest of the card's directory and its
+parents that holds all of them (training runs from the repository root, so a card in `data/kb/`
+names `data/kb/...`), never against the working directory. For a card copied away from its
+artefacts, `--card-root DIR` (`LINCE_CARD_ROOT`) names that directory. `lince serve` prints the
+directory it chose. In Docker, mount the same
+asset tree:
 
 ```bash
-docker run --rm -p 127.0.0.1:8080:8080 -w /lince -v "$PWD/data:/lince/data:ro" \
-  -e LINCE_KB=data/kb/wd5m.duckdb -e LINCE_WIKIDATA=1 \
-  -e LINCE_MODEL_CARD=data/kb/ranker_combo_D_s0.cbm.json \
-  -e LINCE_MODEL_DIR=data/raw/models/potion-base-8M -e LINCE_BATCH_ENGINE=rust \
+docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/data:/lince/data:ro" \
+  -e LINCE_KB=/lince/data/kb/wd5m.duckdb -e LINCE_WIKIDATA=1 \
+  -e LINCE_MODEL_CARD=/lince/data/kb/ranker_combo_D_s0.cbm.json \
+  -e LINCE_MODEL_DIR=/lince/data/raw/models/potion-base-8M -e LINCE_BATCH_ENGINE=rust \
   lince:dev --mmap
 ```
 
-Standalone model-card serving is read-only. The card must sit next to its ranker file, and every artefact
-it names must be readable where the server runs.
+The server compares the KB with the card's `kb.fingerprint`. It refuses a card without one, a KB
+whose version is lower than the card's, and one with the same version but other counts (a
+re-ingest restarts at version 0). A higher version means deltas since training: it serves with a
+warning. `--allow-kb-mismatch` (`LINCE_ALLOW_KB_MISMATCH=1` in Docker) serves the refused cases
+with a warning.
+
+Standalone model-card serving is read-only. The card must sit next to its ranker file, every
+setting in it must be known to this version of lince, and every artefact it names must be readable
+where the server runs. On a read-only mount each process exports the CatBoost JSON once per model
+file version into a private temporary directory. `--model-dir` with `--kb` needs `--model-card`.
 
 ## Repository map
 

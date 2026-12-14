@@ -15,6 +15,7 @@ if not hasattr(rc, "Engine"):
     pytest.skip("lince_core built without the engine module", allow_module_level=True)
 
 from lince.core.document import Document, Mention
+from lince.engines import rust as rust_glue
 from lince.engines.rust import make_engine, model_json
 from lince.kb.adapters import WIKIDATA
 from lince.kb.store import LABEL, KnowledgeBase
@@ -445,10 +446,20 @@ def test_model_export_for_read_only_weights(tmp_path, monkeypatch, stale):
         raise OSError(errno.EROFS, "read-only mount")
 
     monkeypatch.setattr("lince.engines.rust.mkstemp", read_only)
+    monkeypatch.setattr("lince.engines.rust._PRIVATE_EXPORTS", {})
+    loads = []
+    real = rust_glue.load_catboost
+    monkeypatch.setattr(rust_glue, "load_catboost", lambda p: loads.append(p) or real(p))
     with model_json(str(src)) as path:
         assert Path(path).parent != src.parent
         assert rc.Gbdt.from_json(path).n_features_ > 0
-    assert not Path(path).exists()
+    # every engine rebuild (refresh) asks again: the export is made once per model version
+    with model_json(str(src)) as again:
+        assert again == path and Path(path).exists()
+    assert len(loads) == 1
+    os.utime(src, ns=(src.stat().st_atime_ns, src.stat().st_mtime_ns + 1))
+    with model_json(str(src)) as newer:
+        assert newer != path and len(loads) == 2
     if stale:
         assert sidecar.read_text() == "stale"
     else:

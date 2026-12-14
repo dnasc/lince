@@ -9,6 +9,7 @@ import pytest
 
 from lince.kb.adapters import WIKIDATA
 from lince.kb.store import KnowledgeBase
+from lince.ranking.modelcard import serving_settings
 
 Q42 = "http://www.wikidata.org/entity/Q42"
 
@@ -111,6 +112,8 @@ def test_refresh_scratch_isolates_both_models(benchmark, monkeypatch, tmp_path):
                 "settings": {
                     "model_path": str(source / "missing-original-location.cbm"),
                     "prune_model_path": str(prune_model),
+                    "graph_dir": "graph",
+                    "graph_extra": ["pr"],
                 }
             }
         )
@@ -123,13 +126,23 @@ def test_refresh_scratch_isolates_both_models(benchmark, monkeypatch, tmp_path):
             shutil.copyfile(source, target)
 
     monkeypatch.setattr(benchmark, "clone", copy)
+    (source / "graph").mkdir()
+    monkeypatch.chdir(source)
     card = benchmark.prepare_scratch(kb, card, scratch)
     settings = json.loads(card.read_text())["settings"]
+    # the refresh writes PageRank into graph_dir, so the card points at the scratch clone
+    assert serving_settings(str(card)).graph_dir == str((scratch / "graph").resolve())
     assert "model_path" not in settings
     assert card.with_suffix("").read_bytes() == b"stage 2 model"
     relocated = Path(settings["prune_model_path"])
     assert relocated.is_relative_to(scratch) and relocated.read_bytes() == b"stage 1 model"
     assert Path(f"{relocated}.json").read_text() == prune_card.read_text()
+    # the Settings default graph_dir need not exist when graph_extra does not read it
+    original = source / "ranker.cbm.json"
+    original.write_text(json.dumps({"settings": {"graph_dir": "data/kb/graph", "graph_extra": []}}))
+    (tmp_path / "scratch2").mkdir()
+    card = benchmark.prepare_scratch(kb, original, tmp_path / "scratch2")
+    assert json.loads(card.read_text())["settings"]["graph_dir"] == "data/kb/graph"
 
 
 def test_concurrent_probe_and_peak_sampler(benchmark, monkeypatch):

@@ -106,7 +106,9 @@ def prepare_scratch(kb: Path, card: Path, root: Path) -> Path:
     data["settings"].pop("model_path", None)  # serving_settings uses the file next to the card
     cloned: dict[Path, Path] = {}
     for key, value in data["settings"].items():
-        if not value or not (key.endswith("_path") or key in ARTEFACTS):
+        if key.endswith("_dir") and value and not Path(value).exists():
+            continue  # a default directory the card's graph_extra does not read
+        if not value or not (key.endswith(("_path", "_dir")) or key in ARTEFACTS):
             continue
         source = Path(value).resolve(strict=True)
         if key in ARTEFACTS:
