@@ -15,6 +15,12 @@ if [ -n "${LINCE_KB:-}" ]; then
   if [ -n "${LINCE_MODEL_DIR:-}" ]; then
     set -- --model-dir "$LINCE_MODEL_DIR" "$@"
   fi
+  if [ -n "${LINCE_CARD_ROOT:-}" ]; then
+    set -- --card-root "$LINCE_CARD_ROOT" "$@"
+  fi
+  if [ "${LINCE_ALLOW_KB_MISMATCH:-0}" = 1 ]; then
+    set -- --allow-kb-mismatch "$@"
+  fi
   set -- --kb "$LINCE_KB" serve --model-card "$LINCE_MODEL_CARD" \
     --host "$LINCE_HOST" --port "$LINCE_PORT" --workers "$LINCE_WORKERS" "$@"
   if [ "${LINCE_WIKIDATA:-0}" = 1 ]; then

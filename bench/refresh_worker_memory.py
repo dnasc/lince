@@ -90,7 +90,9 @@ def prepare_scratch(kb: Path, card: Path, root: Path) -> Path:
     data = json.loads(card.read_text())
     data["settings"].pop("model_path", None)  # serving_settings uses the file next to the card
     for key, value in data["settings"].items():
-        if key.endswith("_path") and value:
+        if key.endswith("_dir") and value and not Path(value).exists():
+            continue  # a default directory the card's graph_extra does not read
+        if key.endswith(("_path", "_dir")) and value:
             source = Path(value).resolve(strict=True)
             if key in ("dense_path", "kge_path"):
                 target = root / key.removesuffix("_path")
