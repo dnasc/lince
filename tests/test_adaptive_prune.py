@@ -58,6 +58,15 @@ def test_requires_stage_one_model():
         kb.close()
 
 
+def test_adaptive_disambiguation_rejects_coreference():
+    kb = KnowledgeBase(":memory:")
+    try:
+        with pytest.raises(ValueError, match="cannot be combined with coreference"):
+            Disambiguator(kb, Settings(prune_max=30, coref=True))
+    finally:
+        kb.close()
+
+
 def test_train_card_and_serve_adaptive_project(project, tmp_path):  # noqa: F811
     root = tmp_path / "adaptive"
     shutil.copytree(project.root, root)

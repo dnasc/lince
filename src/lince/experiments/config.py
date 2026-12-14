@@ -6,26 +6,27 @@ Defaults are the values a key takes when the file leaves it out (or sets it to n
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_type_hints
 
 from pydantic import AfterValidator, BeforeValidator, TypeAdapter, ValidationError, model_validator
 
 from lince.core.configmodel import Int, Number, StrictModel
 from lince.core.settings import Settings
 
-_SETTINGS = TypeAdapter(Settings)
+_SETTING_TYPES = {name: TypeAdapter(typ) for name, typ in get_type_hints(Settings).items()}
+_PRUNE_WIDTHS = {"prune_min", "prune_k", "prune_max"}
 
 
 def _check_settings(d: dict[str, Any]) -> dict[str, Any]:
     """Field names and value types of ``Settings`` overrides; the values themselves are kept as given."""
-    bad = sorted(set(d) - set(Settings.__dataclass_fields__))
+    bad = sorted(set(d) - _SETTING_TYPES.keys())
     if bad:
         raise ValueError(f"unknown Settings fields: {bad}")
-    try:
-        _SETTINGS.validate_python(d)
-    except ValidationError as exc:
-        e = exc.errors()[0]
-        raise ValueError(f"Settings field {e['loc'][0]!r}: {e['msg']}") from None
+    for name, value in d.items():
+        try:
+            _SETTING_TYPES[name].validate_python(value, strict=name in _PRUNE_WIDTHS)
+        except ValidationError as exc:
+            raise ValueError(f"Settings field {name!r}: {exc.errors()[0]['msg']}") from None
     return d
 
 
