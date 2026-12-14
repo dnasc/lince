@@ -14,14 +14,18 @@ PreToolUse hook (`plugins/github-flow/runtime/guard_policy.py`) refuses `gh pr m
 PR is open, mergeable, not behind `main`, has a milestone, `Closes #N`, a `**State**` comment, no
 unresolved review threads and a favorable review of the exact head. The command must use
 `--squash --match-head-commit <head> --body-file <file>`, and the file must contain
-``Gate: `ci_local.py run <N>` passed on <head>.`` The rule had lived only in agent memory before
+``Gate: `ci_local.py run <N>` passed on <head>.`` while Actions is unavailable, with a `ci-local`
+success status on the head; when Actions runs it wants ``Gate: `gh pr checks <N>` passed on
+<head>.`` instead. The rule had lived only in agent memory before
 this; the hook makes it hold for any agent session. The planner fetch moved to the same commit
 (its `plan_backlog.py` is byte-identical at `c0e8176` and `dc19eab`), so the repo pins one Dev Kit
 commit. `core@dev-kit` stays unpinned: it carries no merge rule.
 
-Evidence: in the issue's State comment of 2026-12-14, the 26 upstream merge cases and 4 smoke
-cases against this repo's configuration passed with a fake `gh`; a merge with a successful
-`ci-local` status but no independent review was denied. Those runs live in Dev Kit, not here.
+Evidence: the requirements above are read from `check_review`, `check_gate` and `check_squash`
+in `guard_policy.py` at `dc19eab`. The 26 upstream merge cases and 4 smoke cases (a merge with a
+successful `ci-local` status but no independent review was denied) are reported in #126's State
+comment of 2026-12-14; they ran in Dev Kit with a fake `gh` and are not reproducible from this
+repo. The first merge through the hook is PR #135 itself.
 
 Limits, accepted: the hook sees only commands an agent runs through its shell tool, so a terminal,
 the web UI or a client without the plugin bypasses it. Every account here is the owner's one `gh`

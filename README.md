@@ -116,7 +116,8 @@ hook enforces the commit policy (`scripts/process_policy.py`), and a PR is merge
 The project settings load Dev Kit's `github-flow` plugin from a reviewed commit. The merge hook
 requires an independent review of the exact PR head, a passing gate, a published State comment
 and a squash command pinned to that head: `--match-head-commit <sha>` and a `--body-file` that
-contains ``Gate: `ci_local.py run <N>` passed on <sha>.`` AGENTS.md lists every check, and
+contains ``Gate: `ci_local.py run <N>` passed on <sha>.`` (``gh pr checks <N>`` once Actions
+runs). AGENTS.md lists every check, and
 decision 2026-12-14 records what the guard does not cover.
 
 - Codex loads the plugin in a trusted project. Start a new Lince session, open `/hooks` and
@@ -127,7 +128,7 @@ decision 2026-12-14 records what the guard does not cover.
 
 Both clients need Git read access to `dnasc/dev-kit`. Update the commit in
 `.agents/plugins/marketplace.json`, `.claude/settings.json` and the planner fetch in AGENTS.md
-together when upgrading, so the repo pins one Dev Kit commit. In Claude
+together when upgrading, so `github-flow` and the planner share one Dev Kit commit. In Claude
 Code, reopen the project to refresh the marketplace, then run
 `claude plugin update github-flow@lince-dev-kit --scope project` and reload plugins.
 
