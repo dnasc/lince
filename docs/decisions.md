@@ -46,9 +46,10 @@ bare Q-ids and LMDB P279 ancestors, while the refresh looks up full URIs and has
 table. That is #144, and fine types stay out of `bench/refresh_worker_memory.py` until it is fixed.
 
 Amended (#144): an index built by `scripts/build_types.py` (its `card.json` `source` names a P279
-file) is not refreshed; the incremental refresh publishes no fine-type row (`"rows": 0` with a
-`status` saying why) and `lince refresh --full` keeps it instead of replacing it with
-`build_type_index`'s URI vocabulary. Supporting it was rejected: the ancestors come from ReFinED's
+file) is not refreshed. The incremental and the full refresh (`lince refresh --full`) publish no
+fine-type row and report `{"rows": 0, "stale": N, "status": "kept: ..."}`, where `N` counts the
+entities touched since the KB version the index was built for. `lince build` skips it too, instead
+of replacing it with `build_type_index`'s URI vocabulary when the KB fingerprint has moved. Supporting it was rejected: the ancestors come from ReFinED's
 `subclasses.lmdb`, an untracked download under `.tmp/refined-data` that the `lmdb` package (not a
 project dependency) reads, and storing the closure next to the index would mean rebuilding
 `data/kb/types`. The script also types every entity with a P31 fact, not only instances, so a
@@ -58,7 +59,8 @@ Wikidata5M with an alias added to Q42, the refresh publishes 0 rows, Q42 keeps i
 `indptr.npy` and `indices.npy` are byte-identical (3,800,640 typed rows). Tests:
 `tests/test_incremental_refresh.py::test_refresh_keeps_the_rows_of_a_script_built_fine_type_index`
 (1 row published, the instance emptied, before the fix) and
-`::test_full_refresh_keeps_a_script_built_fine_type_index` (vocabulary replaced before the fix).
+`::test_full_refresh_keeps_a_script_built_fine_type_index` and
+`::test_build_keeps_a_script_built_fine_type_index` (vocabulary replaced before the fix).
 Reopen if: Wikidata5M deltas start changing P31 facts, or the closure is stored with the index.
 
 No committed result or model is affected. `data/kb/types` was last written by the build on

@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from lince.artefacts.refresh import SCRIPT_TYPES_KEPT
 from lince.artefacts.types import TypeIndex
 from lince.core.document import Document
 from lince.index.dense import DenseIndex
@@ -470,6 +471,10 @@ def test_refresh_keeps_the_rows_of_a_script_built_fine_type_index(work):
     assert _refresh_fine(work) == 0
     assert _fine_rows(work)[: len(before)] == before
     assert TypeIndex.load(work.path("types")).vocab == vocab
+    kb = work.kb(load_index=False)
+    info = kb.refresh_log()["artefacts"]["fine_types"]
+    kb.close()
+    assert info == {"rows": 0, "stale": 1, "status": SCRIPT_TYPES_KEPT}
 
 
 def test_full_refresh_keeps_a_script_built_fine_type_index(work):
@@ -478,6 +483,7 @@ def test_full_refresh_keeps_a_script_built_fine_type_index(work):
     apply(work, f'<{SANTOS}> <{ALT}> "Peixe" .\n')
     out = work.refresh(full=True, log=lambda _m: None)
     assert out["mode"] == "full"
+    assert out["artefacts"]["fine_types"] == {"rows": 0, "stale": 1, "status": SCRIPT_TYPES_KEPT}
     assert TypeIndex.load(work.path("types")).vocab == vocab
     assert _fine_rows(work)[: len(before)] == before
 
@@ -489,3 +495,16 @@ def test_only_a_card_naming_a_p279_source_marks_a_script_built_index(work, tmp_p
     assert not built_by_script(work.path("types"))
     _script_index(work)
     assert built_by_script(work.path("types"))
+
+
+def test_build_keeps_a_script_built_fine_type_index(work):
+    vocab = _script_index(work)
+    before = _fine_rows(work)
+    apply(work, f'<{SANTOS}> <{ALT}> "Peixe" .\n')  # the KB fingerprint no longer matches
+    _, steps = build_project(
+        TOY / "config.yaml", work.root, only=["fine_types"], log=lambda _m: None
+    )
+    step = next(s for s in steps if s.name == "fine_types")
+    assert step.status == "skipped" and step.detail.startswith(SCRIPT_TYPES_KEPT)
+    assert TypeIndex.load(work.path("types")).vocab == vocab
+    assert _fine_rows(work) == before

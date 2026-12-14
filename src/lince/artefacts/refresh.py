@@ -255,6 +255,18 @@ def _splice_csr(indptr, indices, rows: dict[int, list[int]], n: int):
     return new_ptr, out
 
 
+def script_types_kept(t: Path, kb) -> dict:
+    """What a refresh reports for a ``scripts/build_types.py`` index it keeps: ``stale`` counts the
+    entities touched since the KB version the index was built for."""
+    card = json.loads((t / "card.json").read_text())
+    since = (card.get("kb") or {}).get("fingerprint", {}).get("version", 0)
+    stale = kb.con.execute(
+        "SELECT count(DISTINCT entity) FROM delta_touched WHERE version > ? AND entity >= 0",
+        [since],
+    ).fetchone()[0]
+    return {"rows": 0, "stale": int(stale), "status": SCRIPT_TYPES_KEPT}
+
+
 def _refresh_fine_types(t: Path, hops: int, kb, touched: list[int], n: int) -> tuple[dict, dict]:
     vocab = json.loads((t / "vocab.json").read_text())
     indptr, indices = np.load(t / "indptr.npy"), np.load(t / "indices.npy")
@@ -355,7 +367,7 @@ def refresh_rows(
     if target.coarse_types:
         patch["coarse"], info["coarse_types"] = _refresh_coarse(target.coarse_types, kb)
     if touched and (target.types / "vocab.json").exists() and built_by_script(target.types):
-        info["fine_types"] = {"rows": 0, "status": SCRIPT_TYPES_KEPT}
+        info["fine_types"] = script_types_kept(target.types, kb)
     elif touched and (target.types / "vocab.json").exists():
         p, info["fine_types"] = _refresh_fine_types(
             target.types, target.fine_type_hops, kb, touched, n

@@ -16,9 +16,9 @@ from typing import TYPE_CHECKING
 
 from lince.artefacts.refresh import (
     FULL_THRESHOLD,
-    SCRIPT_TYPES_KEPT,
     full_reason,
     refresh_rows,
+    script_types_kept,
     stale_fraction,
     touched_since,
 )
@@ -143,7 +143,7 @@ def rebuild_derived(project: Project, kb: KnowledgeBase) -> dict:
     if project.manifest.get("artefacts", {}).get("coarse_types") and cfg.coarse_types:
         info["coarse_types"] = build_coarse_types(kb, cfg.coarse_types)
     if path("types").joinpath("vocab.json").exists() and built_by_script(path("types")):
-        info["fine_types"] = SCRIPT_TYPES_KEPT
+        info["fine_types"] = script_types_kept(path("types"), kb)
     elif path("types").joinpath("vocab.json").exists():
         info["fine_types"] = build_type_index(kb, path("types"), **cfg.fine_types.model_dump())[
             "vocab"
