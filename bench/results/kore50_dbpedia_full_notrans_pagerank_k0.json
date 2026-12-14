@@ -1,0 +1,208 @@
+{
+ "corpus": "kore50.ttl",
+ "kb": "dbp_full_2016-10.duckdb",
+ "settings": {
+  "kb": "data/kb/dbp_full_2016-10.duckdb",
+  "corpus": "data/corpus/kore50.ttl",
+  "wikidata": false,
+  "gold_map": "data/corpus/gold_wikidata.tsv",
+  "algorithm": "pagerank",
+  "max_depth": 2,
+  "max_out_degree": null,
+  "partial_names_k": 0,
+  "dense": null,
+  "dense_k": 0,
+  "dense_pool": 50000,
+  "kge": null,
+  "prune_model": null,
+  "prune_k": 10,
+  "graph_mode": "bfs",
+  "prior_k": 0,
+  "beta": 2.0,
+  "model": null,
+  "coref": false,
+  "coref_k": 5,
+  "team": null,
+  "gnn": null,
+  "types": null,
+  "doc_context": false,
+  "model2": null,
+  "graph_extra": "",
+  "drop_features": "",
+  "memindex": true,
+  "json": "bench/results/kore50_dbpedia_full_pagerank_k0.json"
+ },
+ "docs": 50,
+ "mentions_in_kb": 144,
+ "accuracy": 0.0764,
+ "mentions_all": 144,
+ "accuracy_all_mentions": 0.0764,
+ "gerbil_d2kb": {
+  "micro": {
+   "tp": 11,
+   "fp": 133,
+   "fn": 133,
+   "p": 0.0764,
+   "r": 0.0764,
+   "f1": 0.0764
+  },
+  "in_kb": {
+   "tp": 11,
+   "fp": 73,
+   "fn": 133,
+   "p": 0.131,
+   "r": 0.0764,
+   "f1": 0.0965
+  },
+  "ee": {
+   "tp": 0,
+   "fp": 60,
+   "fn": 0,
+   "p": 0.0,
+   "r": 0.0,
+   "f1": 0.0
+  },
+  "strict": {
+   "micro": {
+    "tp": 11,
+    "fp": 73,
+    "fn": 133,
+    "p": 0.131,
+    "r": 0.0764,
+    "f1": 0.0965
+   },
+   "in_kb": {
+    "tp": 11,
+    "fp": 73,
+    "fn": 133,
+    "p": 0.131,
+    "r": 0.0764,
+    "f1": 0.0965
+   },
+   "ee": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "p": 0.0,
+    "r": 0.0,
+    "f1": 0.0
+   }
+  }
+ },
+ "candidate_recall": 0.1389,
+ "no_candidate": 60,
+ "csr_load_s": 0.11,
+ "index_build_s": 0.3,
+ "index_mb": 2068,
+ "latency_ms": {
+  "p50": 1.2,
+  "p90": 2.4,
+  "max": 19.1,
+  "mean": 1.9
+ },
+ "stage_ms_p50": {
+  "candidates": 0.9,
+  "bfs": 0.14,
+  "rank": 0.07
+ },
+ "subgraph_p50": {
+  "nodes": 32,
+  "edges": 18
+ },
+ "subgraph_max": {
+  "nodes": 865,
+  "edges": 1181
+ },
+ "sample_errors": [
+  [
+   "Steve",
+   "Steve_Jobs",
+   "Steve_McQueen",
+   17
+  ],
+  [
+   "Apple",
+   "Apple_Inc.",
+   "Apple_Pugetsound_Program_Library_Exchange",
+   1
+  ],
+  [
+   "Stanford",
+   "Stanford_University",
+   "-",
+   0
+  ],
+  [
+   "Steve",
+   "Steve_Ballmer",
+   "Steve_McQueen",
+   17
+  ],
+  [
+   "Stanford",
+   "Stanford_University",
+   "-",
+   0
+  ],
+  [
+   "Microsoft",
+   "Microsoft",
+   "-",
+   0
+  ],
+  [
+   "Windows",
+   "Microsoft_Windows",
+   "-",
+   0
+  ],
+  [
+   "Cairo",
+   "Cairo_(operating_system)",
+   "-",
+   0
+  ],
+  [
+   "Microsoft",
+   "Microsoft",
+   "-",
+   0
+  ],
+  [
+   "Bill",
+   "Bill_Gates",
+   "BILL_2_Anti-tank_guided_weapon",
+   12
+  ],
+  [
+   "Steve",
+   "Steve_Jobs",
+   "Steve_McQueen",
+   17
+  ],
+  [
+   "Bill",
+   "Bill_Gates",
+   "BILL_2_Anti-tank_guided_weapon",
+   12
+  ],
+  [
+   "Sergey",
+   "Sergey_Brin",
+   "-",
+   0
+  ],
+  [
+   "Larry",
+   "Larry_Page",
+   "Larry_Ellison",
+   27
+  ],
+  [
+   "Karl",
+   "Karl_Albrecht",
+   "Karl_Wallenda",
+   19
+  ]
+ ]
+}
