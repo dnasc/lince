@@ -159,7 +159,7 @@ def patched(base, ids, rows, n) -> np.ndarray:
 _PAGERANK: dict[str, tuple[int, dict[int, float]]] = {}
 _LOCK = threading.Lock()
 _generation = 0
-_TEAM: dict[str, tuple[tuple[int, int], np.ndarray]] = {}
+_TEAM: dict[str, np.ndarray] = {}
 
 
 def generation() -> int:
@@ -174,15 +174,23 @@ def _bump() -> None:
 
 
 def team_flags(path: str | Path) -> np.ndarray:
+    """Read once, then changed only by the version records this process replays, so Python and
+    a Rust snapshot of the same ``generation`` hold the same flags (a file swap alone does not)."""
     key = _key(path)
-    flags = Path(key) / "flags.npy"
-    with _LOCK:
-        stat = flags.stat()
-        identity = stat.st_dev, stat.st_ino
-        current = _TEAM.get(key)
-        if current is None or current[0] != identity:
-            current = _TEAM[key] = (identity, np.load(flags, mmap_mode="r"))
-        return current[1]
+    got = _TEAM.get(key)
+    if got is None:
+        with _LOCK:
+            got = _TEAM.get(key)
+            if got is None:
+                got = _TEAM[key] = np.load(Path(key) / "flags.npy", mmap_mode="r")
+    return got
+
+
+def _patched_flags(flags: np.ndarray, p: dict, n: int) -> np.ndarray:
+    out = np.zeros(max(n + 1, len(flags)), dtype=flags.dtype)
+    out[: len(flags)] = flags
+    out[np.asarray(p["ids"], dtype=np.int64)] = np.asarray(p["flags"], dtype=flags.dtype)
+    return out
 
 
 def invalidate_team(path: str | Path) -> None:
@@ -294,9 +302,17 @@ def apply_patch(kb, patch: dict) -> None:
         cur = _PAGERANK.setdefault(_key(d), (n, {}))
         _PAGERANK[_key(d)] = (max(n, cur[0]), cur[1])
         cur[1].update(zip(p["ids"], p["values"], strict=True))
+    team = patch.get("team") or {}
+    if isinstance(team, list):  # records written before #131 name the directory only
+        team = dict.fromkeys(team)
     with _LOCK:
-        for d in patch.get("team", []):
-            _TEAM.pop(_key(d), None)
+        for d, p in team.items():
+            flags = _TEAM.get(_key(d))
+            if flags is not None:
+                if p is None:
+                    del _TEAM[_key(d)]
+                else:
+                    _TEAM[_key(d)] = _patched_flags(flags, p, n)
     for d, p in patch.get("types", {}).items():
         ti = TypeIndex.shared_if_loaded(d)
         if ti is not None:

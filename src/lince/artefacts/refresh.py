@@ -310,7 +310,7 @@ def full_reason(kb, last: int, head: int, frac: float, threshold: float) -> str:
     return ""
 
 
-def _refresh_team(out: Path, kb, desc: Path, touched: list[int], n: int) -> dict:
+def _refresh_team(out: Path, kb, desc: Path, touched: list[int], n: int) -> tuple[dict, dict]:
     old = np.load(out / "flags.npy", mmap_mode="r")
     flags = np.zeros(max(n + 1, len(old)), dtype=np.uint8)
     flags[: len(old)] = old
@@ -318,7 +318,8 @@ def _refresh_team(out: Path, kb, desc: Path, touched: list[int], n: int) -> dict
     card = json.loads((out / "card.json").read_text())
     card["kb"] = {"path": kb.path, "fingerprint": kb.fingerprint()}
     stored = write_team_flags(out, flags, card)
-    return {"rows": len(touched), "teams": stored["teams"]}
+    patch = {"ids": [int(i) for i in touched], "flags": [int(flags[i]) for i in touched]}
+    return patch, {"rows": len(touched), "teams": stored["teams"]}
 
 
 def refresh_rows(
@@ -343,8 +344,8 @@ def refresh_rows(
         p, info["pagerank"] = _refresh_pagerank(target.graph, kb, touched, n)
         patch.setdefault("pagerank", {})[str(target.graph)] = p
     if touched and target.team is not None:
-        info["team"] = _refresh_team(target.team, kb, target.descriptions, touched, n)
-        patch["team"] = [str(target.team)]
+        p, info["team"] = _refresh_team(target.team, kb, target.descriptions, touched, n)
+        patch["team"] = {str(target.team): p}
     if target.coarse_types:
         patch["coarse"], info["coarse_types"] = _refresh_coarse(target.coarse_types, kb)
     if touched and (target.types / "vocab.json").exists():
