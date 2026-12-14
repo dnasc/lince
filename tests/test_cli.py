@@ -211,6 +211,20 @@ def test_project_delta_refresh_and_serve(built, tmp_path, capsys, served):
     assert [("error" in x) for x in r.json()["results"]] == [False, True]
 
 
+def test_delta_exits_3_when_the_refresh_is_refused(built, tmp_path, capsys):
+    root = tmp_path / "p"
+    shutil.copytree(built, root)
+    manifest = json.loads((root / "manifest.json").read_text())
+    manifest.setdefault("refresh", {})["version"] = 5  # artefacts newer than the KB
+    (root / "manifest.json").write_text(json.dumps(manifest))
+    delta = str(TOY / "kg" / "delta.nt")
+    with pytest.raises(SystemExit) as exc:
+        main(["--project", str(root), "delta", "--add", delta, "--refresh"])
+    assert exc.value.code == 3
+    out = json.loads(capsys.readouterr().out)
+    assert out["version"] == 1 and out["refresh"]["needs_full"] is True
+
+
 def test_project_serve_workers(built, served):
     argv = ["--project", str(built), "--profile", "classic", "serve", "--workers", "2"]
     os.environ["LINCE_BATCH_THREADS"] = "3"

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 from lince.artefacts.refresh import (
     FULL_THRESHOLD,
-    has_touched_log,
+    full_reason,
     refresh_rows,
     stale_fraction,
     touched_since,
@@ -37,18 +37,15 @@ class RefreshPlan:
 
 def plan_refresh(project: Project, kb: KnowledgeBase, full: bool, threshold: float) -> RefreshPlan:
     head = kb.con.execute("SELECT coalesce(max(version), 0) FROM versions").fetchall()[0][0]
-    meta = project.manifest.get("refresh", {})
     last = project.refresh_version()
-    logged = has_touched_log(kb, last, head)
-    frac = stale_fraction(kb, meta.get("full_version", 0), kb.n_entities())
-    if not full and logged and head == last:
-        return RefreshPlan("current", head, last)
     if full:
         return RefreshPlan("full", head, last, "requested")
-    if not logged:
-        return RefreshPlan("full", head, last, "delta predates the touched log")
-    if frac > threshold:
-        return RefreshPlan("full", head, last, f"{frac:.1%} of entities touched")
+    if head == last:
+        return RefreshPlan("current", head, last)
+    frac = stale_fraction(kb, project.full_version(), kb.n_entities())
+    reason = full_reason(kb, last, head, frac, threshold)
+    if reason:
+        return RefreshPlan("full", head, last, reason)
     return RefreshPlan("incremental", head, last)
 
 

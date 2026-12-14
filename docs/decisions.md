@@ -34,6 +34,43 @@ the #127 scratch copy, and the #141 bench then left fine types out of the refres
 Reopen if: a touched class makes the full recompute show up in delta latency on Wikidata5M (the
 class branch reads every typed instance).
 
+## 2026-12-14: An online refresh refuses what the offline refresh would rebuild in full
+
+Status: active (amends 2026-12-09 "Derived features are refreshed for the touched entities, approximately, with a bounded staleness")
+
+`Refresher` (the `apply_delta` hook behind `lince delta --refresh` and `POST /kb/delta?refresh=true`)
+now applies the same rule as `plan_refresh` (`artefacts.refresh.full_reason`): entities touched since
+the last full build past the threshold (5%), a pending delta without a touched log, or artefacts that
+describe a newer version than the KB. In those cases it raises `RefreshRefusedError` instead of
+refreshing. The delta commits, the HTTP job still ends `done` with `refresh.error` (ending in
+`run lince refresh --full`) and `refresh.needs_full: true`, `lince delta --refresh` exits 3, the
+watermark stays where it was, and the manifest records the reason (`lince info`: `derived.full_required`,
+`full_recommended: true`) until the next refresh succeeds. It does not run the full rebuild itself: that work holds the write lock
+and the KB file lock inside the request, and a catch-up over a 30% backlog re-encodes dense vectors,
+FastRP, PageRank and fine types for all of it (issue #130). Before this, the online path skipped the
+threshold, and both paths treated artefacts newer than the KB (`last > head`) as logged with nothing
+touched, so they recorded an incremental refresh that changed no rows.
+
+The stale fraction counts from `refresh.full_version`, which `lince build` now records when it rebuilds
+every KB-derived artefact (and on a project's first build); manifests without it count from the build
+version instead of 0. Otherwise a project built after deltas would count the deltas before its build,
+and a one-entity delta could be refused. Once the fraction passes the threshold, every later online
+refresh is refused until a full rebuild: the fraction only grows between full builds.
+
+Evidence: `uv run pytest tests/test_incremental_refresh.py tests/test_cli.py -k "threshold or restored
+or stale_count or exits_3"`. On the code before this change, the online test fails with `KeyError: 'error'`
+(the catch-up ran), the restored-KB test with `'incremental' == 'full'`, and the built-after-deltas test
+with the one-entity refresh refused. On the first version of this change (`9d000ca`), the online test
+fails with `KeyError: 'needs_full'` and the CLI test with `DID NOT RAISE SystemExit`. All pass now.
+
+Known limit: a restored KB is detected only while the artefacts' version is above the KB's. After enough
+new deltas bring the KB back to that version number, the restore goes unnoticed: version numbers do
+not identify content. Run `lince refresh DIR --full` after restoring a KB.
+
+Reopen if: online callers need the rebuild to happen without an operator (run it as a background
+job with its own lock), the 5% threshold changes (see the 2026-12-09 entry), or restored KBs become
+routine (compare a KB content fingerprint, not the version).
+
 ## 2026-12-14: A project's team flags are refreshed by each delta; script-built flags are not
 
 Status: active (supersedes 2026-12-09 "Team flags are not refreshed by a delta; ids past the file read as no flag")

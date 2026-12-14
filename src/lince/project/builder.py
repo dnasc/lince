@@ -19,6 +19,7 @@ from lince.project.config import ARTEFACTS, ProjectConfig, config_hash, load_con
 from lince.project.project import (
     Project,
     artefact_path,
+    built_version,
     core_fingerprint,
     now,
     write_manifest,
@@ -115,10 +116,23 @@ class Builder:
                 self.log(f"[{name}] {status}{': ' + detail if detail else ''}")
             if not self.manifest.get("prior"):
                 self._alias_prior(kb)
+            rebuilt = only is None and all(
+                s.status != "skipped" for s in self.steps if s.name not in ("kb", "descriptions")
+            )
+            if rebuilt or "refresh" not in self.manifest:
+                self._record_full_build()
         finally:
             kb.close()
         self._save()
         return self.steps
+
+    def _record_full_build(self) -> None:
+        """The KB version the artefacts were built for, from which ``stale_fraction`` counts.
+
+        A partial rebuild of a refreshed project keeps the older one: the artefacts it skipped
+        still carry their approximations."""
+        at = built_version(self.manifest)
+        self.manifest["refresh"] = {"version": at, "mode": "build", "full_version": at}
 
     def _kb_config(self) -> Config:
         return Config(self.cfg.kb.entity_namespace, self.cfg.kb.relation_namespace)
@@ -160,7 +174,7 @@ class Builder:
             shutil.move(
                 str(self.root / "models"), str(self.root / f"models.stale-{int(time.time())}")
             )
-        for k in ("artefacts", "prior", "models", "kb"):
+        for k in ("artefacts", "prior", "models", "kb", "refresh"):
             self.manifest.pop(k, None)
 
     def _record_kb(self, kb: KnowledgeBase, params: dict, stats: dict, t0: float) -> None:
