@@ -129,8 +129,9 @@ def rebuild_derived(project: Project, kb: KnowledgeBase) -> dict:
         enc = cfg.encoder
         card = build_dense(kb, desc, path("dense"), enc.model, "uri", max_seq=enc.max_seq)
         info["dense"] = card["with_description"]
-    if project.has("team") and desc.exists():
-        info["team"] = build_team_flags(kb, desc, path("team"))["teams"]
+    if project.has("team"):
+        base = desc if desc.exists() else None
+        info["team"] = build_team_flags(kb, base, path("team"))["teams"]
     if path("kge").joinpath("vectors.npy").exists():
         fr = cfg.fastrp
         info["kge"] = build_fastrp(kb, path("kge"), fr.dim, fr.weights, seed=fr.seed)["with_edges"]

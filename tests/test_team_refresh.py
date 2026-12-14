@@ -175,13 +175,132 @@ def test_team_can_build_from_first_descriptions_in_delta(tmp_path, fold_first):
     assert team_flags(p.path("team"))[entity] == 1
 
 
-def test_team_flags_reopen_when_file_is_replaced(tmp_path):
+def test_team_flags_change_with_the_version_record_not_the_file(tmp_path):
+    from lince.artefacts.patches import apply_patch
+
     path = tmp_path / "flags.npy"
     np.save(path, np.array([0, 0], dtype=np.uint8))
     old = team_flags(tmp_path)
+    assert team_flags(tmp_path) is old
     replacement = tmp_path / "replacement.npy"
-    np.save(replacement, np.array([0, 1], dtype=np.uint8))
+    np.save(replacement, np.array([1, 1, 1], dtype=np.uint8))
     replacement.replace(path)
+    assert team_flags(tmp_path) is old
 
-    assert team_flags(tmp_path).tolist() == [0, 1]
+    apply_patch(None, {"n": 3, "team": {str(tmp_path): {"ids": [1, 3], "flags": [1, 1]}}})
+    assert team_flags(tmp_path).tolist() == [0, 1, 0, 1]
     assert old.tolist() == [0, 0]
+    apply_patch(None, {"n": 3, "team": [str(tmp_path)]})
+    assert team_flags(tmp_path).tolist() == [1, 1, 1]
+
+
+def test_full_refresh_clears_flags_when_no_description_is_left(tmp_path):
+    p, _ = build_project(config(tmp_path), tmp_path / "project", only=["team"])
+    assert np.load(p.path("team") / "flags.npy").sum() > 0
+    p.path("descriptions").unlink()
+    info = Project.open(p.root).refresh(full=True, log=lambda _: None)
+    assert info["artefacts"]["team"] == 0
+    assert np.load(p.path("team") / "flags.npy").sum() == 0
+    assert team_flags(p.path("team")).sum() == 0
+
+
+FOLLOWER = """
+import dataclasses, json, sys
+from lince.core.document import Document
+from lince.engines.annotate import make_rust_engine
+from lince.engines.rust import VersionedEngine, annotate_args
+from lince.project.project import Project
+from lince.ranking.disambiguate import Disambiguator
+
+root, model, entity, replay = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4] == "1"
+proj = Project.open(root)
+s = dataclasses.replace(proj.settings("fast"), model_path=model, team_path=str(proj.path("team")))
+kb = proj.kb(read_only=True)
+dis = Disambiguator(kb, s)
+dis.warm()
+ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, s, None))
+held = ve.get()
+doc = Document.from_annotated("<entity>Harbor FC</entity>")
+
+
+def state(eng):
+    res, _ = dis.run(doc)
+    pairs, x = dis.features(doc)
+    native = eng.annotate_batch([annotate_args(doc)], 1)[0]
+    return {
+        "version": kb.version,
+        "flag": float(x[pairs.index((0, entity)), dis.feature_names().index("cand_is_team")]),
+        "python": [[r.uri, float(r.score)] for r in res],
+        "rust": [[eng.uri(e), float(v)] for e, v in native],
+    }
+
+
+before = state(held)
+kb.follow()
+print("ready", flush=True)
+sys.stdin.readline()
+eng = ve.get() if replay else held
+print(json.dumps({"before": before, "after": state(eng), "rebuilt": eng is not held}), flush=True)
+"""
+
+
+def test_followers_adopt_team_flags_with_the_kb_version(tmp_path):
+    """A follower that has not replayed a record keeps its flags even after the file is replaced."""
+    import subprocess
+    import sys
+
+    from tests.test_rust_engine import _team_ranker
+
+    cfg = config(tmp_path)
+    p, _ = build_project(cfg, tmp_path / "project", only=["team"])
+    train, dev = (TOY / "corpus" / f"{s}.jsonl" for s in ("train", "dev"))
+    train_project(p, train, dev, use=(), prior_folds=1, iterations=30, threads=2)
+    model = str(_team_ranker(p, p.settings("fast"), p.path("team")).model_path)
+    kb = p.kb(read_only=False)
+    try:
+        label = tmp_path / "label.nt"
+        label.write_text(f'<{CLUB}> <{LABEL}> "Harbor FC" .\n')
+        kb.apply_delta([label], refresher=p.refresher())
+        entity = kb.ids([CLUB])[CLUB]
+    finally:
+        kb.close()
+    procs = [
+        subprocess.Popen(  # noqa: S603
+            [sys.executable, "-c", FOLLOWER, str(p.root), model, str(entity), replay],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for replay in ("1", "0")
+    ]
+    try:
+        for proc in procs:
+            assert proc.stdout is not None
+            assert proc.stdout.readline().strip() == "ready"
+        kb = p.kb(read_only=False, load_index=False, lock_timeout=10)
+        try:
+            desc = tmp_path / "desc.nt"
+            desc.write_text(f'<{CLUB}> <{DESC}> "A professional football club." .\n')
+            res = kb.apply_delta([desc], refresher=p.refresher())
+        finally:
+            kb.close()
+        assert res["refresh"]["artefacts"]["team"]["teams"] >= 1
+        assert np.load(p.path("team") / "flags.npy")[entity] == 1
+        replayed, behind = (
+            json.loads(proc.communicate("go\n", timeout=120)[0].strip().splitlines()[-1])
+            for proc in procs
+        )
+    finally:
+        for proc in procs:
+            proc.kill()
+            proc.wait()
+    for got in (replayed, behind):
+        for side in ("before", "after"):
+            py, native = got[side]["python"], got[side]["rust"]
+            assert [u for u, _ in py] == [u for u, _ in native] == [CLUB]
+            assert [v for _, v in py] == pytest.approx([v for _, v in native], abs=1e-6)
+        assert got["before"]["version"] == 1 and got["before"]["flag"] == 0
+    assert replayed["after"]["version"] == 2 and replayed["after"]["flag"] == 1
+    assert replayed["rebuilt"]
+    assert behind["after"] == behind["before"]
+    assert replayed["after"]["python"][0][1] != pytest.approx(behind["after"]["python"][0][1])
