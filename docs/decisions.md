@@ -10,25 +10,26 @@ Open work never lives here; it lives in issues.
 Status: active
 
 Finding (#138): before this fix, `_refresh_fine_types` compared every typed entity with the rows
-returned by `fine_type_rows`. That function returns only the touched instances unless one of them is a
-class, so every untouched row was published as empty. Now `fine_type_rows` also says whether its rows
-are complete, and the refresh only compares the stored typed rows when they are.
+returned by `fine_type_rows`. That function returns only the touched instances unless one of them is
+a class, so every untouched row was published as empty. Now `fine_type_rows` also says whether its
+rows are complete, and the refresh only compares the stored typed rows when they are.
 `tests/test_incremental_refresh.py::test_refreshing_one_instance_keeps_the_other_fine_type_rows`
 adds an alias to one instance in the toy KB. Before the fix the refresh published 275 rows and the
-other typed rows were emptied; after it, 0 rows. The test also touches a class, which recomputes
-every row, and 0 rows are published there too. On an APFS clone of Wikidata5M with an alias added
-to Q42, the old code published 3,800,640 rows (the #127 measurement); with the fix it publishes 1, and 3,800,639 of the
-3,800,640 typed rows are byte-identical.
+other typed rows were emptied; after it, 0 rows. In the same file, removing Santos's only type
+publishes exactly its row, empty (265 rows before the fix), and so does deleting Palmeiras. Adding a
+parent to the class `Clube` recomputes every row (`fine_type_rows` reports them complete) and
+publishes exactly the 40 clubs, each with the new parent added. On an APFS clone of Wikidata5M with
+an alias added to Q42, the old code published 3,800,640 rows (the #127 measurement); with the fix it
+publishes 1, and 3,800,639 of the 3,800,640 typed rows are byte-identical.
 
-The one published row is Q42 itself, emptied: the script-built index (`scripts/build_types.py`)
-uses bare Q-ids and LMDB P279 ancestors, while the refresh looks up full URIs and has only the
-`types` table. That is #144, and fine types stay out of `bench/refresh_worker_memory.py` until it
-is fixed.
+The one published row is Q42 itself, emptied: the script-built index (`scripts/build_types.py`) uses
+bare Q-ids and LMDB P279 ancestors, while the refresh looks up full URIs and has only the `types`
+table. That is #144, and fine types stay out of `bench/refresh_worker_memory.py` until it is fixed.
 
-No committed result or model is affected. `data/kb/types` was last written by the build on 2026-12-08,
-and `data/kb/wd5m.duckdb` is at version 0 with no delta log. The trained models and AIDA numbers
-were produced from that build. The only refresh that ran on Wikidata5M with fine types was the #127
-scratch copy, and the #141 bench then left fine types out of the refresh.
+No committed result or model is affected. `data/kb/types` was last written by the build on
+2026-12-08, and `data/kb/wd5m.duckdb` is at version 0 with no delta log. The trained models and AIDA
+numbers were produced from that build. The only refresh that ran on Wikidata5M with fine types was
+the #127 scratch copy, and the #141 bench then left fine types out of the refresh.
 
 Reopen if: a touched class makes the full recompute show up in delta latency on Wikidata5M (the
 class branch reads every typed instance).
