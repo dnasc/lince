@@ -1,8 +1,10 @@
 # Worker memory after a refresh
 
 Does an incremental refresh exhaust host memory with four mapped Rust workers on Wikidata5M?
-All three groups passed the refresh; the lowest host memory reading was 27% available.
-Status: measured, 2026-12-13, #55.
+It did: each worker's private footprint grew from about 0.4 to 4.6–5.0 GiB, about 19 GiB for four
+workers on a 16 GiB host; the 27% free reading came from compression, not headroom.
+Status: corrected by `2026-12-14-worker-memory-after-refresh-config-d.md` (#127), which measures
+config D with concurrent rebuilds and the fix. Measured 2026-12-13, #55.
 
 ## Setup
 
@@ -51,7 +53,8 @@ and the answer digest.
 Each group published one densely encoded row and zero FastRP row changes. All workers served
 version 0 before the refresh and version 1 after it. All three groups returned the same URI
 digest on both versions and retained the same worker processes throughout. The lowest host sample
-was 7 percentage points above the 20% threshold for switching to versioned mmap.
+was 7 percentage points above the 20% threshold for switching to versioned mmap; that
+threshold read compressed memory as free (see the status line).
 
 ## Claim check
 
