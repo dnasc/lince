@@ -117,3 +117,56 @@ def test_titles_come_from_wikipedia_and_dbpedia_uris_only() -> None:
     assert prep.title("http://dbpedia.org/resource/New_York_City") == "New York City"
     assert prep.title("http://en.wikipedia.org/wiki/AT%26T") == "AT&T"
     assert prep.title("http://aksw.org/notInWiki/X") is None
+
+
+def test_strict_variant_scores_an_unlinked_mention_as_a_miss_only() -> None:
+    pairs = [
+        (Q + "Q1", Q + "Q1"),
+        (Q + "Q2", Q + "Q3"),
+        (Q + "Q4", None),
+        (None, None),
+        (None, Q + "Q5"),
+    ]
+    strict = gerbil_d2kb(pairs)["strict"]
+    assert strict["micro"] == {"tp": 1, "fp": 2, "fn": 4, "p": 0.3333, "r": 0.2, "f1": 0.25}
+    assert strict["in_kb"] == gerbil_d2kb(pairs)["in_kb"]
+    assert strict["ee"] == {"tp": 0, "fp": 0, "fn": 2, "p": 0.0, "r": 0.0, "f1": 0.0}
+
+
+class _Response:
+    def __init__(self, payload: dict) -> None:
+        self.body = json.dumps(payload).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        return None
+
+    def read(self, *args) -> bytes:
+        return self.body
+
+
+def test_titles_to_qids_credits_every_title_that_reaches_a_page(monkeypatch) -> None:
+    mapping = _script("map_gold_wikidata")
+    payload = {
+        "query": {
+            "normalized": [{"from": "paris", "to": "Paris"}],
+            "redirects": [
+                {"from": "Atlanta, Georgia", "to": "Atlanta"},
+                {"from": "Paris", "to": "Paris, France"},
+            ],
+            "pages": [
+                {"title": "Atlanta", "pageprops": {"wikibase_item": "Q23556"}},
+                {"title": "Paris, France", "pageprops": {"wikibase_item": "Q90"}},
+                {"title": "Nowhere", "missing": True},
+            ],
+        }
+    }
+    monkeypatch.setattr(mapping.urllib.request, "urlopen", lambda *a, **k: _Response(payload))
+    monkeypatch.setattr(mapping.time, "sleep", lambda s: None)
+    assert mapping.titles_to_qids(["Atlanta", "Atlanta, Georgia", "paris", "Nowhere"]) == {
+        "Atlanta": "Q23556",
+        "Atlanta, Georgia": "Q23556",
+        "paris": "Q90",
+    }

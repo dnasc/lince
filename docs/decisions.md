@@ -40,9 +40,13 @@ or a server-side guard (Actions, rulesets), or Dev Kit changes the merge contrac
 
 Status: active
 
-`bench/evaluate.py` and `bench/combo_eval.py acc` report GERBIL D2KB micro-F1 (with its InKB
-and EE columns) next to in-KB accuracy, so numbers compare with MAG and the DICE paper; the
-definition and the config D numbers are in `docs/spikes/2026-12-14-gerbil-micro-f1-ood.md`.
+`bench/evaluate.py` and `bench/combo_eval.py acc` report GERBIL D2KB micro-F1 next to in-KB
+accuracy, with its InKB and EE columns, so numbers compare with MAG and the DICE paper. GERBIL's
+score for a mention lince leaves unlinked depends on what an adapter sends, so both variants are
+reported. In the first, the span is sent with a NIL URI and matches a NIL gold. In the second,
+`strict`, the span is omitted and counts only as a false negative. Both follow from GERBIL's
+`AbstractMeaningMatchingsSearcher` and `MatchingsCounterImpl`, cited at commit `63b92e1`. The
+definitions and the config D numbers are in `docs/spikes/2026-12-14-gerbil-micro-f1-ood.md`.
 In-KB accuracy stays the selection metric of the accuracy protocol. Unlike
 `data/corpus/gold_wikidata.tsv`, the title-to-QID mapping of MSNBC, AQUAINT, ACE2004 and RSS-500
 (`data/corpus/ood/title_qids.tsv`, 1420 titles) is not tracked: `scripts/prepare_ood_corpora.py`

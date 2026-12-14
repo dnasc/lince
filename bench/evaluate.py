@@ -37,32 +37,39 @@ def _prf(tp: int, fp: int, fn: int) -> dict[str, float | int]:
     return {"tp": tp, "fp": fp, "fn": fn, "p": round(p, 4), "r": round(r, 4), "f1": round(f1, 4)}
 
 
+def _d2kb(pairs: list[tuple[str | None, str | None]], omit_unlinked: bool) -> dict[str, dict]:
+    micro, kb, ee = [0, 0, 0], [0, 0, 0], [0, 0, 0]
+    for gold, pred in pairs:
+        annotated = pred is not None or not omit_unlinked
+        if annotated and gold == pred:
+            micro[0] += 1
+            (ee if gold is None else kb)[0] += 1
+            continue
+        micro[2] += 1
+        (ee if gold is None else kb)[2] += 1
+        if annotated:
+            micro[1] += 1
+            (ee if pred is None else kb)[1] += 1
+    return {"micro": _prf(*micro), "in_kb": _prf(*kb), "ee": _prf(*ee)}
+
+
 def gerbil_d2kb(pairs: Iterable[tuple[str | None, str | None]]) -> dict[str, dict]:
     """GERBIL D2KB micro scores over one (gold, predicted) pair per gold mention.
 
     ``None`` is NIL on both sides: a gold outside the reference KB, or a mention left unlinked.
-    GERBIL turns an unlinked mention into a NIL annotation, not a missing one, so ``micro`` has
-    one prediction per gold span and a mismatch is both a false positive and a false negative:
-    micro P = R = F1 = accuracy over all mentions. ``in_kb`` drops NIL annotations on both sides
-    and ``ee`` (emerging entities) keeps only them, as GERBIL's InKB and EE columns do.
+    GERBIL matches a gold and a system marking on the same span when both URIs are in the same
+    KB, or when neither is in a known KB, so two NILs match
+    (``matching/impl/AbstractMeaningMatchingsSearcher.findMatchings``). Gold URIs that do not
+    resolve become synthetic, hence NIL (``dataset/check/impl/EntityCheckerManagerImpl``). What
+    an unlinked mention scores depends on what the adapter sends. The top-level scores assume it
+    sends the span with a non-KB URI: one prediction per gold span, a mismatch is a false
+    positive and a false negative, and micro P = R = F1 = accuracy over all mentions.
+    ``strict`` assumes the adapter omits the span: an unlinked mention is only a false negative
+    and never matches a NIL gold (``matching/impl/MatchingsCounterImpl``). ``in_kb`` and ``ee``
+    are GERBIL's InKB and EE columns.
     """
-    micro, kb, ee = [0, 0, 0], [0, 0, 0], [0, 0, 0]
-    for gold, pred in pairs:
-        if gold == pred:
-            micro[0] += 1
-            (ee if gold is None else kb)[0] += 1
-            continue
-        micro[1] += 1
-        micro[2] += 1
-        if pred is not None:
-            kb[1] += 1
-        if gold is not None:
-            kb[2] += 1
-        if pred is None:
-            ee[1] += 1
-        if gold is None:
-            ee[2] += 1
-    return {"micro": _prf(*micro), "in_kb": _prf(*kb), "ee": _prf(*ee)}
+    pairs = list(pairs)
+    return {**_d2kb(pairs, omit_unlinked=False), "strict": _d2kb(pairs, omit_unlinked=True)}
 
 
 def reference_gold(gold: str | None, wikidata: bool, in_kb: set[str]) -> str | None:
