@@ -90,6 +90,8 @@ variants:
     settings: {prior_k: 50}            # changes candidates: gets its own extraction
     loss: Logloss
     catboost: {depth: 8}
+  - name: anchors
+    extra_train: .tmp/anchors/anchors_18000.jsonl.gz   # corpora appended to the train rows of this variant only
 seeds: [0, 1]
 splits: {train: train, select: testa, report: [testb, kore50, reuters128]}   # also paths to .jsonl / .ttl
 catboost: {iterations: 1500, depth: 6, learning_rate: 0.05, loss: YetiRank, od_wait: 100, threads: 8}
@@ -102,6 +104,12 @@ level (a typo in `catboost`, a variant or a `Settings` field name), a value of t
 (`experiments/x.yaml: catboost.dept: unknown key`). `catboost` takes only the six keys above; a key with
 no value (`base:`) means its default. Integer keys take only integers; numbers are kept as written
 (`learning_rate: 1` stays `1` in `results.json` and in the run's cache name).
+
+`extra_train` (one corpus or a list) appends the rows of those corpora, extracted with the group's
+settings and the train tag dropout, to the train table of that variant; select and report tables do
+not change, and the base's cached runs keep their names. Document ids must not collide with the
+train split's. It cannot be combined with `second_pass` (issue #4,
+`docs/spikes/2026-12-14-anchor-training.md`).
 
 `base` is always the first row. A variant that resolves to the same columns and candidates as the base
 (for example `-coref` when coref is off) is listed as `= base (no-op)` and not trained.

@@ -5,6 +5,22 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-14: Wikipedia anchor mentions are not added to the ranker's training data
+
+Status: active
+
+Finding (#4): appending BLINK Wikipedia anchors (one mention per document, no NER tag) to AIDA
+train lowers config D's testa accuracy, so the rule fixed beforehand (adopt only at +0.30 testa)
+keeps the base. `lince experiment experiments/anchor_training.yaml`, seeds 0 and 1: base testa
+92.07, testb 90.11; 18k anchors testa 91.51 (-0.55), testb 89.75 (-0.36); 180k anchors testa
+91.55 (-0.51), testb 89.79 (-0.33). KORE50 rose (+2.48, +4.26 on 141 mentions), a report split
+that did not take part in the choice. Details and per-seed numbers:
+`docs/spikes/2026-12-14-anchor-training.md`. The experiment key `extra_train` stays.
+
+Reopen if: an anchor corpus with whole documents (every link of a page or paragraph, so the
+collective features see context) is available, or a learned collective model needs
+pretraining data; or a selection split other than testa (an out-of-domain one) is adopted.
+
 ## 2026-12-14: The DBpedia profile needs derived altLabels and transitive types
 
 Status: active
