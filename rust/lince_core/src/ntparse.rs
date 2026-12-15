@@ -4,7 +4,7 @@
 
 use flate2::read::MultiGzDecoder;
 use numpy::{IntoPyArray, PyArray1};
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyStopIteration, PyValueError};
 use pyo3::prelude::*;
 use std::borrow::Cow;
 use std::fs::File;
@@ -389,20 +389,18 @@ impl NtReader {
     fn __next__<'py>(
         &self,
         py: Python<'py>,
-    ) -> PyResult<
-        Option<(
-            ColOut<'py>,
-            ColOut<'py>,
-            ColOut<'py>,
-            Bound<'py, PyArray1<u8>>,
-            ColOut<'py>,
-            Bound<'py, PyArray1<u8>>,
-        )>,
-    > {
+    ) -> PyResult<(
+        ColOut<'py>,
+        ColOut<'py>,
+        ColOut<'py>,
+        Bound<'py, PyArray1<u8>>,
+        ColOut<'py>,
+        Bound<'py, PyArray1<u8>>,
+    )> {
         let got = py.detach(|| self.rx.lock().map(|rx| rx.recv().ok()).map_err(|_| ()));
         let chunk = match got {
             Err(_) => return Err(PyValueError::new_err("NtReader poisoned")),
-            Ok(None) => return Ok(None),
+            Ok(None) => return Err(PyStopIteration::new_err(())),
             Ok(Some(Err(e))) => return Err(PyValueError::new_err(e)),
             Ok(Some(Ok(c))) => c,
         };
@@ -412,14 +410,14 @@ impl NtReader {
         } else {
             Col::new(0)
         };
-        Ok(Some((
+        Ok((
             col(chunk.s),
             col(chunk.p),
             col(chunk.o),
             chunk.is_lit.into_pyarray(py),
             col(lang),
             chunk.lang_valid.into_pyarray(py),
-        )))
+        ))
     }
 }
 

@@ -6,6 +6,7 @@ import gzip
 import json
 import random
 from collections import Counter
+from pathlib import Path
 
 import duckdb
 import pytest
@@ -75,7 +76,7 @@ BROKEN = {
 
 
 def old_rows(con, files, lang: bool) -> Counter:
-    paths = [str(f) for f in files]
+    paths: list[str | Path] = [str(f) for f in files]
     sql = ntriples_with_lang(paths) if lang else PARSE_NT.format(src=sql_list(paths))
     return Counter(con.execute(sql).fetchall())
 
@@ -199,8 +200,7 @@ def test_kb_identical(tmp_path, files):
     sa = a.ingest(files)
     b = KnowledgeBase(tmp_path / "b.duckdb")
     sb = b.ingest(files, parser="rust")
-    sa.pop("seconds"), sb.pop("seconds")
-    assert sa == sb
+    assert {**sa, "seconds": 0} == {**sb, "seconds": 0}
     assert kb_tables(a) == kb_tables(b)
     assert not list(tmp_path.glob(".nt-stage-*"))
     with pytest.raises(ValueError, match="parser"):

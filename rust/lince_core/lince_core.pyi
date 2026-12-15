@@ -99,7 +99,7 @@ class NtReader:
     """
     def __new__(cls, paths: typing.Sequence[builtins.str], chunk_rows: builtins.int = ..., with_lang: builtins.bool = ...) -> NtReader: ...
     def __iter__(self) -> NtReader: ...
-    def __next__(self) -> typing.Optional[tuple[tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], numpy.typing.NDArray[numpy.uint8], tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], numpy.typing.NDArray[numpy.uint8]]]:
+    def __next__(self) -> tuple[tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], numpy.typing.NDArray[numpy.uint8], tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], numpy.typing.NDArray[numpy.uint8]]:
         r"""
         (s, p, o, is_lit, lang, lang_valid), flags as 0/1 bytes; lang and lang_valid are empty
         without with_lang.
