@@ -151,5 +151,6 @@ the shipped prune model, as serving does. Each fold costs one extraction of the 
 * The older entry points keep working: `bench/train_ranker.py` and `bench/combo_eval.py` now call the same
   feature store, loaders and CatBoost code; `bench/results/*` notes still apply as written.
 
-Rust: the engine reads column order from the model card today. When it grows its own feature assembly, it
-should read `features.json` (see `rust/DESIGN.md`, "Feature groups").
+Rust: the engine reads column order from the model card and skips a registry group none of whose columns the
+card lists; `make_engine` passes it the registry's groups, and it refuses one that differs from its own (see
+`rust/DESIGN.md`, request flow step 6).

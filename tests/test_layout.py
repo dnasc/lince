@@ -15,7 +15,7 @@ RS_FILE_LIMIT = 800
 PY_FILE_EXCEPTIONS: dict[str, int] = {}
 
 RS_FILE_EXCEPTIONS = {
-    "rust/lince_core/src/engine.rs": 2123,
+    "rust/lince_core/src/engine.rs": 2058,
 }
 
 FUNCTION_EXCEPTIONS = {
