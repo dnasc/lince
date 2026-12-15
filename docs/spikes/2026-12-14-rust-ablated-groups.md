@@ -7,9 +7,11 @@ noise). Status: measured, #27. Date: 2026-12-14.
 
 ## Setup
 
-- Commit `6a14074` (branch `perf/rust-ablated-groups`), Apple Silicon host with 8 logical CPUs, load
-  average 4.8-5.8 during both runs (other agents' jobs), 52-61% memory free (`memory_pressure -Q`), KB
-  lock held for each run.
+- Speed numbers: commit `6a14074` (branch `perf/rust-ablated-groups`). Later commits move the column
+  lists to `groups.rs`, require the registry with a card and merge `main`; the skip parity was rerun
+  on `3fa87bb` (below). Apple Silicon host with 10 CPUs (4 performance, 6 efficiency; `host.cpus` in
+  the JSON files), load average 4.8-5.8 during both speed runs (other agents' jobs), 52-61% memory free
+  (`memory_pressure -Q`), KB lock held for each run.
 - KB `data/kb/wd5m.duckdb`, AIDA testb (231 documents), prune model `data/kb/prune_potion.cbm`,
   `prune_k` 10, FastRP `data/kb/kge/fastrp64` loaded in both runs.
 - Ablated card: `data/kb/ranker_ga_nograph_noindeg.cbm` (drops coherence, HITS, FastRP and in-degree
@@ -37,9 +39,14 @@ with open(".tmp/kb.lock", "a") as f:
 ## Measured
 
 Parity (`skip_parity` in both files): pairs, kept candidates, winners identical; max |diff| of the
-stage-1 matrix, stage-2 matrix and scores 0.0.
+stage-1 matrix, stage-2 matrix and scores 0.0. Rerun on `3fa87bb` with `--skip-ab --parity-only` for
+both cards (`rust_ablated_groups_parity_nograph.json`, `rust_ablated_groups_parity_config_d.json`, which
+record the commit and the KB fingerprint: 4,818,311 entities, 16,686,993 edges): same result.
 
-Docs/s, median of 5 passes (`skip_ab` in the files; min and max are there too):
+Docs/s, median of 5 passes (`skip_ab` in the files; min and max are there too). The host was loaded
+(load average 4.8-5.8 on 10 CPUs), so the ratios are good to a few points: at 1 thread, cold, the
+medians are 365 vs 412 docs/s but the ranges overlap (computed 289-383, skipped 370-430). The warm and
+8-thread rows do not overlap.
 
 | card | threads | cache | computed | skipped | speedup |
 |---|---|---|---|---|---|
