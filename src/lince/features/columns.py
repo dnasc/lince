@@ -292,11 +292,7 @@ class Columns:
             )
         if self.s.graph_extra:
             cols.update(self._extra_graph_columns(cm, ent, pv, groups, len(per_mention)))
-        if self.s.stage1_score:
-            cols.update(self._stage1_columns(pairs, groups))
-        if self.s.cbd_path:
-            surfaces = [m.surface for m in doc.mentions]
-            cols.update(cbd_columns(CbdIndex.load(self.s.cbd_path), surfaces, cm, ent, groups))
+        cols.update(self._appended_columns(doc, pairs, cm, ent, groups))
         cols.update(
             {
                 "coherence": coh,
@@ -309,6 +305,16 @@ class Columns:
             }
         )
         return pairs, np.column_stack([cols[f] for f in feature_columns(self.s)]).astype(np.float64)
+
+    def _appended_columns(self, doc: Document, pairs, cm, ent, groups) -> dict[str, np.ndarray]:
+        """Columns of the groups after the graph ones: stage1 and cbd."""
+        cols: dict[str, np.ndarray] = {}
+        if self.s.stage1_score:
+            cols.update(self._stage1_columns(pairs, groups))
+        if self.s.cbd_path:
+            surfaces = [m.surface for m in doc.mentions]
+            cols.update(cbd_columns(CbdIndex.load(self.s.cbd_path), surfaces, cm, ent, groups))
+        return cols
 
     def _stage1_columns(self, pairs, groups) -> dict[str, np.ndarray]:
         s1map = getattr(self.tl, "s1", None)

@@ -806,6 +806,9 @@ def test_features_export(tmp_path, capsys):
             "type_coh_top",
             "stage1_score",
             "stage1_gap",
+            "cbd_bm25",
+            "cbd_rank",
+            "cbd_gap",
             "s1",
             "s1_gap",
             "p1",
@@ -858,6 +861,7 @@ def test_features_export(tmp_path, capsys):
             "ppr",
             "tc",
             "stage1",
+            "cbd",
             "second_pass",
         ]
     )
@@ -877,6 +881,7 @@ def test_features_export(tmp_path, capsys):
                 "types",
                 "doc_context",
                 "gnn_sim",
+                "cbd",
             ],
         }
     )
@@ -1096,6 +1101,15 @@ def test_features_export(tmp_path, capsys):
                 "needs": [],
                 "doc": "stage-1 (prune model) score and gap to the mention's best (needs prune_model_path)",
             },
+            "cbd": {
+                "columns": ["cbd_bm25", "cbd_rank", "cbd_gap"],
+                "stage": "full",
+                "setting": "cbd_path",
+                "graph_extra_key": None,
+                "artefact": "cbd_path",
+                "needs": [],
+                "doc": "BM25 of the other mentions against description + out-neighbour labels (cbd_path)",
+            },
         }
     )
 
@@ -1167,6 +1181,7 @@ def test_model_card_accepts_a_matching_card(tmp_path):
             "acronym",
             "algorithm",
             "beta",
+            "cbd_path",
             "common_entities",
             "context_chars",
             "coref",

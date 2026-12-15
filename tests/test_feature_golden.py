@@ -182,7 +182,7 @@ def fx(tmp_path_factory) -> Iterator[Fixture]:
     _gnn(art / "gnn", n, rng)
     (art / "team").mkdir()
     np.save(art / "team" / "flags.npy", (rng.random(n) > 0.7).astype(np.int8))
-    build_cbd(kb, proj.path("descriptions"), art / "cbd", log=lambda _m: None)
+    build_cbd(kb, proj.path("descriptions"), art / "cbd")
     dense = art / "dense"
     dense.mkdir()
     for f in proj.path("dense").iterdir():

@@ -32,27 +32,14 @@ from lince.kb.versions import atomic_write
 K1 = 1.2
 B = 0.75
 MIN_TOKEN_CHARS = 2
+DESC_CHARS = 400  # what the dense index encodes
 _FILES = ("vocab", "idf", "indptr", "tok", "tf", "dl")
 _INDEXES: dict[str, CbdIndex] = {}
 _LOCK = threading.Lock()
 
 
-def build_cbd(
-    kb: KnowledgeBase,
-    descriptions: str | Path | None,
-    out: str | Path,
-    key: str = "uri",
-    desc_chars: int = 400,
-    memory_limit: str = "3GB",
-    log=print,
-) -> dict:
-    """Write the CBD index of every entity of ``kb`` to ``out``; returns the card."""
-    t0 = time.time()
-    out = Path(out)
-    out.mkdir(parents=True, exist_ok=True)
-    cur = kb.con.cursor()
-    cur.execute(f"SET memory_limit = {sql_str(memory_limit)}")
-    cur.execute("SET preserve_insertion_order = false")
+def _count_tokens(cur, kb: KnowledgeBase, descriptions: str | Path | None, key: str) -> None:
+    """Temp table ``_cbd(id, h, tf)``: term counts of each entity's bag."""
     toks = TOKENS_SQL.format(col="text")
     cur.execute(f"""
         CREATE OR REPLACE TEMP TABLE _cbd AS
@@ -61,13 +48,47 @@ def build_cbd(
         {_merged_descriptions_sql(kb, descriptions, key)},
         nb AS (SELECT DISTINCT src, dst FROM edges WHERE src <> dst),
         docs AS (
-            SELECT id, left(text, {int(desc_chars)}) AS text FROM merged WHERE text IS NOT NULL
+            SELECT id, left(text, {DESC_CHARS}) AS text FROM merged WHERE text IS NOT NULL
             UNION ALL
             SELECT nb.src AS id, main.label AS text FROM nb JOIN main ON main.entity = nb.dst),
         t AS (SELECT id, unnest({toks}) AS tok FROM docs)
         SELECT id, hash(tok) AS h, count(*)::INTEGER AS tf FROM t
         WHERE length(tok) >= {MIN_TOKEN_CHARS} GROUP BY id, h""")  # noqa: S608 (constants and sql_str literals)
-    log(f"cbd: token counts in {time.time() - t0:.0f}s")
+
+
+def _write_postings(cur, out: Path, hashes: np.ndarray, total: int) -> None:
+    """``tok.npy`` and ``tf.npy`` streamed in entity order, so memory stays one batch wide."""
+    tok = np.lib.format.open_memmap(out / "tok.npy.tmp", mode="w+", dtype=np.int32, shape=(total,))
+    tf = np.lib.format.open_memmap(out / "tf.npy.tmp", mode="w+", dtype=np.uint8, shape=(total,))
+    pos = 0
+    for batch in cur.sql("SELECT id, h, tf FROM _cbd ORDER BY id").to_arrow_reader(1 << 22):
+        h = batch.column("h").to_numpy().astype(np.uint64)
+        n = len(h)
+        tok[pos : pos + n] = np.searchsorted(hashes, h)
+        tf[pos : pos + n] = np.minimum(batch.column("tf").to_numpy(), 255)
+        pos += n
+    tok.flush()
+    tf.flush()
+    del tok, tf
+    for name in ("tok", "tf"):
+        (out / f"{name}.npy.tmp").replace(out / f"{name}.npy")
+
+
+def build_cbd(
+    kb: KnowledgeBase,
+    descriptions: str | Path | None,
+    out: str | Path,
+    key: str = "uri",
+    memory_limit: str = "3GB",
+) -> dict:
+    """Write the CBD index of every entity of ``kb`` to ``out``; returns the card."""
+    t0 = time.time()
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    cur = kb.con.cursor()
+    cur.execute(f"SET memory_limit = {sql_str(memory_limit)}")
+    cur.execute("SET preserve_insertion_order = false")
+    _count_tokens(cur, kb, descriptions, key)
     vocab = cur.sql("SELECT h, count(*) AS df FROM _cbd GROUP BY h ORDER BY h").fetchnumpy()
     hashes = vocab["h"].astype(np.uint64)
     df = vocab["df"].astype(np.float64)
@@ -82,26 +103,12 @@ def build_cbd(
     n_docs = int((counts > 0).sum())
     idf = np.log1p((n_docs - df + 0.5) / (df + 0.5)).astype(np.float32)
     total = int(indptr[-1])
-    tok = np.lib.format.open_memmap(out / "tok.npy.tmp", mode="w+", dtype=np.int32, shape=(total,))
-    tf = np.lib.format.open_memmap(out / "tf.npy.tmp", mode="w+", dtype=np.uint8, shape=(total,))
-    pos = 0
-    reader = cur.sql("SELECT id, h, tf FROM _cbd ORDER BY id").to_arrow_reader(1 << 22)
-    for batch in reader:
-        h = batch.column("h").to_numpy().astype(np.uint64)
-        n = len(h)
-        tok[pos : pos + n] = np.searchsorted(hashes, h)
-        tf[pos : pos + n] = np.minimum(batch.column("tf").to_numpy(), 255)
-        pos += n
-    tok.flush()
-    tf.flush()
-    del tok, tf
+    _write_postings(cur, out, hashes, total)
     cur.execute("DROP TABLE _cbd")
-    for name in ("tok", "tf"):
-        (out / f"{name}.npy.tmp").replace(out / f"{name}.npy")
     for name, arr in (("vocab", hashes), ("idf", idf), ("indptr", indptr), ("dl", dl)):
         np.save(out / f"{name}.npy", arr)
     card = {
-        "text": f"description (first {desc_chars} chars) + shortest main label of each out-neighbour",
+        "text": f"description (first {DESC_CHARS} chars) + shortest main label of each out-neighbour",
         "tokens": f"TOKENS_SQL, at least {MIN_TOKEN_CHARS} letters, DuckDB hash()",
         "bm25": {"k1": K1, "b": B, "avgdl": float(dl[counts > 0].mean()) if n_docs else 0.0},
         "entities_with_tokens": n_docs,
