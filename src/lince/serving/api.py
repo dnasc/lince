@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from contextlib import nullcontext
 from typing import Any
 
 from fastapi import FastAPI, Form, HTTPException, Request, Response
@@ -144,7 +145,7 @@ class _Routes:
         # thread-local scratch state. Writes, and stats (which queries DuckDB on the shared
         # connection), are serialised.
         self.write_lock = threading.Lock()
-        self.read_lock = threading.Lock() if serialize else None
+        self.read_lock = threading.Lock() if serialize else nullcontext()
         self.jobs = DeltaJobs(kb, refresher=refresher)
 
     def check_chars(self, chars: int) -> None:
@@ -172,10 +173,7 @@ class _Routes:
     def run(self, body: DisambiguateIn) -> dict:
         self.check_chars(len(body.text))
         doc = self.document(body)
-        if self.read_lock is not None:
-            with self.read_lock:
-                version, entities = self.linker.one(doc)
-        else:
+        with self.read_lock:
             version, entities = self.linker.one(doc)
         return {"kb_version": version, "entities": entities}
 
@@ -203,10 +201,7 @@ class _Routes:
                     "id": ids[k],
                     "error": {"status": exc.status_code, "detail": exc.detail},
                 }
-        if self.read_lock is not None:
-            with self.read_lock:
-                version, linked = self.linker.many(docs)
-        else:
+        with self.read_lock:
             version, linked = self.linker.many(docs)
         for k, got in zip(slots, linked, strict=True):
             if isinstance(got, Exception):
@@ -260,10 +255,7 @@ class _Routes:
                 raise HTTPException(413, f"{d.id}: {exc} (LINCE_MAX_MENTIONS)") from exc
             except ValueError as exc:
                 raise HTTPException(400, f"{d.id}: {exc}") from exc
-        if self.read_lock is not None:
-            with self.read_lock:
-                version, linked = self.linker.many(docs)
-        else:
+        with self.read_lock:
             version, linked = self.linker.many(docs)
         for doc, (_, nodes), got in zip(docs, contexts, linked, strict=True):
             if isinstance(got, Exception):
@@ -373,6 +365,7 @@ def create_app(
     app.get("/kb/jobs/{job_id}")(routes.delta_job)
     app.post("/kb/compact")(routes.compact)
     app.get("/kb/stats")(routes.stats)
+    app.get("/health")(routes.linker.health)
     app.router.on_shutdown.append(routes.jobs.close)
     app.router.on_shutdown.append(routes.linker.pool.shutdown)
     return app

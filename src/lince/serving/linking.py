@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import HTTPException
+from pydantic import BaseModel
 
 from lince.core.document import Document
 from lince.core.env import AnnotationEnv
@@ -30,6 +31,13 @@ def _rust_entities(doc: Document, pred: list) -> list[dict]:
     return [entity(m, uri, s) for m, (uri, s, _) in zip(doc.mentions, pred, strict=True)]
 
 
+class HealthOut(BaseModel):
+    kb_version: int  # the version this worker holds; the next annotation adopts newer ones
+    profile: str | None  # None: served from --kb, not a project
+    engine: Literal["rust", "python"]  # the engine this worker answers on
+    engine_fallback: str | None  # why this worker left Rust under LINCE_BATCH_ENGINE=auto
+
+
 class Linker:
     """``engine`` (``project_batch_engine``) or ``dis``; ``sequential`` (``serialize``) keeps the
     Python batch path off the thread pool."""
@@ -40,6 +48,7 @@ class Linker:
         self.kb, self.dis, self.limits = kb, dis, limits
         self.engine: Any = engine
         self.sequential = sequential
+        self.fallback: str | None = None
         # shared by all batches, so concurrent batches cannot multiply the threads
         self.pool = ThreadPoolExecutor(limits.threads(), thread_name_prefix="lince-batch")
 
@@ -114,5 +123,16 @@ class Linker:
             if self.limits.batch_engine == "rust":
                 raise HTTPException(500, f"the Rust engine cannot be built: {exc}") from exc
             log.warning("Rust engine: Python engine from now on (%s)", exc)
-            self.engine = None
+            self.fallback, self.engine = str(exc), None
             return None
+
+    def health(self) -> HealthOut:
+        """Liveness and the engine this worker answers on, without a KB query. ``kb_version`` is
+        the version the worker holds: no refresh, which could replay a backlog of delta records
+        within the probe's timeout."""
+        return HealthOut(
+            kb_version=self.kb.version,
+            profile=getattr(self.dis, "profile", None),
+            engine="python" if self.engine is None else "rust",
+            engine_fallback=self.fallback,
+        )
