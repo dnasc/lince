@@ -16,6 +16,8 @@ MODEL_BOUND_SETTINGS = (
     "max_out_degree",
     "prior_k",
     "partial_names_k",
+    "acronym",
+    "stem_fallback",
     "search_limit",
     "threshold_trigram",
     "heuristic_expansion",

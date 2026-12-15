@@ -1163,6 +1163,7 @@ def test_model_card_accepts_a_matching_card(tmp_path):
     assert card["features"] == snapshot(["prior", "sim", "degree"])
     assert sorted(card["settings"]) == snapshot(
         [
+            "acronym",
             "algorithm",
             "beta",
             "common_entities",
@@ -1201,6 +1202,7 @@ def test_model_card_accepts_a_matching_card(tmp_path):
             "search_limit",
             "second_pass",
             "stage1_score",
+            "stem_fallback",
             "tcoh_path",
             "team_path",
             "threshold_trigram",
