@@ -68,5 +68,5 @@ ENV PYTHONUNBUFFERED=1 \
     LINCE_WORKERS=1
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
-    CMD ["python", "-c", "import os, urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:%s/kb/stats' % os.environ['LINCE_PORT'], timeout=4)"]
+    CMD ["python", "-c", "import os, urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:%s/health' % os.environ['LINCE_PORT'], timeout=4)"]
 ENTRYPOINT ["tini", "--", "lince-entrypoint"]

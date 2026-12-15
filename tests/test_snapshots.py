@@ -384,6 +384,49 @@ as result items. Schema errors return 422 for the request, and batch limits retu
     )
 
 
+def test_openapi_of_the_health_route(client):
+    spec = client.get("/openapi.json").json()
+    assert spec["paths"]["/health"] == snapshot(
+        {
+            "get": {
+                "summary": "Health",
+                "description": """\
+Liveness and the engine this worker answers on, without a KB query. ``kb_version`` is
+the version the worker holds: no refresh, which could replay a backlog of delta records
+within the probe's timeout.\
+""",
+                "operationId": "health_health_get",
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/HealthOut"}
+                            }
+                        },
+                    }
+                },
+            }
+        }
+    )
+    assert spec["components"]["schemas"]["HealthOut"] == snapshot(
+        {
+            "properties": {
+                "kb_version": {"type": "integer", "title": "Kb Version"},
+                "profile": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Profile"},
+                "engine": {"type": "string", "enum": ["rust", "python"], "title": "Engine"},
+                "engine_fallback": {
+                    "anyOf": [{"type": "string"}, {"type": "null"}],
+                    "title": "Engine Fallback",
+                },
+            },
+            "type": "object",
+            "required": ["kb_version", "profile", "engine", "engine_fallback"],
+            "title": "HealthOut",
+        }
+    )
+
+
 def _help(argv: list[str], capsys, monkeypatch) -> str:
     monkeypatch.setenv("COLUMNS", "100")  # argparse wraps at the terminal width
     with pytest.raises(SystemExit) as exc:

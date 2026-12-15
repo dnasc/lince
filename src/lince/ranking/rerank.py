@@ -169,6 +169,7 @@ class RerankingDisambiguator:
         self.threshold, self.weight, self.k, self.window = threshold, weight, k, window
         self.s = dis.s
         self.kb = dis.kb
+        self.profile = dis.profile
 
     def warm(self) -> None:
         self.dis.warm()

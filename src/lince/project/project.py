@@ -199,6 +199,7 @@ class Project:
         settings = self.settings(profile, **overrides)
         self.check_static(kb, settings)
         dis = Disambiguator(kb, settings)
+        dis.profile = profile
         if profile == "quality":
             from lince.ranking.rerank import RerankingDisambiguator, load_cross_encoder
 
