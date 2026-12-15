@@ -1,8 +1,8 @@
 # End to end on the toy KG: build -> prior -> train -> evaluate -> serve smoke test.
 #   make -C examples/toy_kg all        (about 10 s on a laptop)
-# Set LINCE to use another launcher, e.g. LINCE="uv run lince".
-LINCE ?= lince
-PYTHON   ?= python3
+# Set LINCE to use another launcher, e.g. LINCE=lince inside an activated venv.
+LINCE ?= uv run lince
+PYTHON   ?= uv run python
 P        ?= build/toy
 PORT     ?= 8099
 

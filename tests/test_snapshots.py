@@ -488,7 +488,7 @@ options:
                 "train": """\
 usage: lince train [-h] [--dev DEV] [--iterations ITERATIONS]
                    [--loss {YetiRank,Logloss,PairLogit,QuerySoftMax}] [--prior-folds PRIOR_FOLDS]
-                   [--threads THREADS]
+                   [--threads THREADS] [--json]
                    project_dir train
 
 positional arguments:
@@ -503,6 +503,7 @@ options:
   --prior-folds PRIOR_FOLDS
                         cross-fit the prior when built from the training data
   --threads THREADS
+  --json                print the full training report as JSON
 """,
                 "evaluate": """\
 usage: lince evaluate [-h] [--profiles PROFILES] project_dir corpus
