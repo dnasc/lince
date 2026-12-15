@@ -5,6 +5,40 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-15: MAG's acronym-first lookup and stem fallback stay off in `classic`
+
+Status: active
+
+Finding (#41): `Settings.acronym` and `Settings.stem_fallback` (MAG's candidate rules, the
+"departure 1" stem retry and the acronym search of departure 6 in the 2026-12-09 entry) exist,
+default off, and are refused by the Rust engine. Neither passes the rule fixed in PR #174 before
+the runs (AIDA testa in-KB accuracy +0.3 pt or more, recall not down more than 0.1 pt, Reuters-128
+not down more than 0.5 pt, KORE50 not down more than one mention), so `classic` keeps them off.
+
+| Wikidata5M, `classic` HITS | testa acc / recall | KORE50 acc | Reuters-128 acc | testb acc / recall |
+|---|---|---|---|---|
+| baseline | 0.5823 / 0.5876 | 0.2908 | 0.6737 | 0.5898 / 0.5941 |
+| `acronym` | 0.5823 / 0.5876 | 0.2908 | 0.6737 | 0.5898 / 0.5941 |
+| `stem_fallback` | 0.5834 / 0.5887 | 0.2908 | 0.6737 | 0.5898 / 0.5941 |
+| both | 0.5834 / 0.5887 | 0.2908 | 0.6737 | 0.5898 / 0.5941 |
+
+- `acronym` changes nothing on Wikidata5M although testa has 301 acronym-shaped mentions ("US"
+  113, "UN" 14): every alias there is an `rdfs:label`, and the exact pass already keeps only names
+  whose trigram similarity to the mention is 1.0, which is case-sensitive, so it accepts the same
+  all-caps names the acronym lookup does. It can differ only on a KB with a separate alias kind
+  (DBpedia altLabels), not measured here.
+- `stem_fallback` adds the gold for 5 testa mentions (+0.11 pt) and 6 fewer mentions without a
+  candidate; on testb and the out-of-domain corpora it changes no answer (Reuters-128: 3 fewer
+  mentions without a candidate). As in Java the stemmed hits must still match the unstemmed
+  label, which leaves little to add.
+
+Evidence: `uv run python bench/evaluate.py data/kb/wd5m.duckdb aida:testa --wikidata --memindex`
+with `--acronym`, `--stem-fallback` or both (the numbers above came from one KB load running the
+same `Settings`); commit of PR #174; `uv run pytest tests/test_mag_candidates.py`.
+
+Reopen if: a KB with a separate alias kind (the DBpedia adapter) is used with `classic`, or the
+stem retry is changed to accept hits by stem equality instead of similarity to the mention.
+
 ## 2026-12-15: Whether ReFinED's `pem` holds the AIDA CoNLL annotations is not shown
 
 Status: active
