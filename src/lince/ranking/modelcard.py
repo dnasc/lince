@@ -44,6 +44,7 @@ MODEL_BOUND_SETTINGS = (
     "ppr_alpha",
     "tcoh_path",
     "gnn_path",
+    "cbd_path",
 )
 
 
@@ -62,12 +63,21 @@ PATH_SETTINGS = (
     "type_path",
     "graph_dir",
     "tcoh_path",
+    "cbd_path",
 )
 
 
 def _used_paths(stored: dict) -> list[str]:
     """Relative artefact paths the card's settings read (``model_path`` is the card's sibling)."""
-    keys = ["dense_path", "kge_path", "gnn_path", "prune_model_path", "team_path", "type_path"]
+    keys = [
+        "dense_path",
+        "kge_path",
+        "gnn_path",
+        "prune_model_path",
+        "team_path",
+        "type_path",
+        "cbd_path",
+    ]
     if stored.get("second_pass"):
         keys.append("model2_path")
     extra = set(stored.get("graph_extra") or ())

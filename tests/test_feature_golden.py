@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from lince.artefacts.cbd import build_cbd
 from lince.core.settings import Settings
 from lince.features import cache
 from lince.features.cache import (
@@ -28,7 +29,13 @@ from lince.features.cache import (
     FeatureStore,
     Table,
 )
-from lince.features.registry import LEAVES, SECOND_COLUMNS, STAGE1_COLUMNS, feature_columns
+from lince.features.registry import (
+    CBD_COLUMNS,
+    LEAVES,
+    SECOND_COLUMNS,
+    STAGE1_COLUMNS,
+    feature_columns,
+)
 from lince.index.candidates import Candidates
 from lince.kb.store import KnowledgeBase
 from lince.project.builder import build_project
@@ -126,6 +133,7 @@ class Fixture:
     full: Settings
     corpus: str
     root: Path
+    cbd: str
 
 
 def _types(dst: Path, n: int, rng) -> None:
@@ -174,6 +182,7 @@ def fx(tmp_path_factory) -> Iterator[Fixture]:
     _gnn(art / "gnn", n, rng)
     (art / "team").mkdir()
     np.save(art / "team" / "flags.npy", (rng.random(n) > 0.7).astype(np.int8))
+    build_cbd(kb, proj.path("descriptions"), art / "cbd", log=lambda _m: None)
     dense = art / "dense"
     dense.mkdir()
     for f in proj.path("dense").iterdir():
@@ -219,7 +228,7 @@ def fx(tmp_path_factory) -> Iterator[Fixture]:
     }
     Path(model_card_path(str(prune))).write_text(json.dumps(prune_card))
     full = dataclasses.replace(full, prune_model_path=str(prune))
-    yield Fixture(kb, full, str(corpus), root)
+    yield Fixture(kb, full, str(corpus), root, str(art / "cbd"))
     kb.close()
 
 
@@ -276,6 +285,26 @@ def stage1_digest(fx: Fixture) -> str:
     parts = {}
     for name, t in stage1_tables(fx).items():
         parts[name] = [[list(k) for k in t.keys], _canon(t.select(STAGE1_COLUMNS))]
+    return cache.sha1_hex(json.dumps(parts, sort_keys=True))[:16]
+
+
+def cbd_tables(fx: Fixture) -> dict[str, Table]:
+    """The ``bfs`` and ``fast_pruned`` tables of ``extract`` with the cbd group on."""
+    store = FeatureStore(
+        fx.kb, root=fx.root / "cache", corpus_root=str(fx.root), log=lambda *_: None
+    )
+    bfs = dataclasses.replace(fx.full, prune_model_path=None, cbd_path=fx.cbd)
+    fast = dataclasses.replace(fx.full, graph_mode="fast", prune_k=2, cbd_path=fx.cbd)
+    return {
+        "bfs": store.table(bfs, fx.corpus, cache=False),
+        "fast_pruned": store.table(fast, fx.corpus, cache=False),
+    }
+
+
+def cbd_digest(fx: Fixture) -> str:
+    parts = {}
+    for name, t in cbd_tables(fx).items():
+        parts[name] = [[list(k) for k in t.keys], _canon(t.select(CBD_COLUMNS))]
     return cache.sha1_hex(json.dumps(parts, sort_keys=True))[:16]
 
 
@@ -353,6 +382,38 @@ def test_stage1_group_only_adds_columns(fx):
     assert (on.select(["stage1_gap"]) >= 0).all()
 
 
+def test_cbd_group_output_is_pinned(fx):
+    got = cbd_digest(fx)
+    assert GROUP_DIGESTS["cbd"] == got, (
+        f"cbd column output changed (digest {got}): set GROUP_DIGESTS['cbd'] in "
+        "src/lince/features/cache.py if intended"
+    )
+
+
+@pytest.mark.parametrize(
+    ("owner", "name"),
+    [
+        ("lince.artefacts.cbd:CbdIndex", "weights"),  # BM25 term weights
+        ("lince.artefacts.cbd", "query_counts"),  # the query of each mention
+    ],
+)
+def test_a_changed_cbd_computation_moves_its_digest(fx, monkeypatch, owner, name):
+    obj = pkgutil.resolve_name(owner)
+    orig = getattr(obj, name)
+    monkeypatch.setattr(obj, name, lambda *a, **k: _bump(orig(*a, **k)))
+    assert cbd_digest(fx) != GROUP_DIGESTS["cbd"]
+
+
+def test_cbd_group_only_adds_columns(fx):
+    tabs, _ = extract(fx)
+    for name, on in cbd_tables(fx).items():
+        off = tabs[name]
+        assert on.columns == off.columns + CBD_COLUMNS
+        assert on.keys == off.keys and on.segs == off.segs
+        assert np.array_equal(on.select(off.columns), off.X)
+        assert (on.select(["cbd_gap"]) >= 0).all()
+
+
 def test_stage1_group_needs_the_prune_model(fx):
     s = dataclasses.replace(fx.full, prune_model_path=None, stage1_score=True, graph_mode="fast")
     assert feature_columns(s)[-2:] == STAGE1_COLUMNS
@@ -371,7 +432,7 @@ def test_fixture_exercises_every_feature_column(fx):
     """A column the fixture leaves constant is a change the golden digest cannot see."""
     tabs, second = extract(fx)
     varied = {c for i, c in enumerate(SECOND_COLUMNS) if np.ptp(second[:, i]) > 0}
-    for t in [*tabs.values(), *stage1_tables(fx).values()]:
+    for t in [*tabs.values(), *stage1_tables(fx).values(), *cbd_tables(fx).values()]:
         varied |= {c for i, c in enumerate(t.columns) if np.ptp(t.X[:, i]) > 0}
     assert {c for g in LEAVES.values() for c in g.columns} - varied == set()
     assert len(tabs["fast_pruned"].y) < len(tabs["bfs"].y)  # pruning dropped candidates

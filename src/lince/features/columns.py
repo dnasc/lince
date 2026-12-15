@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from lince.artefacts.cbd import CbdIndex, cbd_columns
 from lince.artefacts.gnn import GnnIndex, gnn_columns
 from lince.artefacts.patches import overlay_pagerank, team_flags
 from lince.artefacts.types import MentionTyper, TypeIndex, encode_mentions, type_columns
@@ -293,6 +294,9 @@ class Columns:
             cols.update(self._extra_graph_columns(cm, ent, pv, groups, len(per_mention)))
         if self.s.stage1_score:
             cols.update(self._stage1_columns(pairs, groups))
+        if self.s.cbd_path:
+            surfaces = [m.surface for m in doc.mentions]
+            cols.update(cbd_columns(CbdIndex.load(self.s.cbd_path), surfaces, cm, ent, groups))
         cols.update(
             {
                 "coherence": coh,

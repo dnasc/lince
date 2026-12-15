@@ -33,6 +33,7 @@ PRUNE_UNBOUND_SETTINGS = (
     "ppr_alpha",
     "tcoh_path",
     "gnn_path",
+    "cbd_path",
 )
 
 
