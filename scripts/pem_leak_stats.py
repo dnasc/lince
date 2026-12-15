@@ -10,8 +10,8 @@ of the key). The published pem.lmdb keeps the top 30 candidates per key, so an a
 pair (+1) can be cut on a capped key: C says nothing there (C_capped). The second table (rule v2,
 issue #159) keeps uncapped keys, where it cannot: C, and golds held by one source (count 1,
 recovered from p, on a key with >= 2 candidates), as a CoNLL-only pair would be. Writes 20 random
-testb C cases to ``.tmp/pem_leak_misses.tsv`` and the testa/testb single-source golds whose top
-candidate has count >= 10 to ``.tmp/pem_leak_single_source.tsv``.
+testb C cases to ``.tmp/pem_leak_misses.tsv`` and every testa/testb single-source gold (with the
+key's top candidate, its count and the key's total) to ``.tmp/pem_leak_single_source.tsv``.
 """
 
 from __future__ import annotations
@@ -124,14 +124,18 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
 
 
 def counts(ps: dict[str, float]) -> dict[str, int] | None:
-    """Integer link counts behind one uncapped key's normalised p, or None if none up to 1e6."""
+    """Integer link counts behind one uncapped key's normalised p, or None if none up to 1e6.
+
+    Recovered up to a common factor: the smallest total that makes every count an integer. Exact
+    when the true smallest count is 1; otherwise counts come out divided by a common factor, which
+    can only add false count-1 golds, never hide one."""
     lo = min(ps.values())
     for c_min in range(1, 200):
         total = c_min / lo
         if total > 1e6:
             return None
         cs = {q: p * total for q, p in ps.items()}
-        if all(abs(v - round(v)) < 1e-3 for v in cs.values()):
+        if all(abs(v - round(v)) < 1e-6 for v in cs.values()):
             return {q: round(v) for q, v in cs.items()}
     return None
 
@@ -157,10 +161,11 @@ def open_keys(rows, cands, known, out_path: Path) -> None:
                 continue
             if len(ct) >= 2 and ct[gold] == 1:
                 single += 1
-                if name in ("testa", "testb") and max(ct.values()) >= 10:
+                if name in ("testa", "testb"):
                     top = max(ct, key=lambda q: ct[q])
+                    total = sum(ct.values())
                     listed.append(
-                        (name, doc, surface, key, gold, titles.get(gold, "?"), top, ct[top])
+                        (name, doc, surface, key, gold, titles.get(gold, "?"), top, ct[top], total)
                     )
         lo, hi = wilson(cm, n)
         print(
@@ -170,9 +175,7 @@ def open_keys(rows, cands, known, out_path: Path) -> None:
     with out_path.open("w", encoding="utf-8") as fh:
         for row in listed:
             fh.write("\t".join(map(str, row)) + "\n")
-    print(
-        f"M3: {len(listed)} testa+testb single-source golds (top candidate count >= 10) in {out_path}"
-    )
+    print(f"M3: {len(listed)} testa+testb single-source golds in {out_path}")
 
 
 def aida_titles() -> dict[str, str]:
