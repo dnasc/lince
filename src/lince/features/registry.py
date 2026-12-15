@@ -70,6 +70,7 @@ COREF_COLUMNS = (
 TEAM_COLUMNS = ("cand_is_team", "mention_team_share", "doc_sportiness", "doc_digits")
 DOC_COLUMNS = ("doc_sim", "doc_sim_gap")
 STAGE1_COLUMNS = ("stage1_score", "stage1_gap")
+CBD_COLUMNS = ("cbd_bm25", "cbd_rank", "cbd_gap")
 SECOND_COLUMNS = (
     "s1",
     "s1_gap",
@@ -224,7 +225,15 @@ LEAVES: dict[str, Group] = _leaf() | {
         STAGE1_COLUMNS,
         setting="stage1_score",
         doc="stage-1 (prune model) score and gap to the mention's best (needs prune_model_path)",
-    )
+    ),
+    "cbd": Group(
+        "cbd",
+        CBD_COLUMNS,
+        setting="cbd_path",
+        artefact="cbd_path",
+        default_artefact="data/kb/cbd",
+        doc="BM25 of the other mentions against description + out-neighbour labels (cbd_path)",
+    ),
 }
 COMPOSITES: dict[str, tuple[str, ...]] = {
     "base": ("prior", "string", "popularity", "mention"),
@@ -241,6 +250,7 @@ COMPOSITES: dict[str, tuple[str, ...]] = {
         "types",
         "doc_context",
         "gnn_sim",
+        "cbd",
     ),
 }
 # order in which optional groups append columns after BASE_COLUMNS (== the former feature_names chain)
@@ -256,6 +266,7 @@ _OPTIONAL_ORDER = (
     "ppr",
     "tc",
     "stage1",
+    "cbd",
 )
 _GRAPH_EXTRA_ORDER = {g.member_of: g.name for g in LEAVES.values() if g.member_of}
 
@@ -266,7 +277,7 @@ def _check() -> None:
         raise RuntimeError("a column belongs to two groups")
     if set(BASE_COLUMNS) | set(COREF_COLUMNS) | set(TEAM_COLUMNS) | set(DOC_COLUMNS) | set(
         SECOND_COLUMNS
-    ) | set(STAGE1_COLUMNS) | set(TYPE_FEATURES) | set(GNN_FEATURES) | {
+    ) | set(STAGE1_COLUMNS) | set(CBD_COLUMNS) | set(TYPE_FEATURES) | set(GNN_FEATURES) | {
         c for v in GRAPH_EXTRA_GROUPS.values() for c in v
     } != set(cols):
         raise RuntimeError("feature groups and column lists disagree")
