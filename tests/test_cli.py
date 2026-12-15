@@ -229,10 +229,26 @@ def test_internal_errors_keep_their_traceback(built, monkeypatch):
 
 def test_project_build_info_and_rebuild(built, capsys):
     assert run(["info", str(built)], capsys)["profiles"]["classic"] == "ready"
-    out = run(["build", str(TOY / "config.yaml"), "--out", str(built)], capsys)
+    out = run(["build", str(TOY / "config.yaml"), "--out", str(built), "--json"], capsys)
     assert out["project"] == str(built)
     assert {s["status"] for s in out["steps"] if s["name"] != "team"} == {"skipped"}
     assert next(s["status"] for s in out["steps"] if s["name"] == "team") == "disabled"
+
+
+def test_build_and_prior_print_a_summary_and_the_report_behind_json(built, tmp_path, capsys):
+    root = tmp_path / "p"
+    shutil.copytree(built, root)
+    main(["build", str(TOY / "config.yaml"), "--out", str(root)])
+    [line] = capsys.readouterr().out.splitlines()
+    assert line == (
+        f"project in {root}: 7 skipped, 1 disabled; ready profiles: classic (--json: full report)"
+    )
+    corpus = str(TOY / "corpus" / "train.jsonl")
+    main(["prior", str(root), corpus])
+    [line] = capsys.readouterr().out.splitlines()
+    assert line.startswith(f"prior in {root / 'prior'}: ") and " pairs / " in line
+    report = run(["prior", str(root), corpus, "--json"], capsys)
+    assert report["summary"] in line and report["sources"][0]["path"] == corpus
 
 
 def test_project_train_evaluate_and_features_card(trained, tmp_path, capsys):

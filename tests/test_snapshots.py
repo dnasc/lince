@@ -462,7 +462,7 @@ def test_subcommand_help(cmd, capsys, monkeypatch):
         == snapshot(
             {
                 "build": """\
-usage: lince build [-h] [--out OUT] [--force] [--only ONLY] config
+usage: lince build [-h] [--out OUT] [--force] [--only ONLY] [--json] config
 
 positional arguments:
   config
@@ -473,9 +473,10 @@ options:
   --force      rebuild even when inputs are unchanged
   --only ONLY  comma-separated artefacts: descriptions, dense, coarse_types, fine_types, fastrp,
                graph_aux, team
+  --json       print the full build report as JSON
 """,
                 "prior": """\
-usage: lince prior [-h] [--alias-weight ALIAS_WEIGHT] project_dir [corpora ...]
+usage: lince prior [-h] [--alias-weight ALIAS_WEIGHT] [--json] project_dir [corpora ...]
 
 positional arguments:
   project_dir
@@ -484,6 +485,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --alias-weight ALIAS_WEIGHT
+  --json                print the full prior report as JSON
 """,
                 "train": """\
 usage: lince train [-h] [--dev DEV] [--iterations ITERATIONS]
