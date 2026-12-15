@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import glob
 import json
 import os
 import sys
@@ -12,6 +13,7 @@ from pathlib import Path
 
 from lince.artefacts.patches import attach
 from lince.core.document import Document
+from lince.corpus.format import CorpusError
 from lince.kb.adapters import DBPEDIA, WIKIDATA, dbpedia_files, wikidata5m
 from lince.kb.store import ALT, LABEL, Config, KnowledgeBase
 from lince.project.config import ARTEFACTS, ConfigError
@@ -86,7 +88,7 @@ def project_command(func: Handler) -> Handler:
     def run(args) -> None:
         try:
             func(args)
-        except (ConfigError, ProjectError) as exc:
+        except (ConfigError, ProjectError, CorpusError) as exc:
             raise SystemExit(f"error: {exc}") from exc
 
     return run
@@ -299,6 +301,9 @@ def delta(args) -> None:
         if not args.project:
             raise SystemExit("error: --refresh needs --project DIR")
         refresher = Project.open(args.project).refresher()
+    missing = [f for f in [*args.add, *args.remove] if not glob.glob(f)]
+    if missing:
+        raise SystemExit(f"error: no such file: {', '.join(missing)}")
     kb = _kb(args)
     out = kb.apply_delta(args.add, args.remove, args.note, refresher=refresher)
     print(json.dumps(out, indent=1))
