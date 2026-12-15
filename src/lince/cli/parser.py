@@ -280,6 +280,10 @@ def _add_serve_parser(sub: _Sub) -> None:
         help="cap library thread pools (BLAS, OpenMP, rayon, CatBoost) per process "
         "(default: 1 when --workers > 1)",
     )
+    _serve_artefact_args(p)
+
+
+def _serve_artefact_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--dense", default=None, help="dense index dir")
     p.add_argument("--dense-k", type=int, default=0)
     p.add_argument("--kge", default=None, help="graph embedding dir")

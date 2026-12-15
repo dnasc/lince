@@ -6,9 +6,16 @@ import json
 import statistics
 import subprocess
 
+from lince.corpus.aida import SPLIT_FILES
 from lince.experiments.spec import Experiment, Variant
 
 OOD = ("kore50", "reuters128")
+AIDA_PRIOR_NOTE = (
+    "AIDA numbers here use the KB's prior `pem`; on the shared Wikidata5M KB that is ReFinED's, "
+    'whose "AIDA means" source could not be checked for the CoNLL annotations, so a leak of '
+    "testa/testb gold into the prior is neither shown nor ruled out ([decisions.md, 2026-12-15]"
+    "(../../docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown))."
+)
 
 
 def _git(*args) -> str:
@@ -127,6 +134,8 @@ def render_markdown(exp: Experiment, res: dict) -> str:
         lines += [str(res["description"]).strip(), ""]
     lines += _md_header(exp, res)
     lines += _md_table(res)
+    if _scores_aida_with_pem(res):
+        lines += ["", AIDA_PRIOR_NOTE]
     second = [v for v in res["variants"] if v.get("second")]
     if second:
         lines += _md_second(second, res["corpora"])
@@ -142,6 +151,13 @@ def render_markdown(exp: Experiment, res: dict) -> str:
                 + (f", +{len(v['added'])} ({', '.join(v['added'])})" if v["added"] else "")
             )
     return "\n".join(lines) + "\n"
+
+
+def _scores_aida_with_pem(res: dict) -> bool:
+    m = res["meta"]
+    return bool(m.get("kb", {}).get("pem")) and any(
+        c in SPLIT_FILES for c in [m["splits"]["select"], *res["corpora"]]
+    )
 
 
 def _md_header(exp: Experiment, res: dict) -> list[str]:
