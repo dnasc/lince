@@ -1,6 +1,6 @@
 """What `lince annotate` costs end to end on config D, and how much of it is not the engine (#188).
 
-    uv run python bench/annotate_cost.py --lock .tmp/kb.lock --out bench/results/annotate_cost.json
+    uv run python bench/annotate_cost.py --out bench/results/annotate_cost.json
 
 Run from the checkout that holds ``data/``. For each round, corpus and KB mode (``heap``: the
 index loaded into memory, as ``lince annotate`` does today; ``mmap``: index, CSR and dense
@@ -43,6 +43,8 @@ import time
 from pathlib import Path
 
 from worker_scale import memory_free
+
+from kb_lock import lock_path
 
 KB_PATH = "data/kb/wd5m.duckdb"
 CARD = "data/kb/ranker_combo_D_s0.cbm.json"
@@ -285,7 +287,7 @@ def metadata() -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", type=Path, required=False)
-    ap.add_argument("--lock", type=Path, default=os.environ.get("LINCE_KB_LOCK"))
+    ap.add_argument("--lock", type=Path, default=lock_path())
     ap.add_argument("--work", type=Path, default=Path(".tmp/annotate_cost"))
     ap.add_argument("--testb-repeat", type=int, default=100)
     ap.add_argument("--synth-docs", type=int, default=200_000)
@@ -299,8 +301,8 @@ def main() -> None:
     if args.child:
         child(args)
         return
-    if args.lock is None or args.out is None:
-        ap.error("--out and --lock (or LINCE_KB_LOCK) are required")
+    if args.out is None:
+        ap.error("--out is required")
     args.work.mkdir(parents=True, exist_ok=True)
     corpora = {
         f"testb_x{args.testb_repeat}": (args.work / "testb.jsonl", write_testb, args.testb_repeat),
