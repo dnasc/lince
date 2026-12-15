@@ -23,12 +23,14 @@ import duckdb
 from lince.core.text import sql_list, sql_str, truncate_description
 from lince.kb import sql_lookup
 from lince.kb.ingest import load_from_raw
+from lince.kb.mapping import canonical_sql, removal_sql
 from lince.kb.schema import (
     ALT,
     DISAMB,
     KEY_SQL,
     LABEL,
     PARSE_NT,
+    PARSE_NT_LANG,
     RDF_TYPE,
     RDFS_LABEL,
     REDIRECT,
@@ -138,7 +140,7 @@ def _commit(
     had_remove = bool(removed or entities)
     c.execute("BEGIN TRANSACTION")
     try:
-        rem_pairs = remove(c, removed, entities) if had_remove else []
+        rem_pairs = remove(c, kb.config, removed, entities) if had_remove else []
         add_pairs: list[tuple[int, int]] = []
         n_added = 0
         if added:
@@ -161,9 +163,8 @@ def _commit(
 def _stage_added(
     c: duckdb.DuckDBPyConnection, config: Config, added: list[str | Path]
 ) -> tuple[int, list[tuple[int, int]]]:
-    src = sql_list(added)
     c.execute(
-        f"CREATE OR REPLACE TEMP TABLE raw AS SELECT DISTINCT * FROM ({PARSE_NT.format(src=src)})"  # noqa: S608 (constants and sql_str literals)
+        f"CREATE OR REPLACE TEMP TABLE raw AS SELECT DISTINCT * FROM ({parse_delta(config, added, True)})"  # noqa: S608 (constants and sql_str literals)
     )
     n_added = c.execute("SELECT count(*) FROM raw").fetchone()[0]
     load_from_raw(c, config, initial=False)
@@ -296,14 +297,28 @@ def _deleted_entity_rows(c: duckdb.DuckDBPyConnection, entities: Sequence[str]) 
     ]
 
 
+def parse_delta(config: Config, files: list[str | Path], added: bool) -> str:
+    """A delta file as the (s, p, o, is_lit) the KB stores, through the ingest mapping."""
+    m = config.predicates
+    if m is None:
+        return PARSE_NT.format(src=sql_list(files))
+    rel = f"({PARSE_NT_LANG.format(src=sql_list(files))})"
+    if added:
+        return canonical_sql(m, rel, keep_descriptions=True)
+    return removal_sql(m, rel)
+
+
 def remove(
-    c: duckdb.DuckDBPyConnection, files: list[str | Path], entities: Sequence[str] = ()
+    c: duckdb.DuckDBPyConnection,
+    config: Config,
+    files: list[str | Path],
+    entities: Sequence[str] = (),
 ) -> list[tuple[int, int]]:
     """Stage ``rm`` (the triples to delete, with ids) from files and/or entities, then delete."""
     sel = []
     if files:
         sel.append(f"""SELECT r.s, r.p, r.o, r.is_lit, es.id AS sid, eo.id AS oid, pr.id AS pid
-        FROM ({PARSE_NT.format(src=sql_list(files))}) r
+        FROM ({parse_delta(config, files, False)}) r
         JOIN entities es ON es.uri = r.s
         LEFT JOIN entities eo ON NOT r.is_lit AND eo.uri = r.o
         LEFT JOIN predicates pr ON pr.uri = r.p""")  # noqa: S608 (constants and sql_str literals)

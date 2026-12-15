@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import duckdb
+
+if TYPE_CHECKING:
+    from lince.kb.mapping import PredicateMap
 
 RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
 SKOS_ALT = "http://www.w3.org/2004/02/skos/core#altLabel"
@@ -34,6 +38,24 @@ SELECT t.s AS s, t.p AS p,
 FROM parts WHERE t.s <> ''
 """
 
+# PARSE_NT plus the literal's language tag, so a mapping can keep only the configured language.
+PARSE_NT_LANG = r"""
+WITH lines AS (
+  SELECT line FROM read_csv({src}, columns={{'line': 'VARCHAR'}}, delim=chr(1)||chr(2)||chr(3)||chr(4),
+                             header=false, quote='', escape='', auto_detect=false, max_line_size=16000000)
+  WHERE line LIKE '<%'
+), parts AS (
+  SELECT regexp_extract(line, '^<([^>]*)>\s+<([^>]*)>\s+(.*?)\s*\.\s*$', ['s', 'p', 'o']) AS t
+  FROM lines
+)
+SELECT t.s AS s, t.p AS p,
+       CASE WHEN t.o LIKE '<%' THEN substr(t.o, 2, length(t.o) - 2)
+            ELSE json_extract_string(regexp_extract(t.o, '^(".*")', 1), '$') END AS o,
+       NOT (t.o LIKE '<%') AS is_lit,
+       nullif(regexp_extract(t.o, '"@([A-Za-z0-9-]+)\s*$', 1), '') AS lang
+FROM parts WHERE t.s <> ''
+"""
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS entities (id INTEGER PRIMARY KEY, uri VARCHAR UNIQUE);
 CREATE TABLE IF NOT EXISTS labels (entity INTEGER, kind TINYINT, label VARCHAR, ntok INTEGER, key VARCHAR);
@@ -49,6 +71,7 @@ CREATE TABLE IF NOT EXISTS versions (
   refreshed VARCHAR);
 CREATE TABLE IF NOT EXISTS delta_touched (version INTEGER, entity INTEGER);
 CREATE TABLE IF NOT EXISTS descriptions (entity INTEGER, version INTEGER, text VARCHAR);
+CREATE TABLE IF NOT EXISTS kb_meta (key VARCHAR PRIMARY KEY, value VARCHAR);
 """
 # Files created before the batch_id column existed: added on the first read-write open.
 MIGRATIONS = (
@@ -67,6 +90,8 @@ class Config:
     node_type: str = "http://dbpedia.org/resource/"
     edge_type: str = "http://dbpedia.org/ontology/"
     description_predicates: tuple[str, ...] = ()  # literals kept per version for dense refresh
+    # Set when ingest renamed or filtered predicates: deltas apply the same mapping. None: as is.
+    predicates: PredicateMap | None = None
 
 
 def connect(path: str, read_only: bool, lock_timeout: float = 0.0) -> duckdb.DuckDBPyConnection:
