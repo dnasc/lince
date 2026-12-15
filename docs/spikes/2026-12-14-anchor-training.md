@@ -44,9 +44,11 @@ done, null-to-negative, not adopted. Date 2026-12-14.
   `src/lince/kb/ingest.py`). ReFinED's `src/refined/offline_data_generation/generate_pem.py`
   (`build_pem_lookup`) adds 1 per occurrence from Wikidata labels and aliases, Wikipedia
   hyperlinks (`hyperlinks_clean` of its aligned Wikipedia dump), page titles, redirects and AIDA
-  means, then normalises per surface form. The BLINK rows are Wikipedia links too, from another
-  dump, so each anchor row's own link is probably counted in its prior; AIDA's news mentions are
-  not. Not checked row by row.
+  means (1 per dictionary pair), then normalises per surface form. The BLINK rows are Wikipedia
+  links too, from another dump, so each anchor row's own link is probably counted in its prior.
+  Not checked row by row. Whether AIDA's news mentions are counted was unverified when this was
+  written; #159 measured it: 2.1-2.8% of AIDA's annotated (mention, gold) pairs are absent from
+  `pem`, so the CoNLL annotations were not added (`docs/decisions.md`, 2026-12-15).
 - Protocol and selection rule posted on the issue before the run
   (https://github.com/dnasc/lince/issues/4#issuecomment-7717512549): a variant replaces the base
   only if its mean testa is at least 0.30 points above the base's; testb, KORE50 and Reuters-128

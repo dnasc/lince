@@ -5,6 +5,56 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-15: ReFinED's `pem` does not contain the AIDA CoNLL annotations
+
+Status: active
+
+Finding (#159): the KB prior p(e|m) does not leak AIDA testa/testb gold through ReFinED's "AIDA
+means" source, so the published testa and testb numbers stand.
+
+Source. ReFinED (amazon-science/ReFinED, commit `7f57bd2`) `offline_data_generation/
+generate_pem.py`, `build_pem_lookup` (lines 46-170): `aida_means.tsv.bz2`, downloaded from
+`resources.mpi-inf.mpg.de/yago-naga/aida/download/` (`preprocess_all.py` lines 65-66, 218-219),
+adds 1 per (surface form, Wikipedia page) line, next to Wikidata labels and aliases, Wikipedia
+hyperlinks, titles and redirects; the counts are then normalised per surface form. The AIDA
+downloads page calls the file "an extension of the YAGO2 means relation" without saying what the
+extension is; the AIDA paper (Hoffart et al., EMNLP 2011, D11-1072, section 3) says the means
+relation "is harvested from Wikipedia disambiguation pages, redirects, and links", and that the
+CoNLL data was hand-annotated against YAGO2 (section 6). The file (dated 2011-08-08, after the
+annotation) could therefore have included annotation pairs, so the source alone did not settle it.
+
+Measurement, on the artifact the KB uses (`data/kb/pem.parquet`, converted from the downloaded
+`pem.lmdb`), with the rule posted before the run
+(https://github.com/dnasc/lince/issues/159#issuecomment-7732509911). Because AIDA means is added
+pair by pair, a split whose annotations were added would have every (mention, gold) pair as a
+candidate. `uv run --with unidecode python -I scripts/pem_leak_stats.py`, mentions with an ASCII
+surface and a gold QID present in `pem`, keyed by ReFinED's `normalize_surface_form`:
+
+| corpus | n | gold a candidate | gold top-p | contradicting miss |
+|---|---|---|---|---|
+| train | 18,338 | 97.87% | 71.71% | 2.12% (389) |
+| testa | 4,740 | 97.72% | 67.68% | 2.28% (108) |
+| testb | 4,454 | 97.19% | 67.22% | 2.76% (123) |
+| reuters128 | 611 | 75.29% | 63.50% | 9.49% (58) |
+
+A contradicting miss: the mention's key is in `pem`, the gold QID is in `pem`, and the gold is
+not a candidate of the key. 20 random testb misses were checked by hand: in all 20 the gold QID
+is the `pem` target of its own Wikipedia title (`kenneth clarke` -> Q271889 at p 0.98,
+`florida panthers` -> Q204623 at 0.98, `syria national football team` -> Q272097 at 1.0), so
+none is a QID-mapping artefact. They are the pairs a CoNLL-derived dictionary would hold
+(surname -> person, city -> its team: `Clarke`, `FLORIDA`, `Syrian`, `York`, `OTTAWA`), and
+they are absent. Rule 1 (C >= 1% on testa and testb, at most half artefacts) gives "no leak".
+The gold is the top-prior candidate less often on the test splits than on train, the opposite
+of what a test-only leak would show.
+
+Not established: the exact contents of `aida_means.tsv` (the MPI download now answers 403), and
+whether a small part of the annotations was added; a partial addition would still leave the
+2-3% of annotated pairs above missing, and nothing points to one.
+
+Reopen if: a copy of `aida_means.tsv` shows CoNLL-only pairs (test surface forms absent from
+Wikipedia anchors, titles and redirects); the `pem` is rebuilt from another source; or a
+corpus's prior is found to give near-certain mass to gold pairs that no Wikipedia source holds.
+
 ## 2026-12-14: Wikipedia anchor mentions are not added to the ranker's training data
 
 Status: active
