@@ -1,9 +1,12 @@
 """Each `lince` subcommand through `main`, on the synthetic KB and the toy project (no data/kb)."""
 
+import gzip
 import io
 import json
 import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pyarrow as pa
@@ -170,6 +173,60 @@ def test_project_build_refuses_unknown_artefacts_and_bad_config(tmp_path):
         main(["build", str(bad), "--out", str(tmp_path / "p")])
 
 
+def test_build_without_the_config_file_is_one_line(tmp_path):
+    r = subprocess.run(
+        [sys.executable, "-m", "lince.cli.main", "build", str(tmp_path / "nonexist.yaml")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 1
+    assert r.stderr == f"error: {tmp_path / 'nonexist.yaml'}: no such file\n"
+    with pytest.raises(SystemExit, match="nonexist.yaml: no such file"):
+        main(["build", str(tmp_path / "nonexist.yaml")])
+
+
+@pytest.mark.parametrize("command", ["prior", "train"])
+def test_missing_corpus_is_one_line(built, tmp_path, command):
+    with pytest.raises(SystemExit) as exc:
+        main([command, str(built), str(tmp_path / "nofile.jsonl")])
+    assert exc.value.code == f"error: {tmp_path / 'nofile.jsonl'}: no such file or directory"
+
+
+def test_delta_without_its_input_is_one_line(built, tmp_path):
+    root = tmp_path / "p"
+    shutil.copytree(built, root)
+    with pytest.raises(SystemExit) as exc:
+        main(["--project", str(root), "delta", "--add", str(tmp_path / "nofile.nt")])
+    assert exc.value.code == (
+        f"error: {tmp_path / 'nofile.nt'}: no such file or directory "
+        "(check the paths given to --add / --remove)"
+    )
+    with pytest.raises(SystemExit, match="is a directory; give its files or a glob"):
+        main(["--project", str(root), "delta", "--add", str(tmp_path)])
+
+
+@pytest.mark.parametrize("name", ["kg/a/b/new.nt.gz", "we[ird].nt"])
+def test_delta_accepts_recursive_globs_and_literal_brackets(built, tmp_path, capsys, name):
+    root = tmp_path / "p"
+    shutil.copytree(built, root)
+    f = tmp_path / name
+    f.parent.mkdir(parents=True, exist_ok=True)
+    data = (TOY / "kg" / "delta.nt").read_bytes()
+    f.write_bytes(gzip.compress(data) if name.endswith(".gz") else data)
+    given = str(tmp_path / "kg" / "**" / "*.nt.gz") if name.endswith(".gz") else str(f)
+    assert run(["--project", str(root), "delta", "--add", given], capsys)["version"] == 1
+
+
+def test_internal_errors_keep_their_traceback(built, monkeypatch):
+    def boom(*_a, **_k):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr("lince.project.training.build_prior", boom)
+    with pytest.raises(RuntimeError, match="bug"):
+        main(["prior", str(built), str(TOY / "corpus" / "train.jsonl")])
+
+
 def test_project_build_info_and_rebuild(built, capsys):
     assert run(["info", str(built)], capsys)["profiles"]["classic"] == "ready"
     out = run(["build", str(TOY / "config.yaml"), "--out", str(built)], capsys)
@@ -187,6 +244,19 @@ def test_project_train_evaluate_and_features_card(trained, tmp_path, capsys):
     main(["features", "--out", str(dest), "--card", str(trained / card)])
     assert capsys.readouterr().out.strip() == str(dest)
     assert json.loads(dest.read_text())["columns"]
+
+
+def test_train_prints_a_summary_and_the_report_behind_json(trained, tmp_path, capsys):
+    root = tmp_path / "p"
+    shutil.copytree(trained, root)
+    corpus = str(TOY / "corpus" / "train.jsonl")
+    argv = ["train", str(root), corpus, "--iterations", "5", "--threads", "2"]
+    main(argv)
+    [line] = capsys.readouterr().out.splitlines()
+    assert line.startswith(f"models in {root / 'models'}: dev accuracy ")
+    assert "ranker 0." in line and line.endswith("(--json: full report)")
+    report = run([*argv, "--json"], capsys)
+    assert report["ranker"]["top_features"] and report["dev_docs"] > 0
 
 
 def test_project_delta_refresh_and_serve(built, tmp_path, capsys, served):

@@ -19,7 +19,7 @@ ARGUMENT_LIMIT = 5
 
 PY_FILE_EXCEPTIONS = {
     "src/lince/index/memindex.py": 600,
-    "src/lince/serving/api.py": 575,
+    "src/lince/serving/api.py": 501,
     "src/lince/project/training.py": 550,
     "src/lince/kb/versions.py": 501,
 }

@@ -5,7 +5,7 @@ company's KG in Portuguese) to a running disambiguation service, without reading
 scripts. Everything below runs on the synthetic example in `examples/toy_kg/`:
 
 ```bash
-make -C examples/toy_kg all LINCE="uv run lince"   # build, prior, train, evaluate, serve smoke test
+make -C examples/toy_kg all   # build, prior, train, evaluate, serve smoke test
 ```
 
 On the held-out toy test split this takes about 10 s and reports roughly 0.76 in-KB accuracy
@@ -97,7 +97,7 @@ into a `422`. The document and character limits apply after JSON decoding:
 | `LINCE_BATCH_MAX_DOCS` | 256 | documents per request; more answers `413` |
 | `LINCE_BATCH_MAX_CHARS` | 1000000 | characters per request: the one text of `/disambiguate` or `/AGDISTIS`, all texts of a batch together; more answers `413` |
 | `LINCE_BATCH_THREADS` | 0: all cores; with `--workers N`, `--threads-per-worker` (default 1) unless set | documents linked in parallel, shared by concurrent batches |
-| `LINCE_BATCH_ENGINE` | `auto` | `python` keeps the batch on the Python pool; `rust` makes a profile or setting the engine refuses (or a missing `--model-dir`) a startup error |
+| `LINCE_BATCH_ENGINE` | `auto` | the engine of every annotation route (`/disambiguate`, `/AGDISTIS`, NIF, batch); `python` keeps them on the Python disambiguator; `rust` makes a profile or setting the engine refuses (or a missing `--model-dir`) a startup error |
 
 ### Generate a synthetic project
 

@@ -59,6 +59,43 @@ Reopen if: a project prior is calibrated (a large annotated corpus that outweigh
 term), dense retrieval dominates a project's latency, or a customer KG with an annotated corpus
 gives a different ordering.
 
+## 2026-12-15: `/disambiguate` and `/AGDISTIS` run on the batch route's Rust engine
+
+Status: active
+
+Decision (#181): the single-document routes link through the same engine snapshot as
+`/disambiguate/batch` and NIF (`lince.serving.linking.Linker`), as a one-document
+`annotate_batch`. They fall back to the Python `Disambiguator` under the batch route's conditions,
+decided once by `project_batch_engine` (`LINCE_BATCH_ENGINE=python`, profile `quality`, no
+in-memory index, any `rust_refusal`) or at the first request when the engine cannot be built
+under `auto`; with `rust` that is a 500. An engine fault on one document is that request's 500,
+as a Python fault is; there is no Python retry, as on the batch route. Response shapes and the
+OpenAPI snapshots are unchanged; `kb_version` is the snapshot's version.
+
+Evidence: `bench/worker_scale.py --engine rust|python --orders "1,4;4,1"` on commit `2b2ef23`,
+config D card, Wikidata5M mapped, under the KB lock (free memory never below 40%). The AIDA testb
+answers (231 documents, `disambiguatedURL` per mention) hash to `f6123c7162a5…` on both engines,
+at every worker count and concurrency. docs/s, two rounds each:
+
+| Engine | Workers | 1 client | 16 clients |
+|---|---|---|---|
+| Python | 1 | 67.5, 67.8 | 93.4, 87.3 |
+| Python | 4 | 58.5, 53.4 | 178.1, 181.9 |
+| Rust | 1 | 91.9, 157.3 | 419.9, 444.4 |
+| Rust | 4 | 151.4, 140.4 | 468.7, 446.6 |
+
+At 16 clients Rust is about 4.7x Python at one worker and 2.5x at four; p99 falls from 588-629 ms to
+99-122 ms at one worker. One Rust worker nearly matches four (4 clients: 548-556 docs/s at one
+worker, 327-426 at four), so the HTTP layer, not linking, bounds a worker. The first round's
+91.9 docs/s at one client is a cold start (157.3 in the second). Files:
+`bench/results/worker_scale_single_rust.json`, `bench/results/worker_scale_single_python.json`.
+The toy-project test (`tests/test_single_rust.py`) checks equal answers and scores before and
+after a delta.
+
+Reopen if: the Rust engine and Python disagree on a single-route answer, a route needs a field
+the engine does not return (candidates, trace), or a client needs the Python retry of a failing
+document.
+
 ## 2026-12-15: Tests that load the real KB take the KB lock, never wait, and fail in the merge gate
 
 Status: active
