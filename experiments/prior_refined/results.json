@@ -1,6 +1,6 @@
 {
  "experiment": "prior_refined",
- "description": "Issue #8: config D without ReFinED's prior. Control: the shared KB with ReFinED's pem, as in ablation_d. Variants: base = config D's settings and prune model (data/kb/prune_potion.cbm, fitted with ReFinED's prior); noprune = no stage-1 cut; gate_off = noprune plus dense retrieval for every mention (added before testb was read, issue #8 comment 7734627697). The rule chosen before the run: per scenario, the variant with the higher mean testa; testb and the OOD corpora are reported for that one only.\n",
+ "description": "Issue #8: config D without ReFinED's prior. Control: the shared KB with ReFinED's pem, as in ablation_d. Variants: base = config D's settings and prune model (data/kb/prune_potion.cbm, fitted with ReFinED's prior); noprune = no stage-1 cut; gate_off = noprune plus dense retrieval for every mention (added after the first runs; their testb had been computed but not read, which cannot be audited; issue #8 comment 7734627697). The rule chosen before the run: per scenario, the variant with the higher mean testa; testb and the OOD corpora are reported for that one only.\n",
  "corpora": [
   "testa",
   "testb",
@@ -332,11 +332,11 @@
   }
  ],
  "meta": {
-  "commit": "9a19a01",
+  "commit": "8d5277b",
   "dirty": true,
-  "config_hash": "23f500e9df6cc5f8",
-  "created": "2026-12-15T09:29:59-0300",
-  "seconds": 158.1,
+  "config_hash": "c7344a085b256c9e",
+  "created": "2026-12-15T09:46:19-0300",
+  "seconds": 0.7,
   "seeds": [
    0,
    1
@@ -352,8 +352,8 @@
    "pem": 16081769
   },
   "cache": {
-   "hit": 12,
-   "extract": 6,
+   "hit": 18,
+   "extract": 0,
    "sliced": 0
   },
   "select_only": false,

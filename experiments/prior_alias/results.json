@@ -1,6 +1,6 @@
 {
  "experiment": "prior_alias",
- "description": "Issue #8: config D without ReFinED's prior. KB copy whose pem is lince prior's alias term only (scripts/prepare_prior_kb.py alias). Variants: base = config D's settings and prune model (data/kb/prune_potion.cbm, fitted with ReFinED's prior); noprune = no stage-1 cut; gate_off = noprune plus dense retrieval for every mention (added before testb was read, issue #8 comment 7734627697). The rule chosen before the run: per scenario, the variant with the higher mean testa; testb and the OOD corpora are reported for that one only.\n",
+ "description": "Issue #8: config D without ReFinED's prior. KB copy whose pem is lince prior's alias term only (scripts/prepare_prior_kb.py alias). Variants: base = config D's settings and prune model (data/kb/prune_potion.cbm, fitted with ReFinED's prior); noprune = no stage-1 cut; gate_off = noprune plus dense retrieval for every mention (added after the first runs; their testb had been computed but not read, which cannot be audited; issue #8 comment 7734627697). The rule chosen before the run: per scenario, the variant with the higher mean testa; testb and the OOD corpora are reported for that one only.\n",
  "corpora": [
   "testa",
   "testb",
@@ -332,11 +332,11 @@
   }
  ],
  "meta": {
-  "commit": "9a19a01",
+  "commit": "8d5277b",
   "dirty": true,
-  "config_hash": "2f44f4331a2edd8c",
-  "created": "2026-12-15T09:27:20-0300",
-  "seconds": 120.8,
+  "config_hash": "a39898d7cd074518",
+  "created": "2026-12-15T09:46:34-0300",
+  "seconds": 0.3,
   "seeds": [
    0,
    1
@@ -352,8 +352,8 @@
    "pem": 10616315
   },
   "cache": {
-   "hit": 12,
-   "extract": 6,
+   "hit": 18,
+   "extract": 0,
    "sliced": 0
   },
   "select_only": false,

@@ -12,7 +12,7 @@ Status: active
 Finding (#8), a measurement: only the KB's `pem` table changes, config D's ranker is retrained
 on AIDA train, the variant is chosen on testa by the rule posted before the runs
 (https://github.com/dnasc/lince/issues/8#issuecomment-7733736821), seeds 0 and 1. testb:
-ReFinED's prior 90.11 ± 0.35; no prior 78.86 ± 0.05 (-11.25); the alias-only prior of
+ReFinED's prior 90.11 ± 0.35; no prior 78.86 ± 0.05 (-11.26); the alias-only prior of
 `lince prior` with dense retrieval for every mention 83.01 ± 0.03 (-7.10); the alias prior plus
 AIDA train's links, not cross-fitted, 80.90 ± 0.03 (-9.21). Neither alias prior closes half of the
 no-prior gap (the rule's threshold). OOD pooled: 75.86, 70.99, 75.46, 67.11. With config D's
@@ -23,6 +23,7 @@ through the prior, the open question of the entry below. Commands and recall per
 
 Reopen if: `lince experiment` can cross-fit a corpus prior, a prune model is refitted per prior,
 or a customer KG with its own annotated corpus is available to measure on.
+
 ## 2026-12-15: Python files are limited to 500 lines, functions to 50 lines, complexity 10 and 5 arguments
 
 Status: active (amends 2026-12-09 "File and function sizes are gated, with exceptions that only shrink")

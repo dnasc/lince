@@ -1,8 +1,8 @@
 # Experiment prior_refined
 
-Issue #8: config D without ReFinED's prior. Control: the shared KB with ReFinED's pem, as in ablation_d. Variants: base = config D's settings and prune model (data/kb/prune_potion.cbm, fitted with ReFinED's prior); noprune = no stage-1 cut; gate_off = noprune plus dense retrieval for every mention (added before testb was read, issue #8 comment 7734627697). The rule chosen before the run: per scenario, the variant with the higher mean testa; testb and the OOD corpora are reported for that one only.
+Issue #8: config D without ReFinED's prior. Control: the shared KB with ReFinED's pem, as in ablation_d. Variants: base = config D's settings and prune model (data/kb/prune_potion.cbm, fitted with ReFinED's prior); noprune = no stage-1 cut; gate_off = noprune plus dense retrieval for every mention (added after the first runs; their testb had been computed but not read, which cannot be audited; issue #8 comment 7734627697). The rule chosen before the run: per scenario, the variant with the higher mean testa; testb and the OOD corpora are reported for that one only.
 
-commit `9a19a01` (dirty) | config `23f500e9df6cc5f8` | 2026-12-15T09:29:59-0300 | seeds [0, 1] | 158s | feature cache {'hit': 12, 'extract': 6, 'sliced': 0}
+commit `8d5277b` (dirty) | config `c7344a085b256c9e` | 2026-12-15T09:46:19-0300 | seeds [0, 1] | 1s | feature cache {'hit': 18, 'extract': 0, 'sliced': 0}
 
 Train: `train` (tag dropout 0.3). **Select**: `testa` (early stopping and model choice; scored here with the tags as given). **Report**: `testb`, `kore50`, `reuters128` (scored once after the configuration is fixed, never used to choose).
 CatBoost {"iterations": 1500, "depth": 6, "learning_rate": 0.05, "loss": "YetiRank", "od_wait": 100, "threads": 8}. Cells: in-KB accuracy in points, mean ± sample sd over 2 seeds, (Δ vs base).

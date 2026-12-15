@@ -3,7 +3,8 @@ description: >
   Issue #8: config D without ReFinED's prior. KB copy whose pem is lince prior's alias term only (scripts/prepare_prior_kb.py alias).
   Variants: base = config D's settings and prune model (data/kb/prune_potion.cbm, fitted with
   ReFinED's prior); noprune = no stage-1 cut; gate_off = noprune plus dense retrieval for every
-  mention (added before testb was read, issue #8 comment 7734627697). The rule chosen before the run: per scenario, the
+  mention (added after the first runs; their testb had been computed but not read, which
+  cannot be audited; issue #8 comment 7734627697). The rule chosen before the run: per scenario, the
   variant with the higher mean testa; testb and the OOD corpora are reported for that one only.
 kb: .tmp/prior_kb/wd5m.duckdb
 wikidata: true
