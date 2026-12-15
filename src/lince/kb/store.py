@@ -28,6 +28,7 @@ from lince.core.text import sql_list
 from lince.graph.csr import GraphVersion
 from lince.index.memindex import MemIndex
 from lince.kb import ingest, sql_lookup, versions
+from lince.kb.mapping import config_from_json, config_json
 from lince.kb.schema import (
     ALT,
     DISAMB,
@@ -90,6 +91,8 @@ class KnowledgeBase:
             self._con.execute(SCHEMA)
             for stmt in MIGRATIONS:
                 self._con.execute(stmt)
+        if config == Config():
+            self.config = self._stored_config() or config
         self._write_lock = threading.Lock()
         self._refresh_lock = threading.Lock()
         self._fingerprint_lock = threading.RLock()
@@ -97,6 +100,15 @@ class KnowledgeBase:
         self.mmap = False  # set by load_index(mmap=...); also used for the CSR cache
         self._index: MemIndex | None = None
         self._released = False
+
+    def _stored_config(self) -> Config | None:
+        """The config the KB was ingested with: a caller passing the default ``Config()`` (a
+        bare ``--kb`` path) still gets the project's namespaces and predicate mapping."""
+        c = self.con
+        if not scalar(c, "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'kb_meta'"):
+            return None
+        row = c.execute("SELECT value FROM kb_meta WHERE key = 'config'").fetchone()
+        return None if row is None else config_from_json(row[0])
 
     @property
     def con(self) -> duckdb.DuckDBPyConnection:
@@ -179,6 +191,7 @@ class KnowledgeBase:
         c.execute(f"CREATE OR REPLACE TEMP TABLE raw AS SELECT DISTINCT * FROM ({select_sql})")  # noqa: S608 (the project's own ingest SQL)
         n_raw = c.execute("SELECT count(*) FROM raw").fetchone()[0]
         ingest.load_from_raw(c, self.config, initial=True)
+        c.execute("INSERT OR REPLACE INTO kb_meta VALUES ('config', ?)", [config_json(self.config)])
         c.execute(
             "INSERT INTO versions (version, created, added, removed, note) VALUES (0, now(), ?, 0, ?)",
             [n_raw, note],

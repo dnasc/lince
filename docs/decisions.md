@@ -9,21 +9,72 @@ Open work never lives here; it lives in issues.
 
 Status: active
 
-Finding (#4), for anchors as extracted here (one mention per document, no NER tag, with an
-in-sample prior: the KB's `pem` counts Wikipedia anchors, so each anchor's prior includes its own
-link): appending BLINK Wikipedia anchors to AIDA train lowers config D's testa accuracy, so the
-rule fixed beforehand (adopt only at +0.30 testa) keeps the base. `lince experiment experiments/anchor_training.yaml`, seeds 0 and 1: base testa
-92.07, testb 90.11; 18k anchors testa 91.51 (-0.55), testb 89.75 (-0.36); 180k anchors testa
-91.55 (-0.51), testb 89.79 (-0.33). KORE50 rose (+2.48, +4.26 on 141 mentions), a report split
-that did not take part in the choice. The gold is the top-prior candidate for 90.2-90.7% of the
-anchor mentions against 75.1% of AIDA train's (cached feature tables). Details and per-seed numbers:
-`docs/spikes/2026-12-14-anchor-training.md`. The experiment key `extra_train` stays.
+Finding (#4), for anchors as extracted here (one mention per document, no NER tag, and a prior
+that is probably in-sample): appending BLINK Wikipedia anchors to AIDA train lowers config D's
+testa accuracy, so the rule fixed beforehand (adopt only at +0.30 testa) keeps the base.
+`lince experiment experiments/anchor_training.yaml`, seeds 0 and 1: base testa 92.07, testb
+90.11; 18k anchors testa 91.51 (-0.55), testb 89.75 (-0.36); 180k anchors testa 91.55 (-0.51),
+testb 89.79 (-0.33). KORE50 rose (+2.48, +4.26 on 141 mentions), a report split that did not
+take part in the choice.
+
+The KB's `pem` holds probabilities p(e|m) from ReFinED's `pem.lmdb` (no raw counts,
+`scripts/build_pem.py`); ReFinED's `generate_pem.py` builds them from Wikipedia hyperlink counts
+plus Wikidata labels and aliases, titles, redirects and AIDA means. So each anchor's own link is
+probably counted in its prior. The gold is the top-prior candidate for 90.2-90.7% of the anchor
+mentions against 75.1% of AIDA train's (`scripts/anchor_prior_stats.py` over the cached feature
+tables); the gap may come from the domain (Wikipedia links favour the dominant sense, and the
+capitalised-only filter keeps head entities) and/or from the in-sample prior, not separated here.
+Details and per-seed numbers: `docs/spikes/2026-12-14-anchor-training.md`. The experiment key
+`extra_train` stays.
 
 Reopen if: an anchor corpus with whole documents (every link of a page or paragraph, so the
 collective features see context) is available; the anchors' prior can be made out-of-sample
 (a `pem` without the anchors used for training, or the anchor rows' own link subtracted); a
 learned collective model needs pretraining data (#156); or a selection split other than testa
 (an out-of-domain one) is adopted.
+
+## 2026-12-14: A delta goes through the same predicate mapping as ingest
+
+Status: active
+
+Finding (#147): the project's `predicates` and `language` were applied only at ingest
+(`project/sources.py`), so a delta stored its triples as written. On the toy KB,
+`<Clube> rdfs:subClassOf <Pessoa>` reported `added_triples: 1` and left `types` unchanged, and
+removing `<Clube> rdfs:subClassOf <Organizacao>` changed nothing. Every other mapping was skipped
+too: renamed label, alias, type, redirect and disambiguation predicates, `exclude` (an excluded
+predicate in the relation namespace became a graph edge), the language filter (an `@en` label
+reached `labels` in the `pt` toy project) and the drop of non-text literals. Wikidata KBs had the
+same gap: a delta `P31`/`P279` triple became a graph edge, not a type fact.
+
+Now the mapping lives in `kb/mapping.py` and the KB `Config` carries it (`predicates`); ingest and
+`apply_delta` build their SQL from the same function. A project KB gets it from the project config,
+`WIKIDATA` maps `P31`/`P279` to `rdf:type`. Ingest stores the config in the KB (table `kb_meta`),
+and a KB opened with the default `Config()` reads it back, so `lince delta --kb <project kb>`, the
+`--kb` server and experiments apply the project's namespaces and mapping too; a KB ingested before
+this change has no row and keeps its delta triples as written. Persisting was chosen over refusing
+such deltas: it is one row written where the config is known, and every caller gets it.
+
+Added triples are renamed and filtered; description literals stay in the delta (in the configured
+language) because the version log keeps them for the dense refresh. Removed triples are renamed,
+and text literals in another language are dropped: labels match on (entity, kind, label) without a
+language, so removing `"Madrid"@en` would otherwise delete the stored `"Madrid"@pt`. Other
+filters are not applied to removals, so a removal can still delete any row that matches. Because the
+KB keeps no source predicate, removing a subclass triple deletes the type row even when the source
+also states the same pair with `rdf:type`, as it would with two label predicates mapping to one
+label row.
+
+Evidence: `tests/test_incremental_refresh.py::test_a_subclass_delta_is_stored_as_a_type_fact_like_ingest`
+adds the subclass triple (the fine-type refresh republishes the 40 clubs with `Pessoa`) and removes
+the `Organizacao` one (the 40 clubs lose it); `test_a_delta_keeps_only_labels_in_the_project_language`
+and `tests/test_kb_delta.py::test_delta_applies_the_ingest_predicate_mapping` cover the other
+mappings and `WIKIDATA`; `test_removing_a_label_in_another_language_keeps_the_stored_one` and
+`test_a_bare_kb_path_gets_the_mapping_the_kb_was_built_with` cover removals and `lince delta --kb`; `tests/test_rust_engine.py::test_rust_matches_python_after_a_subclass_delta`
+checks that both engines score the same after the refresh. All failed before the fix. No stored KB
+needs migrating: `data/kb/wd5m.duckdb` is at version 0 with no delta log.
+
+Reopen if: the KB starts keeping source predicates (then a removal could spare a pair another
+triple still states), or a source needs a mapping that ingest applies outside `kb/mapping.py`.
+
 ## 2026-12-14: Annotation limits are checked before the costly parsing, on every route
 
 Status: active

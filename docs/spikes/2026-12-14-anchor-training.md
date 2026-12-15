@@ -2,8 +2,9 @@
 
 Question: does adding Wikipedia anchor mentions to AIDA train improve config D's ranker (issue #4)?
 Answer: no. With 18k or 180k anchors the ranker loses about 0.5 points on testa, so the selection
-rule keeps the base; testb moves the same way (-0.3). The anchors' prior is in-sample (the KB's
-`pem` comes from Wikipedia anchors), so the answer holds for anchors as extracted here. Status:
+rule keeps the base; testb moves the same way (-0.3). The anchors' prior is probably in-sample
+(the KB's `pem` is derived from Wikipedia links), so the answer holds for anchors as extracted
+here. Status:
 done, null-to-negative, not adopted. Date 2026-12-14.
 
 ## Setup
@@ -38,10 +39,14 @@ done, null-to-negative, not adopted. Date 2026-12-14.
   and `pem.lmdb` are derived from Wikipedia (CC BY-SA) and Wikidata (CC0), and the ReFinED data
   licence was not confirmed (`docs/spikes/2026-12-08-aida-prior-ranker.md`). Nothing is
   redistributed: the corpora stay in ignored `.tmp/`.
-- Prior: the KB's `pem` table comes from ReFinED's `pem.lmdb`, mention counts from Wikipedia
-  anchors (`scripts/build_pem.py`, `load_pem` in `src/lince/kb/ingest.py`). The BLINK rows are
-  anchors from Wikipedia too, so each anchor row's own link is very likely counted in its prior;
-  AIDA's news mentions are not.
+- Prior: the KB's `pem` table holds probabilities p(e|m) from ReFinED's `pem.lmdb`, not counts
+  ("No raw counts exist in the source", `scripts/build_pem.py`; loaded by `load_pem` in
+  `src/lince/kb/ingest.py`). ReFinED's `src/refined/offline_data_generation/generate_pem.py`
+  (`build_pem_lookup`) adds 1 per occurrence from Wikidata labels and aliases, Wikipedia
+  hyperlinks (`hyperlinks_clean` of its aligned Wikipedia dump), page titles, redirects and AIDA
+  means, then normalises per surface form. The BLINK rows are Wikipedia links too, from another
+  dump, so each anchor row's own link is probably counted in its prior; AIDA's news mentions are
+  not. Not checked row by row.
 - Protocol and selection rule posted on the issue before the run
   (https://github.com/dnasc/lince/issues/4#issuecomment-7717512549): a variant replaces the base
   only if its mean testa is at least 0.30 points above the base's; testb, KORE50 and Reuters-128
@@ -84,17 +89,32 @@ anchors_180k testa 91.55 ± 0.08 (-0.51), testb 89.79 ± 0.02 (-0.33).
 4. Ten times more anchors cost 9x the extraction of the 1x corpus (355 s against 39 s, run log)
    and 4.6 to 12.7x the base's fit time (`seconds` per run in `results.json`: base 10.2 and
    16.9 s, anchors_180k 129.8 and 78.1 s), and change testa by +0.04 over the 1x corpus.
-5. The prior is far more often right on the anchor rows. From the cached feature tables (no new
-   extraction; `.tmp/featcache/*.pkl`, column `prior`), among mentions whose gold is among the
-   candidates, the gold is the top-prior candidate in 75.1% of AIDA train (13,462 of 17,927),
-   70.7% of testa (3,282 of 4,643), 70.4% of testb (3,046 of 4,325), but 90.7% of the 18k
-   anchors (16,103 of 17,760) and 90.2% of the 180k (159,976 of 177,282). The anchor rows teach
-   the trees to trust the prior more than AIDA warrants, consistent with the in-sample prior
-   above (the size of the in-sample share itself is not measured).
-6. Entity overlap with the test golds (same tables, golds of mentions that have candidates): of testa's 1,638 gold
-   entities, 440 (26.9%) are also gold in the 18k anchors and 831 (50.7%) in the 180k; testb
-   1,534: 438 (28.6%) and 862 (56.2%). For reference, AIDA train covers 58.0% of testa's and
-   42.6% of testb's gold entities. The anchors share entities, not text, with the test splits.
+5. The prior is far more often right on the anchor rows. Computed from the cached feature tables
+   of the run, no KB and no new extraction:
+
+   ```
+   .venv/bin/python -I scripts/anchor_prior_stats.py \
+       train=.tmp/featcache/train_9adc1a97d6462428.pkl \
+       testa=.tmp/featcache/testa_e413b66c679a20de.pkl \
+       testb=.tmp/featcache/testb_edc14a790d7942fc.pkl \
+       anchors_18k=.tmp/featcache/anchors_18000.jsonl_9d53578b7db59d18.pkl \
+       anchors_180k=.tmp/featcache/anchors_180000.jsonl_6e33555b53569461.pkl
+   ```
+
+   "Gold among candidates": the mention has a row with label 1. "Top prior": that row has the
+   highest `prior` column of the mention (first row on ties). The denominator is the mentions
+   with the gold among the candidates. Among them, the gold is the top-prior candidate in 75.1%
+   of AIDA train (13,462 of 17,927), 70.7% of testa (3,282 of 4,643), 70.4% of testb (3,046 of
+   4,325), but 90.7% of the 18k anchors (16,103 of 17,760) and 90.2% of the 180k (159,976 of
+   177,282). The anchor rows reward trusting the prior more than AIDA's rows do. The gap may
+   come from the domain (Wikipedia links favour an entity's dominant sense, and the
+   capitalised-only filter keeps head entities) and/or from the probably in-sample prior; the
+   two are not separated here.
+6. Entity overlap with the test golds (same script, golds of mentions that have candidates): of
+   testa's 1,638 gold entities, 440 (26.9%) are also gold in the 18k anchors and 831 (50.7%) in
+   the 180k; of testb's 1,534, 438 (28.6%) and 862 (56.2%). For reference, AIDA train covers
+   950 (58.0%) of testa's and 653 (42.6%) of testb's. The anchors share entities, not text, with
+   the test splits.
 
 ## Guessed (not measured)
 
@@ -102,8 +122,8 @@ anchors_180k testa 91.55 ± 0.08 (-0.51), testb 89.79 ± 0.02 (-0.33).
   PageRank, PPR, GNN and KGE coherence) carry no signal on their rows, while that group is what
   config D gains most from (-4.8 testb without the graph group, `experiments/ablation_d`). The
   extra rows push the trees toward local features that AIDA's own rows already cover.
-- Part of the loss comes from the prior confound (item 5): with a prior that is not in-sample
-  for the anchors, the rows would carry more hard cases. Not separated here.
+- Part of the loss comes from the prior gap (item 5): with an out-of-sample prior, or anchors
+  sampled toward ambiguous mentions, the rows would carry more hard cases. Not separated here.
 - The KORE50 gain matches KORE50's design (ambiguous short sentences, little context), the
   setting the anchor rows resemble; with 141 mentions it is a hypothesis, not a result.
 
