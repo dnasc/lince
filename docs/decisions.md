@@ -9,17 +9,21 @@ Open work never lives here; it lives in issues.
 
 Status: active
 
-Finding (#4): appending BLINK Wikipedia anchors (one mention per document, no NER tag) to AIDA
-train lowers config D's testa accuracy, so the rule fixed beforehand (adopt only at +0.30 testa)
+Finding (#4), for anchors as extracted here (one mention per document, no NER tag, with an
+in-sample prior: the KB's `pem` counts Wikipedia anchors, so each anchor's prior includes its own
+link): appending BLINK Wikipedia anchors to AIDA train lowers config D's testa accuracy, so the rule fixed beforehand (adopt only at +0.30 testa)
 keeps the base. `lince experiment experiments/anchor_training.yaml`, seeds 0 and 1: base testa
 92.07, testb 90.11; 18k anchors testa 91.51 (-0.55), testb 89.75 (-0.36); 180k anchors testa
 91.55 (-0.51), testb 89.79 (-0.33). KORE50 rose (+2.48, +4.26 on 141 mentions), a report split
-that did not take part in the choice. Details and per-seed numbers:
+that did not take part in the choice. The gold is the top-prior candidate for 90.2-90.7% of the
+anchor mentions against 75.1% of AIDA train's (cached feature tables). Details and per-seed numbers:
 `docs/spikes/2026-12-14-anchor-training.md`. The experiment key `extra_train` stays.
 
 Reopen if: an anchor corpus with whole documents (every link of a page or paragraph, so the
-collective features see context) is available, or a learned collective model needs
-pretraining data; or a selection split other than testa (an out-of-domain one) is adopted.
+collective features see context) is available; the anchors' prior can be made out-of-sample
+(a `pem` without the anchors used for training, or the anchor rows' own link subtracted); a
+learned collective model needs pretraining data (#156); or a selection split other than testa
+(an out-of-domain one) is adopted.
 
 ## 2026-12-14: The DBpedia profile needs derived altLabels and transitive types
 

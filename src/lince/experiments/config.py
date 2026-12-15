@@ -91,7 +91,7 @@ class VariantSpec(_Spec):
     prune_oof: str | None = (
         None  # fold prune models for the train split (scripts/train_prune_oof.py)
     )
-    extra_train: Names = ()  # corpora whose rows are appended to the train split's (issue #4)
+    extra_train: Names = ()  # corpora whose rows are appended to the train split's
 
     @model_validator(mode="before")
     @classmethod

@@ -1,4 +1,4 @@
-"""``extra_train``: corpora whose rows are appended to the train split for one variant (issue #4)."""
+"""``extra_train``: corpora whose rows are appended to the train split for one variant."""
 
 import json
 from pathlib import Path

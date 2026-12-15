@@ -2,12 +2,13 @@
 
 Question: does adding Wikipedia anchor mentions to AIDA train improve config D's ranker (issue #4)?
 Answer: no. With 18k or 180k anchors the ranker loses about 0.5 points on testa, so the selection
-rule keeps the base; testb moves the same way (-0.3). Status: done, null-to-negative, not adopted.
-Date 2026-12-14.
+rule keeps the base; testb moves the same way (-0.3). The anchors' prior is in-sample (the KB's
+`pem` comes from Wikipedia anchors), so the answer holds for anchors as extracted here. Status:
+done, null-to-negative, not adopted. Date 2026-12-14.
 
 ## Setup
 
-- Code: branch `exp/anchor-training` (base `70085ac`); the run is
+- Code: branch `test/anchor-training` (base `70085ac`); the run is
   `lince experiment experiments/anchor_training.yaml`, results in
   `experiments/anchor_training/results.md` and `results.json`.
 - Model: config D (`data/kb/ranker_combo_D_s0.cbm` settings, 52 columns), YetiRank, 1500
@@ -33,6 +34,14 @@ Date 2026-12-14.
   only mentions that start with an upper-case letter (about 75% of the rows in shard 0), at most
   50 per entity, seed 0. 18,000 anchors over 14,704 entities, 180,000 over 109,658
   (`.tmp/anchors/anchors_stats.json`, not tracked). Peak RSS 3.6 GB, 17 s.
+- Data terms: BLINK's training data is Wikipedia text (CC BY-SA); ReFinED's `qcode_to_wiki.lmdb`
+  and `pem.lmdb` are derived from Wikipedia (CC BY-SA) and Wikidata (CC0), and the ReFinED data
+  licence was not confirmed (`docs/spikes/2026-12-08-aida-prior-ranker.md`). Nothing is
+  redistributed: the corpora stay in ignored `.tmp/`.
+- Prior: the KB's `pem` table comes from ReFinED's `pem.lmdb`, mention counts from Wikipedia
+  anchors (`scripts/build_pem.py`, `load_pem` in `src/lince/kb/ingest.py`). The BLINK rows are
+  anchors from Wikipedia too, so each anchor row's own link is very likely counted in its prior;
+  AIDA's news mentions are not.
 - Protocol and selection rule posted on the issue before the run
   (https://github.com/dnasc/lince/issues/4#issuecomment-7717512549): a variant replaces the base
   only if its mean testa is at least 0.30 points above the base's; testb, KORE50 and Reuters-128
@@ -43,6 +52,11 @@ Date 2026-12-14.
 Extraction (log of the run): AIDA train 158,911 rows (18,151 in-KB mentions); anchors 18k
 87,847 rows (17,760 mentions with the gold among the candidates, 98.7%), 39 s; anchors 180k
 842,707 rows (177,282, 98.5%), 355 s. Whole run 702 s, peak RSS 5.3 GB.
+
+After the run, `results.md` and `results.json` were rewritten from the run cache at commit
+`183735d` so they name the commit holding the code: their `created`, `seconds` (0.5) and
+`cache` (8 hits) fields describe that rewrite, not the run. The per-run fields (accuracy,
+`best_iteration`, `seconds`, `train_rows`) are the original run's, read back from the cache.
 
 In-KB accuracy (points) per seed, from `experiments/anchor_training/results.json`:
 
@@ -67,8 +81,20 @@ anchors_180k testa 91.55 ± 0.08 (-0.51), testb 89.79 ± 0.02 (-0.33).
 3. KORE50 rises (+2.48 and +4.26 points, that is +3.5 and +6 of 141 mentions) and Reuters-128 is
    flat or lower (-0.73, +0.00). These are report splits: they were not used to choose and do not
    change the decision.
-4. Ten times more anchors cost 9x the extraction of the 1x corpus (355 s against 39 s) and 5 to
-   13x the base's fit time, and change testa by +0.04 over the 1x corpus.
+4. Ten times more anchors cost 9x the extraction of the 1x corpus (355 s against 39 s, run log)
+   and 4.6 to 12.7x the base's fit time (`seconds` per run in `results.json`: base 10.2 and
+   16.9 s, anchors_180k 129.8 and 78.1 s), and change testa by +0.04 over the 1x corpus.
+5. The prior is far more often right on the anchor rows. From the cached feature tables (no new
+   extraction; `.tmp/featcache/*.pkl`, column `prior`), among mentions whose gold is among the
+   candidates, the gold is the top-prior candidate in 75.1% of AIDA train (13,462 of 17,927),
+   70.7% of testa (3,282 of 4,643), 70.4% of testb (3,046 of 4,325), but 90.7% of the 18k
+   anchors (16,103 of 17,760) and 90.2% of the 180k (159,976 of 177,282). The anchor rows teach
+   the trees to trust the prior more than AIDA warrants, consistent with the in-sample prior
+   above (the size of the in-sample share itself is not measured).
+6. Entity overlap with the test golds (same tables, golds of mentions that have candidates): of testa's 1,638 gold
+   entities, 440 (26.9%) are also gold in the 18k anchors and 831 (50.7%) in the 180k; testb
+   1,534: 438 (28.6%) and 862 (56.2%). For reference, AIDA train covers 58.0% of testa's and
+   42.6% of testb's gold entities. The anchors share entities, not text, with the test splits.
 
 ## Guessed (not measured)
 
@@ -76,8 +102,8 @@ anchors_180k testa 91.55 ± 0.08 (-0.51), testb 89.79 ± 0.02 (-0.33).
   PageRank, PPR, GNN and KGE coherence) carry no signal on their rows, while that group is what
   config D gains most from (-4.8 testb without the graph group, `experiments/ablation_d`). The
   extra rows push the trees toward local features that AIDA's own rows already cover.
-- Anchor gold sits among the candidates 98.5% of the time (measured); that it is mostly the
-  prior's top candidate, so the rows add few hard cases, is `unverified`.
+- Part of the loss comes from the prior confound (item 5): with a prior that is not in-sample
+  for the anchors, the rows would carry more hard cases. Not separated here.
 - The KORE50 gain matches KORE50's design (ambiguous short sentences, little context), the
   setting the anchor rows resemble; with 141 mentions it is a hypothesis, not a result.
 
@@ -85,3 +111,8 @@ anchors_180k testa 91.55 ± 0.08 (-0.51), testb 89.79 ± 0.02 (-0.33).
 
 Recorded in `docs/decisions.md`, 2026-12-14, "Wikipedia anchor mentions are not added to the
 ranker's training data". The `extra_train` key stays for a future corpus with whole documents.
+
+## Follow-up issues
+
+- #156: re-test the MLP and attention scorers with anchor training data (the other half of #4,
+  not run here).
