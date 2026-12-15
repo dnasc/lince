@@ -52,12 +52,12 @@ def trained(project, tmp_path_factory) -> Project:
 
 def test_manifest_and_idempotent_rebuild(project):
     m = project.manifest
-    assert m["schema"] == 1 and len(m["config_hash"]) == 64
-    assert m["kb"]["stats"]["entities"] > 250
+    assert m.schema_version == 1 and m.config_hash and len(m.config_hash) == 64
+    assert m.kb.stats["entities"] > 250
     assert {"dense", "coarse_types", "fine_types", "fastrp", "graph_aux", "descriptions"} <= set(
-        m["artefacts"]
+        m.artefacts
     )
-    assert m["artefacts"]["dense"]["model"] == "hash:256"
+    assert m.artefacts["dense"].model == "hash:256"
     assert (project.root / "config.json").exists()
     # language filter: the @en label of São Paulo is not a label in the KB
     kb = project.kb()
@@ -96,7 +96,7 @@ def test_train_writes_cards_and_fast_beats_classic(trained):
     for name in ("prune", "ranker"):
         card = trained.model_card(name)
         assert card["features"] and card["train"]["corpus"]["docs"] == 140
-        assert card["project"]["config_hash"] == trained.manifest["config_hash"]
+        assert card["project"]["config_hash"] == trained.manifest.config_hash
     assert trained.model_card("ranker")["train"]["prior_crossfit_folds"] == 2
     assert trained.missing("fast") == []
     test = TOY / "corpus" / "test.jsonl"

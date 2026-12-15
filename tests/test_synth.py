@@ -27,7 +27,9 @@ def test_generated_files_are_seeded_and_build_as_a_project(tmp_path: Path) -> No
         "fastrp",
         "graph_aux",
     }
-    assert sum(project.manifest["artefacts"]["coarse_types"]["counts"].values()) == params.entities
+    assert (
+        sum((project.manifest.artefacts["coarse_types"].counts or {}).values()) == params.entities
+    )
     seen = set()
     for split in ("train", "dev", "test"):
         docs = list(read_jsonl(first / f"{split}.jsonl"))

@@ -16,14 +16,8 @@ from pathlib import Path
 from lince.kb.schema import Config
 from lince.kb.store import KnowledgeBase
 from lince.project.config import ARTEFACTS, ProjectConfig, config_hash, load_config
-from lince.project.project import (
-    Project,
-    artefact_path,
-    built_version,
-    core_fingerprint,
-    now,
-    write_manifest,
-)
+from lince.project.manifest import Manifest
+from lince.project.project import Project, artefact_path, core_fingerprint
 from lince.project.sources import (
     description_literals,
     expand_files,
@@ -59,40 +53,31 @@ class Builder:
         self.steps: list[Step] = []
         root.mkdir(parents=True, exist_ok=True)
         mf = root / "manifest.json"
-        self.manifest = json.loads(mf.read_text()) if mf.exists() else {}
+        self.manifest = Manifest.read(mf) if mf.exists() else Manifest()
 
     def path(self, name: str) -> Path:
         return artefact_path(self.root, name)
 
     def _save(self) -> None:
-        self.manifest.update(
-            schema=SCHEMA_VERSION, config=self.cfg.as_json(), config_hash=config_hash(self.cfg)
-        )
-        write_manifest(self.root, self.manifest)
+        self.manifest.stamp_config(self.cfg.as_json(), config_hash(self.cfg), SCHEMA_VERSION)
+        self.manifest.write(self.root)
         (self.root / "config.json").write_text(
             json.dumps(self.cfg.as_json(), indent=1, ensure_ascii=False)
         )
 
     def _fresh(self, name: str, params: dict, kb_fp: dict | None) -> bool:
-        a = self.manifest.get("artefacts", {}).get(name)
+        a = self.manifest.artefacts.get(name)
         return bool(
             a
-            and a.get("params") == params
-            and (kb_fp is None or a.get("kb") == kb_fp)
-            and (self.root / a["path"].split("#")[0]).exists()
+            and a.params == params
+            and (kb_fp is None or a.kb == kb_fp)
+            and (self.root / a.path.split("#")[0]).exists()
         )
 
     def _record(
         self, name: str, path: str, params: dict, kb_fp: dict | None, summary: str, **extra
     ) -> None:
-        self.manifest.setdefault("artefacts", {})[name] = {
-            "path": path,
-            "params": params,
-            "kb": kb_fp,
-            "summary": summary,
-            "built": now(),
-            **extra,
-        }
+        self.manifest.record_artefact(name, path, params, kb_fp, summary, **extra)
         self._save()
 
     def run(self, force: bool = False, only: list[str] | None = None) -> list[Step]:
@@ -115,25 +100,19 @@ class Builder:
                     status, detail = "unavailable", str(exc)
                 self.steps.append(Step(name, status, round(time.time() - t0, 1), detail))
                 self.log(f"[{name}] {status}{': ' + detail if detail else ''}")
-            if not self.manifest.get("prior"):
+            if self.manifest.prior is None:
                 self._alias_prior(kb)
             rebuilt = only is None and all(
                 s.status != "skipped" for s in self.steps if s.name not in ("kb", "descriptions")
             )
-            if rebuilt or "refresh" not in self.manifest:
-                self._record_full_build()
+            if rebuilt or self.manifest.refresh is None:
+                # A partial rebuild of a refreshed project keeps the older full version: the
+                # artefacts it skipped still carry their approximations.
+                self.manifest.record_full_build()
         finally:
             kb.close()
         self._save()
         return self.steps
-
-    def _record_full_build(self) -> None:
-        """The KB version the artefacts were built for, from which ``stale_fraction`` counts.
-
-        A partial rebuild of a refreshed project keeps the older one: the artefacts it skipped
-        still carry their approximations."""
-        at = built_version(self.manifest)
-        self.manifest["refresh"] = {"version": at, "mode": "build", "full_version": at}
 
     def _kb_config(self) -> Config:
         return kb_config(self.cfg)
@@ -148,8 +127,8 @@ class Builder:
             "sources": [file_id(f) for f in files],
         }
         kb_path = self.root / "kb" / "kb.duckdb"
-        prev = self.manifest.get("kb")
-        if prev and prev.get("params") == params and kb_path.exists() and not force:
+        prev = self.manifest.kb
+        if prev and prev.params == params and kb_path.exists() and not force:
             self.log("[kb] skipped: sources and config unchanged")
             self.steps.append(Step("kb", "skipped"))
             return KnowledgeBase(kb_path, self._kb_config())
@@ -175,22 +154,14 @@ class Builder:
             shutil.move(
                 str(self.root / "models"), str(self.root / f"models.stale-{int(time.time())}")
             )
-        for k in ("artefacts", "prior", "models", "kb", "refresh"):
-            self.manifest.pop(k, None)
+        self.manifest.invalidate()
 
     def _record_kb(self, kb: KnowledgeBase, params: dict, stats: dict, t0: float) -> None:
         if stats["entities"] == 0 or stats.get("labels", 0) == 0:
             self.log(
                 "[kb] WARNING: no labels were loaded: check predicates.label and kb.entity_namespace"
             )
-        self.manifest["kb"] = {
-            "path": "kb/kb.duckdb",
-            "params": params,
-            "stats": stats,
-            "fingerprint": kb.fingerprint(),
-            "built": now(),
-            "seconds": round(time.time() - t0, 1),
-        }
+        self.manifest.record_kb(params, stats, kb.fingerprint(), round(time.time() - t0, 1))
         self._save()
         self.steps.append(Step("kb", "built", round(time.time() - t0, 1), json.dumps(stats)))
         self.log(f"[kb] built: {stats}")
@@ -227,11 +198,11 @@ class Builder:
         return "built", f"{len(rows)} entities"
 
     def _dense(self, kb, fp, force) -> StepResult:
-        built = self.manifest.get("artefacts", {}).get("descriptions", {})
-        if not (self.root / "descriptions.parquet").exists() or not built.get("rows"):
+        built = self.manifest.artefacts.get("descriptions")
+        if not (self.root / "descriptions.parquet").exists() or not (built and built.rows):
             raise _UnavailableError("needs descriptions")
         enc = self.cfg.encoder
-        params = {"model": enc.model, "max_seq": enc.max_seq, "descriptions": built["built"]}
+        params = {"model": enc.model, "max_seq": enc.max_seq, "descriptions": built.built}
         if not force and self._fresh("dense", params, fp):
             return "skipped", ""
         from lince.artefacts.build import build_dense
@@ -261,11 +232,11 @@ class Builder:
 
         desc = self.path("descriptions")
         base = desc if desc.exists() else None
-        source = self.manifest.get("artefacts", {}).get("descriptions", {})
-        params = {"rule": TEAM_PATTERN, "descriptions": source.get("built")}
+        source = self.manifest.artefacts.get("descriptions")
+        params = {"rule": TEAM_PATTERN, "descriptions": source.built if source else None}
         if not force and self._fresh("team", params, fp):
             return "skipped", ""
-        if not (base and source.get("rows")) and not has_descriptions(kb, base):
+        if not (base and source and source.rows) and not has_descriptions(kb, base):
             raise _UnavailableError("needs descriptions")
         card = build_team_flags(kb, base, self.path("team"))
         summary = f"{card['teams']} team entities"
@@ -349,14 +320,7 @@ class Builder:
 
         aw = self.cfg.prior.alias_weight
         out = load_prior(kb, [], self.path("prior") / "prior.parquet", aw)
-        self.manifest["prior"] = {
-            "sources": [],
-            "alias_weight": aw,
-            "stats": out,
-            "summary": f"aliases only: {out['pairs']} pairs",
-            "corpus_sha256": None,
-            "kb": core_fingerprint(kb),
-        }
+        self.manifest.record_alias_prior(aw, out, core_fingerprint(kb))
         self.log(f"[prior] aliases only: {out['pairs']} (mention, entity) pairs")
 
 
@@ -371,12 +335,12 @@ def build_project(
     cfg, base = load_config(config_path)
     root = Path(out) if out else base / cfg.output
     b = Builder(cfg, base, root.resolve(), log)
-    b.manifest.setdefault("created", now())
     try:
         from importlib.metadata import version
 
-        b.manifest["lince"] = version("lince")
+        lince_version = version("lince")
     except Exception:  # noqa: BLE001
-        b.manifest["lince"] = "unknown"
+        lince_version = "unknown"
+    b.manifest.start_build(lince_version)
     steps = b.run(force, only)
     return Project(root), steps
