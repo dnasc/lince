@@ -216,6 +216,17 @@ def _run_refresher(
     return patch, refresh
 
 
+def _touched_union(had_add: bool, had_remove: bool, deleted: bool) -> str:
+    parts = ["SELECT -1"]
+    if had_add:
+        parts += ["SELECT sid FROM raw_ids", "SELECT oid FROM raw_ids WHERE oid IS NOT NULL"]
+    if had_remove:
+        parts += ["SELECT sid FROM rm", "SELECT oid FROM rm WHERE oid IS NOT NULL"]
+    if deleted:
+        parts.append("SELECT id FROM del_ids")
+    return " UNION ".join(parts)
+
+
 def record_touched(
     c: duckdb.DuckDBPyConnection,
     config: Config,
@@ -228,16 +239,9 @@ def record_touched(
 
     A sentinel row (-1) marks a version as recorded, so an offline refresh can tell a delta
     that touched nothing from one that predates this log."""
-    parts = ["SELECT -1"]
-    if had_add:
-        parts += ["SELECT sid FROM raw_ids", "SELECT oid FROM raw_ids WHERE oid IS NOT NULL"]
-    if had_remove:
-        parts += ["SELECT sid FROM rm", "SELECT oid FROM rm WHERE oid IS NOT NULL"]
-    if deleted:
-        parts.append("SELECT id FROM del_ids")
     c.execute(
         "INSERT INTO delta_touched SELECT DISTINCT ?, e FROM ("  # noqa: S608 (constant fragments only)
-        + " UNION ".join(parts)
+        + _touched_union(had_add, had_remove, deleted)
         + ") t(e)",
         [version],
     )
