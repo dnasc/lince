@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from bench import kb_lock as bench_lock
 
 from tests import kb_lock
 
@@ -60,7 +61,36 @@ def test_a_wrapper_holding_the_lock_counts_as_ours(tmp_path):
     assert out.stdout.split() == ["True", "None"], out.stderr
 
 
-def test_the_lock_is_the_main_checkouts(monkeypatch):
+def git(*args: str, cwd: Path) -> None:
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)  # noqa: S607 (PATH tool, no shell)
+
+
+def test_a_worktree_resolves_the_main_checkouts_lock(tmp_path, monkeypatch):
+    monkeypatch.delenv("LINCE_KB_LOCK", raising=False)
+    main = tmp_path / "main"
+    main.mkdir()
+    git("init", "-q", cwd=main)
+    git(
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "x",
+        cwd=main,
+    )
+    git("worktree", "add", "-q", "-b", "w", ".worktrees/w", cwd=main)
+    inside = main / ".worktrees" / "w" / "bench"
+    inside.mkdir()
+    assert bench_lock.lock_path(inside) == main.resolve() / ".tmp" / "kb.lock"
+    monkeypatch.setenv("LINCE_KB_LOCK", "/elsewhere/kb.lock")
+    assert bench_lock.lock_path(inside) == Path("/elsewhere/kb.lock")
+
+
+def test_this_checkouts_lock_is_the_main_checkouts(monkeypatch):
     monkeypatch.delenv("LINCE_KB_LOCK", raising=False)
     common = subprocess.run(
         ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],  # noqa: S607 (PATH tool, no shell)
@@ -69,10 +99,8 @@ def test_the_lock_is_the_main_checkouts(monkeypatch):
         text=True,
         check=True,
     ).stdout.strip()
-    assert kb_lock.lock_path() == Path(common).parent / ".tmp" / "kb.lock"
-    assert ".worktrees" not in kb_lock.lock_path().parts
-    monkeypatch.setenv("LINCE_KB_LOCK", "/elsewhere/kb.lock")
-    assert kb_lock.lock_path() == Path("/elsewhere/kb.lock")
+    assert bench_lock.lock_path() == Path(common).parent / ".tmp" / "kb.lock"
+    assert ".worktrees" not in bench_lock.lock_path().parts
 
 
 @pytest.mark.parametrize(("level", "refused"), [("1\n", False), ("2\n", True), ("4\n", True)])
@@ -104,7 +132,7 @@ def test_without_git_the_paths_ask_for_overrides(monkeypatch):
     monkeypatch.delenv("LINCE_KB_LOCK", raising=False)
     monkeypatch.delenv("LINCE_DATA_ROOT", raising=False)
     monkeypatch.setattr(kb_lock.subprocess, "run", no_git)
-    for resolve in (kb_lock.lock_path, kb_lock.data_root):
+    for resolve in (bench_lock.lock_path, kb_lock.data_root):
         with pytest.raises(LookupError, match="set LINCE_KB_LOCK and LINCE_DATA_ROOT"):
             resolve()
     monkeypatch.setenv("LINCE_DATA_ROOT", "/elsewhere")

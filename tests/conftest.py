@@ -3,6 +3,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from bench.kb_lock import lock_path
 
 from tests import kb_lock
 
@@ -25,7 +26,7 @@ def real_kb_db() -> Iterator[Path]:
     """The main checkout's ``data/kb/wd5m.duckdb``, with the KB lock held (or held for us by a
     wrapper) for the session."""
     try:
-        db, lock = kb_lock.data_root() / REAL_KB, kb_lock.lock_path()
+        db, lock = kb_lock.data_root() / REAL_KB, lock_path()
     except LookupError as exc:
         kb_lock.refuse(str(exc))
     if not db.exists():
