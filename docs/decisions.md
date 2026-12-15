@@ -5,6 +5,50 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-14: `POST /disambiguate/nif` follows GERBIL: UTF-16 offsets, a URI for every phrase
+
+Status: active
+
+#72. GERBIL's NIF annotator client (`NIFBasedAnnotatorWebservice`, dice-group/gerbil) posts one
+document as Turtle with `Content-Type: application/x-turtle;charset=UTF-8` and parses the answer
+as Turtle; its wiki ("How to create a NIF based web service", "D2KB", "Document Markings in
+gerbil.nif.transfer") sets the rest of the contract:
+
+- Offsets are Java `String` positions, UTF-16 code units, not the code points the JSON routes and
+  `read_nif` use. The route converts them, rejects an offset inside a surrogate pair with `400`,
+  and never rewrites the input literals, so the answer carries the offsets GERBIL sent. The two
+  counts differ only for characters outside the Basic Multilingual Plane (emoji, some CJK).
+- The answer is the request graph with one `itsrdf:taIdentRef` per phrase, replacing any sent.
+  The D2KB page warns that a phrase without a URI "might be counted as an error" and asks for a URI
+  outside the KB namespace; a mention lince leaves unlinked gets
+  `http://aksw.org/notInWiki/<anchor>`, the namespace GERBIL corpora use for NIL gold
+  (`scripts/prepare_ood_corpora.py` reads it as NIL).
+- A separate route, not content negotiation on `/disambiguate`, keeps that route's JSON schema and
+  OpenAPI contract unchanged.
+
+The route has its own byte cap, `LINCE_NIF_MAX_BYTES` (default 2 MiB), checked while the body is
+read and before rdflib sees it; then the caps of the other annotation routes apply: contexts
+(`LINCE_BATCH_MAX_DOCS`), characters (`LINCE_BATCH_MAX_CHARS`) and phrases per context
+(`LINCE_MAX_MENTIONS`), after the graph is parsed. Parsing is what the post-parse caps cannot
+avoid: with only the 16 MiB body cap, a 14.2 MB request with 60,000 phrases (scratch script, two
+runs) took 3.53 s and grew the peak RSS by 414 MiB before its `413`, against 0.1 s and 148 MiB for a
+16.6 MB JSON request ("Annotation limits are checked before the costly parsing"). At the 2 MiB cap the worst request the script builds, 2.09 MB
+with 9,401 phrases in one context, took 0.56 to 0.58 s and +55 MiB (three runs). The same writer
+puts a 5,000-character document with 160 phrases (the mention cap) in 38.6 KB. rdflib's Turtle parser fetches nothing
+and has no entity expansion; nesting past the recursion limit is a `400`.
+
+Other choices, held by `tests/test_nif_api.py`:
+
+- Relative IRIs are refused with `400`, not resolved against a made-up base, so every IRI in the
+  answer is one the client sent. A phrase without `nif:beginIndex` or `nif:endIndex`, or with an
+  overlapping or empty span, fails the whole request with `400`: GERBIL would otherwise count the
+  missing answer as an error without saying why.
+- Answers carry `; charset=utf-8` for both content types: Starlette adds a charset to `text/*`
+  only, and a Java client may read `application/x-turtle` without one as ISO-8859-1.
+
+Reopen if: a GERBIL corpus document needs more than 2 MiB, the route serves untrusted clients at a
+rate where 0.6 s of parsing per request matters, or GERBIL changes its offset unit.
+
 ## 2026-12-14: A delta goes through the same predicate mapping as ingest
 
 Status: active
@@ -46,6 +90,7 @@ needs migrating: `data/kb/wd5m.duckdb` is at version 0 with no delta log.
 
 Reopen if: the KB starts keeping source predicates (then a removal could spare a pair another
 triple still states), or a source needs a mapping that ingest applies outside `kb/mapping.py`.
+
 ## 2026-12-14: Annotation limits are checked before the costly parsing, on every route
 
 Status: active
