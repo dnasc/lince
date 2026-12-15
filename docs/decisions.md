@@ -5,6 +5,38 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-14: `POST /disambiguate/nif` follows GERBIL: UTF-16 offsets, a URI for every phrase
+
+Status: active
+
+#72. GERBIL's NIF annotator client (`NIFBasedAnnotatorWebservice`, dice-group/gerbil) posts one
+document as Turtle with `Content-Type: application/x-turtle;charset=UTF-8` and parses the answer
+as Turtle; its wiki ("How to create a NIF based web service", "D2KB", "Document Markings in
+gerbil.nif.transfer") sets the rest of the contract:
+
+- Offsets are Java `String` positions, UTF-16 code units, not the code points the JSON routes and
+  `read_nif` use. The route converts them, rejects an offset inside a surrogate pair with `400`,
+  and never rewrites the input literals, so the answer carries the offsets GERBIL sent. The two
+  counts differ only for characters outside the Basic Multilingual Plane (emoji, some CJK).
+- The answer is the request graph with one `itsrdf:taIdentRef` per phrase, replacing any sent.
+  The D2KB page warns that a phrase without a URI "might be counted as an error" and asks for a URI
+  outside the KB namespace; a mention lince leaves unlinked gets
+  `http://aksw.org/notInWiki/<anchor>`, the namespace GERBIL corpora use for NIL gold
+  (`scripts/prepare_ood_corpora.py` reads it as NIL).
+- A separate route, not content negotiation on `/disambiguate`, keeps that route's JSON schema and
+  OpenAPI contract unchanged.
+
+The caps of the other annotation routes apply: the body cap before parsing, then contexts
+(`LINCE_BATCH_MAX_DOCS`), characters (`LINCE_BATCH_MAX_CHARS`) and phrases per context
+(`LINCE_MAX_MENTIONS`) after rdflib has parsed the graph. Parsing is the cost the caps do not
+avoid: a 14.2 MB request with 60,000 phrases (scratch script, two runs) took 3.53 s and grew the
+peak RSS by 414 MiB in `parse_request` before its `413`, against 0.1 s and 148 MiB for a 16.6 MB
+JSON request (entry above). rdflib's Turtle parser fetches nothing and has no entity expansion;
+nesting past the recursion limit is a `400`.
+
+Reopen if: the route serves clients other than trusted evaluators (then a lower byte cap for NIF,
+or a streaming count of phrases before the graph is built), or GERBIL changes its offset unit.
+
 ## 2026-12-14: Annotation limits are checked before the costly parsing, on every route
 
 Status: active

@@ -26,6 +26,7 @@ from lince.serving.deltas import (
     spec_from_paths,
 )
 from lince.serving.limits import AnnotationBodyLimit, mention_cap
+from lince.serving.nif import NIF_OPENAPI, TURTLE, answer, parse_request, serialize
 
 log = logging.getLogger(__name__)
 
@@ -292,6 +293,53 @@ class _Routes:
             raise HTTPException(400, "only type=agdistis is supported")
         return self.run(DisambiguateIn(text=text))["entities"]
 
+    async def nif(self, request: Request) -> Response:
+        """GERBIL's NIF web-service contract: one or more ``nif:Context`` with ``nif:Phrase``
+        mentions in, the same graph with ``itsrdf:taIdentRef`` on each phrase out."""
+        ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if ctype not in TURTLE:
+            raise HTTPException(415, f"Content-Type must be one of {', '.join(TURTLE)}")
+        raw = await request.body()
+        text, version = await run_in_threadpool(self._nif, raw)
+        return Response(text, media_type=ctype, headers={"X-Lince-KB-Version": str(version)})
+
+    def _nif(self, raw: bytes) -> tuple[str, int]:
+        try:
+            g, contexts = parse_request(raw)
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if not contexts:
+            raise HTTPException(400, "no nif:Context with nif:isString")
+        lim = self.limits
+        if len(contexts) > lim.batch_max_docs:
+            raise HTTPException(
+                413,
+                f"{len(contexts)} contexts; the limit is {lim.batch_max_docs} "
+                "(LINCE_BATCH_MAX_DOCS)",
+            )
+        self.check_chars(sum(len(d.text) for d, _ in contexts))
+        docs = []
+        for d, _ in contexts:
+            try:
+                offsets = [(m.start, m.end) for m in d.mentions]
+                docs.append(
+                    Document.from_offsets(d.text, offsets, d.id, max_mentions=lim.max_mentions)
+                )
+            except MentionLimitError as exc:
+                raise HTTPException(413, f"{d.id}: {exc} (LINCE_MAX_MENTIONS)") from exc
+            except ValueError as exc:
+                raise HTTPException(400, f"{d.id}: {exc}") from exc
+        if self.read_lock is not None:
+            with self.read_lock:
+                version, linked = self._link(docs)
+        else:
+            version, linked = self._link(docs)
+        for doc, (_, nodes), got in zip(docs, contexts, linked, strict=True):
+            if isinstance(got, Exception):
+                raise HTTPException(500, f"{doc.id}: {got}")
+            answer(g, nodes, doc, got)
+        return serialize(g), version
+
     def require_writable(self) -> None:
         if not self.writable:
             raise HTTPException(403, "server is read-only; start it with --writable")
@@ -385,6 +433,7 @@ def create_app(
             }
         },
     )(routes.disambiguate_batch)
+    app.post("/disambiguate/nif", response_class=Response, **NIF_OPENAPI)(routes.nif)
     app.post("/AGDISTIS")(routes.agdistis_compat)
     app.post("/kb/delta")(routes.delta)
     app.get("/kb/jobs/{job_id}")(routes.delta_job)

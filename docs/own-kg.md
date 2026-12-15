@@ -32,7 +32,7 @@ lince prior  build/kg train.jsonl                # p(e|m) from aliases + your co
 lince train  build/kg train.jsonl --dev dev.jsonl
 lince evaluate build/kg test.jsonl --profiles classic,fast
 lince --project build/kg annotate docs.parquet out/   # batch: link pre-marked mentions, partitioned Parquet out
-lince serve --project build/kg --profile fast    # POST /disambiguate, /disambiguate/batch
+lince serve --project build/kg --profile fast    # POST /disambiguate, /disambiguate/batch, /disambiguate/nif
 lince disambiguate --project build/kg --profile classic "<entity>Santos</entity> venceu."
 lince info build/kg                              # manifest summary + which profiles are ready
 ```
@@ -53,6 +53,7 @@ through the Python API. Supply the mentions from a NER model, a dictionary spott
 | `POST /disambiguate` | `{"text": "<entity>Santos</entity> venceu."}` | `{"kb_version", "entities": [{"namedEntity", "start", "offset", "disambiguatedURL", "score"}]}`; `400` for malformed marks |
 | `POST /disambiguate/batch` | `{"documents": [{"id": "a1", "text": "..."}, ...]}` (`id` optional, echoed as given, duplicates allowed; default the position) | `200 {"kb_version", "results": [...]}`, positional (the k-th result is the k-th document): per document `{"id", "kb_version", "entities"}`, or `{"id", "error": {"status", "detail"}}` with the status `/disambiguate` would have answered |
 | `POST /AGDISTIS` | form `text=...&type=agdistis` (the original API) | the `entities` list |
+| `POST /disambiguate/nif` | NIF 2.0 Turtle (`Content-Type: application/x-turtle` or `text/turtle`): `nif:Context` with `nif:isString`, `nif:Phrase` mentions with `nif:referenceContext`, `nif:beginIndex`, `nif:endIndex` | the request graph with one `itsrdf:taIdentRef` per phrase, in the request's content type; `X-Lince-KB-Version` header; `400` malformed Turtle or spans, `415` another content type |
 
 Both JSON routes also accept plain text with a `mentions` array on each document.
 For example, `{"text":"Santos venceu.","mentions":[{"start":0,"end":6}]}`.
@@ -63,6 +64,15 @@ tags or offsets; with offsets the text is literal, so `<entity>` in it is text. 
 or the same status inside a batch result. A body that fails schema validation, such as
 non-integer offsets, gets `422` for the request.
 
+`/disambiguate/nif` is the annotator contract of [GERBIL](https://github.com/dice-group/gerbil/wiki/How-to-create-a-NIF-based-web-service):
+point a GERBIL NIF web-service annotator (D2KB) at it. Its offsets are UTF-16 code units, as in
+Java and GERBIL, not code points; they differ only after a character outside the Basic
+Multilingual Plane, and an offset inside a surrogate pair gets `400`. The answer keeps every
+triple of the request; a mention lince leaves unlinked gets `http://aksw.org/notInWiki/<anchor>`,
+because GERBIL counts a phrase without a URI as an error. Several contexts in one request are
+linked like a batch, but any failing context fails the request. `nif:anchorOf` is not checked
+against the text. Decision: `docs/decisions.md`, 2026-12-14.
+
 Errors found while parsing spans or running inference are reported per document.
 The documents run in parallel: with `--project` and a
 profile the Rust engine can run (see `lince annotate`; a dense stage needs `--model-dir`, the local
@@ -70,7 +80,7 @@ model2vec directory), in one `annotate_batch` call on the engine's threads, agai
 KB snapshot. The engine is built on the first batch. Otherwise they run on a thread pool over the
 Python disambiguator (one at a time with `--serialize` or `--no-index`) with one graph version per
 batch; the index and artefact rows follow live state, as for single requests. Answers are those of
-one `/disambiguate` request per document. All three annotation routes enforce the same body and
+one `/disambiguate` request per document. All four annotation routes enforce the same body and
 mention limits. The body cap counts bytes before decoding JSON or form data. A document over
 the mention cap gets `413`, as an individual error item in a batch; a `mentions` array over the
 cap is counted before its items are validated, so malformed items in it do not turn the `413`

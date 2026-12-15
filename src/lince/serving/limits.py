@@ -10,7 +10,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # this middleware's task; None outside an annotation request.
 mention_cap: ContextVar[int | None] = ContextVar("mention_cap", default=None)
 
-_ANNOTATION_PATHS = {"/disambiguate", "/disambiguate/batch", "/AGDISTIS"}
+_ANNOTATION_PATHS = {"/disambiguate", "/disambiguate/batch", "/disambiguate/nif", "/AGDISTIS"}
 
 
 def _annotation_route(scope: Scope) -> bool:
