@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from lince.artefacts.patches import attach
+from lince.cli.inputs import unreadable_delta_input
 from lince.core.document import Document
 from lince.corpus.format import CorpusError
 from lince.kb.adapters import DBPEDIA, WIKIDATA, dbpedia_files, wikidata5m
@@ -293,21 +294,6 @@ def disambiguate(args) -> None:
     )
 
 
-def _unreadable_delta_input(files: list[str]) -> str | None:
-    """Why the first delta input DuckDB would not read, checked before the KB is opened."""
-    import duckdb
-
-    with duckdb.connect() as con:
-        for f in files:
-            if "://" in f or Path(f).is_file():
-                continue
-            if Path(f).is_dir():
-                return f"{f}: is a directory; give its files or a glob such as {f}/*.nt"
-            if con.execute("SELECT 1 FROM glob(?) LIMIT 1", [f]).fetchone() is None:
-                return f"{f}: no such file or directory (check the paths given to --add / --remove)"
-    return None
-
-
 @kb_command
 def delta(args) -> None:
     refresher = None
@@ -315,7 +301,7 @@ def delta(args) -> None:
         if not args.project:
             raise SystemExit("error: --refresh needs --project DIR")
         refresher = Project.open(args.project).refresher()
-    bad = _unreadable_delta_input([*args.add, *args.remove])
+    bad = unreadable_delta_input([*args.add, *args.remove])
     if bad:
         raise SystemExit(f"error: {bad}")
     kb = _kb(args)
