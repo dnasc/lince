@@ -235,17 +235,6 @@ def write_corpus(docs: Iterable[Document], path: str | Path) -> int:
     return write_parquet(docs, path) if str(path).endswith(".parquet") else write_jsonl(docs, path)
 
 
-def iter_batches(docs: Iterable[Document], size: int) -> Iterator[list[Document]]:
-    buf: list[Document] = []
-    for d in docs:
-        buf.append(d)
-        if len(buf) >= size:
-            yield buf
-            buf = []
-    if buf:
-        yield buf
-
-
 def corpus_fingerprint(path: str | Path) -> str:
     """sha256 of a corpus file's bytes, or of a directory (relative names plus contents of every file)."""
     p = Path(path)
