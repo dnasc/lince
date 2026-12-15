@@ -43,6 +43,9 @@ manifest and is skipped on the next run when neither changed (`--force` rebuilds
 rebuilds the KB and invalidates everything derived from entity ids (the old `models/` directory is
 moved aside as `models.stale-<time>`).
 
+`build`, `prior` and `train` print one summary line on stdout and their progress on stderr;
+`--json` prints the full report (built steps, prior sources and stats, training metrics) instead.
+
 The disambiguator accepts `<entity>…</entity>` marks, HTTP mention offsets, or NIF/JSONL spans
 through the Python API. Supply the mentions from a NER model, a dictionary spotter or your editors.
 
