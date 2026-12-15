@@ -10,13 +10,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PY_FILE_LIMIT = 600
 FUNCTION_LIMIT = 60
-RS_FILE_LIMIT = 800
+RS_FILE_LIMIT = 500
 
 PY_FILE_EXCEPTIONS: dict[str, int] = {}
 
-RS_FILE_EXCEPTIONS = {
-    "rust/lince_core/src/engine.rs": 2058,
-}
+RS_FILE_EXCEPTIONS: dict[str, int] = {}
 
 FUNCTION_EXCEPTIONS = {
     "src/lince/engines/annotate.py:annotate_corpus": 99,
@@ -83,7 +81,7 @@ def test_functions_within_limit() -> None:
 
 
 def test_rust_files_within_limit() -> None:
-    paths = sorted((ROOT / "rust" / "lince_core" / "src").glob("*.rs"))
+    paths = sorted((ROOT / "rust" / "lince_core" / "src").rglob("*.rs"))
     assert violations(file_lengths(paths, ROOT), RS_FILE_LIMIT, RS_FILE_EXCEPTIONS) == []
 
 
