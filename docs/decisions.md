@@ -5,6 +5,25 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-15: Tests that load the real KB take the KB lock and skip instead of waiting
+
+Status: active
+
+Decision (#178): the `real_kb_db` / `real_kb` fixtures in `tests/conftest.py` load
+`data/kb/wd5m.duckdb` only while holding the main checkout's `.tmp/kb.lock` (`tests/kb_lock.py`;
+`LINCE_KB_LOCK` overrides the path), the lock the benches and agents take, so a worktree and the
+main checkout share one lock. They never wait. A wrapper that holds the lock around `make check`
+(agents and ci-local do) is the test process's ancestor, and the lock is non-reentrant across
+processes: waiting would deadlock the gate on its own wrapper. So the fixture tries a non-blocking
+`flock`; when that fails it asks `lsof` which processes have the file open, and proceeds when one
+of them is an ancestor (the wrapper holds the lock for it); otherwise the KB tests skip with the
+holder's pid. They also skip when `kern.memorystatus_vm_pressure_level` is not 1 (normal). The
+rest of the gate runs either way. Evidence: `tests/test_kb_lock.py` (a foreign holder is refused,
+a wrapper holder counts as ours, the lock is exclusive), each seen failing with the check removed.
+
+Reopen if: the gate must fail instead of skipping when the KB tests cannot run (for example once
+a CI runner has the KB), or a platform without `lsof` runs the KB tests.
+
 ## 2026-12-15: Without ReFinED's prior, config D loses 7 to 11 testb points
 
 Status: active

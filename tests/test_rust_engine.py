@@ -17,8 +17,7 @@ if not hasattr(rc, "Engine"):
 from lince.core.document import Document, Mention
 from lince.engines import rust as rust_glue
 from lince.engines.rust import make_engine, model_json
-from lince.kb.adapters import WIKIDATA
-from lince.kb.store import LABEL, KnowledgeBase
+from lince.kb.store import LABEL
 from lince.ranking.disambiguate import Disambiguator, Settings
 from tests.test_memindex import WORDS, make_kb
 from tests.tolerances import D_TOL, FLOAT_TOL
@@ -35,7 +34,6 @@ SETTINGS = Settings(
     partial_names_k=0,
     dense_path=None,
 )
-DB = Path("data/kb/wd5m.duckdb")
 
 
 def py_meta(d):
@@ -116,15 +114,6 @@ def test_synthetic_edge_cases(tmp_path):
         check(eng, d, doc)
     assert np.all(kb.in_degree() >= 0)
     assert WORDS
-
-
-@pytest.fixture(scope="module")
-def real_kb():
-    if not DB.exists():
-        pytest.skip("data/kb/wd5m.duckdb missing")
-    kb = KnowledgeBase(str(DB), WIKIDATA, read_only=True)
-    kb.load_index()
-    return kb
 
 
 def test_aida_testb_parity(real_kb):

@@ -73,6 +73,10 @@ A new gate (test, hook, CI step) is seen failing on the defect it exists for bef
   the development machine has 16 GB. Two KB-loading jobs (or a training job next to a test
   run) pushed swap to 28 of 30 GB on 2026-12-08. Extract features once to the feature cache
   and train from it; keep any other process under 4 GB; check `memory_pressure` first.
+  Tests that load the real KB use the `real_kb` fixture: it holds the main checkout's
+  `.tmp/kb.lock` and never waits; when another process holds it, or memory pressure is not
+  normal, those tests skip with the reason. Run `make check` under the lock like any KB job: the
+  wrapper counts as the holder (decisions.md, 2026-12-15).
 - **Python and Rust predict the same thing.** The Rust engine is a port of the Python
   `Disambiguator`, which stays the reference. A feature or setting lands in both, or the Rust
   engine refuses that configuration and the caller falls back to Python. The parity tests in
