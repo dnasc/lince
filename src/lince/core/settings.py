@@ -26,6 +26,12 @@ class Settings:
     # IMPROVEMENT (off = Java): also add the k most linked entities whose label contains every
     # mention token ("Steve" -> "Steve Jobs") and let graph coherence choose.
     partial_names_k: int = 0
+    # MAG candidate rules (off = AGDISTIS defaults, decisions.md 2026-12-09 departures 1 and 6):
+    # an all-caps mention of at most 4 characters is first looked up among all-caps aliases, and
+    # the label search is skipped when that finds a candidate; a label search that finds nothing
+    # after the "'s"/"s" retries is retried with the Lancaster-stemmed label.
+    acronym: bool = False
+    stem_fallback: bool = False
     # IMPROVEMENT (off = Java): add the top-k entities by anchor prior p(e|m) to each mention's
     # candidates; algorithm "prior" ranks by p(e|m), "hybrid" by log p(e|m) + beta * coherence.
     prior_k: int = 0
