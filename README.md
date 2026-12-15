@@ -140,8 +140,8 @@ mounted (`HF_HOME`). `make docker-smoke` checks the image against a local server
 
 ### Config D on Wikidata5M
 
-Serve the trained ranker's model card with the KB it was trained on. The single-document endpoint
-and Rust batch inference use the same settings:
+Serve the trained ranker's model card with the KB it was trained on. Every annotation route
+(single-document, `/AGDISTIS`, NIF and batch) runs on the Rust engine with the card's settings:
 
 ```bash
 LINCE_BATCH_ENGINE=rust lince --kb data/kb/wd5m.duckdb --wikidata serve \

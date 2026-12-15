@@ -217,7 +217,9 @@ def measure_levels(url: str, texts: list[str], workers: int, pids: list[int]) ->
     }
 
 
-def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
+def run_count(
+    workers: int, texts, log: Path, minimum: int, engine: str = "python", model_dir: str = ""
+) -> dict:
     port = listen_port()
     cmd = [
         sys.executable,
@@ -236,10 +238,11 @@ def run_count(workers: int, texts, log: Path, minimum: int) -> dict:
         "1",
         "--port",
         str(port),
+        *(["--model-dir", model_dir] if model_dir else []),
     ]
     env = dict(
         os.environ,
-        LINCE_BATCH_ENGINE="python",
+        LINCE_BATCH_ENGINE=engine,
         LINCE_PREDICT_THREADS="1",
         OPENBLAS_NUM_THREADS="1",
         OMP_NUM_THREADS="1",
@@ -370,6 +373,8 @@ def run_metadata(args) -> dict:
         "loadavg_start": os.getloadavg(),
         "warmup_per_worker": WARMUP_PER_WORKER,
         "orders": args.orders,
+        "engine": getattr(args, "engine", "python"),
+        "model_dir": getattr(args, "model_dir", ""),
         "stop_when_free_pct_at_or_below": args.min_free_pct,
     }
 
@@ -380,6 +385,10 @@ def main() -> None:
     parser.add_argument("--lock", required=True, type=Path)
     parser.add_argument("--orders", default="1,2,4;4,2,1")
     parser.add_argument("--min-free-pct", default=20, type=int)
+    # rust: every annotation route on the Rust engine (#181); config D's dense stage needs the
+    # local model2vec directory
+    parser.add_argument("--engine", default="python", choices=("python", "rust"))
+    parser.add_argument("--model-dir", default="")
     args = parser.parse_args()
     args.out.parent.mkdir(parents=True, exist_ok=True)
     docs = [annotate(d) for d in read_aida("testb")]
@@ -401,6 +410,8 @@ def main() -> None:
                         docs,
                         args.out.parent / f"workers-{trial}-{workers}.log",
                         args.min_free_pct,
+                        args.engine,
+                        args.model_dir,
                     )
                 except Exception as exc:
                     measurements.append({"round": trial, "workers": workers, "stop": str(exc)})
