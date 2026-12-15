@@ -1,0 +1,26 @@
+{
+ "created": "2026-12-09T10:00:00+0000",
+ "lince": "0.3.0",
+ "kb": {
+  "path": "kb/kb.duckdb",
+  "params": {"language": "en", "sources": ["a.nt:120:1"]},
+  "stats": {"entities": 300, "labels": 310, "source_triples": 1200},
+  "fingerprint": {"version": 3, "entities": 300, "pem": 0},
+  "built": "2026-12-09T10:00:01+0000",
+  "seconds": 1.5
+ },
+ "schema": 1,
+ "config": {"name": "old", "kb": {"files": ["a.nt"]}},
+ "config_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+ "artefacts": {
+  "descriptions": {"path": "descriptions.parquet", "params": {"pred": [], "language": "en"}, "kb": null, "summary": "250 descriptions", "built": "2026-12-09T10:00:02+0000", "rows": 250},
+  "dense": {"path": "dense", "params": {"model": "hash:256"}, "kb": {"version": 3, "entities": 300}, "summary": "250 vectors", "built": "2026-12-09T10:00:03+0000", "model": "hash:256", "dim": 256},
+  "coarse_types": {"path": "kb/kb.duckdb#coarse", "params": {"classes": {}}, "kb": {"version": 4, "entities": 300}, "summary": "{}", "built": "2026-12-09T10:00:04+0000", "counts": {"PER": 10}}
+ },
+ "prior": {"sources": [], "alias_weight": 1.0, "stats": {"pairs": 400}, "summary": "aliases only: 400 pairs", "corpus_sha256": null, "kb": {"version": 3, "entities": 300}},
+ "models": {
+  "ranker": {"path": "models/ranker.cbm", "sha256": "abcdef0123456789", "card": "models/ranker.cbm.json", "dev_accuracy": 0.9}
+ },
+ "retired_key": {"kept": true},
+ "updated": "2026-12-09T11:00:00+0000"
+}

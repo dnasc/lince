@@ -34,6 +34,29 @@ Reopen if: a KB mixes explicit `skos:altLabel`s with redirect-derived ones and a
 explicit one (then labels need provenance), or the candidate search reads redirect page labels
 directly (see 2026-12-14, "The DBpedia profile needs derived altLabels and transitive types").
 
+## 2026-12-15: cargo-deny allows CC0-1.0 and Unicode-DFS-2016 only for the two crates that use them
+
+Status: active
+
+#161. `make audit` (cargo-deny 0.22.3) rejected two licences: `tiny-keccak` 2.0.2 is `CC0-1.0`
+and `unicode_names2` 1.3.0 is `(MIT OR Apache-2.0) AND Unicode-DFS-2016` (the `license` fields of
+their `Cargo.toml` in the cargo registry). Both reach the tree only through
+`pyo3-stub-gen-derive` -> `rustpython-parser`, a proc macro of the optional `stubs` feature that
+`all-features = true` in `rust/lince_core/deny.toml` pulls into the audit; `cargo tree
+--all-features -i <crate>` shows no other path. A proc macro runs in the compiler, so neither
+crate is linked into the extension, and the wheel is built without `stubs`
+(`rust/lince_core/pyproject.toml`: `features = ["pyo3/extension-module"]`). Both licences are
+permissive and compatible with AGPL-3.0-only (CC0 is a public-domain dedication; Unicode-DFS-2016
+is OSI approved and allows use, copying and redistribution with the notice).
+
+So `deny.toml` gets one `[[licenses.exceptions]]` per crate rather than a wider `allow` list, and
+the audit keeps `all-features = true` so the `stubs` tree is still checked for advisories, bans
+and sources. Before: `advisories ok, bans ok, licenses FAILED, sources ok`; after: `advisories
+ok, bans ok, licenses ok, sources ok`, `make audit` exits 0.
+
+Reopen if: either crate becomes a dependency of the shipped extension (a non-`stubs` path in
+`cargo tree -i`), a release changes its licence, or another crate needs one of these licences.
+
 ## 2026-12-14: Wikipedia anchor mentions are not added to the ranker's training data
 
 Status: active
@@ -340,7 +363,6 @@ separate person or credential.
 
 Reopen if: a merge lands without the gate line or review, the repo gains a second reviewer login
 or a server-side guard (Actions, rulesets), or Dev Kit changes the merge contract.
-
 
 ## 2026-12-14: A standalone ranker card is served only on its own KB, with its settings and paths as written
 
@@ -671,7 +693,7 @@ Not covered by the fixture, so a change there needs a version appended by hand (
 - scale-only branches whose output equals the general path (`mw_hub_cap`, `search_limit`):
   exercised but not distinguishable;
 - the stable sorts in `graph/csr.py` (BFS frontier order): no perturbation test;
-- the Rust engine (`rust/lince_core/src/engine.rs`): it serves predictions and never writes the
+- the Rust engine (`rust/lince_core/src/engine/`): it serves predictions and never writes the
   feature cache; its parity with Python is `tests/test_rust_engine.py`. The only Rust code on the
   extraction path is `postings_and`, covered by behaviour when the extension is built from the
   current source (`make sync`).
@@ -946,6 +968,20 @@ Each limit is locked at today's value and may only tighten:
 - clippy: the six lints that fired are allowed in `rust/lince_core/Cargo.toml`.
 
 Reopen if: a ratchet blocks a change that is correct; fix the debt instead of raising a limit.
+
+## 2026-12-15: Rust files are limited to 500 lines, nested modules included
+
+Status: active (amends 2026-12-09 "File and function sizes are gated, with exceptions that only shrink")
+
+#134 moved `rust/lince_core/src/engine.rs` (2,058 lines) unchanged into `engine/` (`mod.rs`,
+`candidates.rs`, `dense.rs`, `features.rs`, `annotate.rs`, `bindings.rs`; largest 462 lines),
+which emptied the Rust exception table. The largest Rust file is now `ntparse.rs` at 473, so
+`tests/test_layout.py` limits every `rust/lince_core/src/**/*.rs` to 500 lines (`rglob`; the
+old `glob("*.rs")` would not see `engine/`). The Python limits (600 per file, 60 per function)
+are unchanged: four files and 26 functions are over 500 and 50 (#162).
+
+Reopen if: a cohesive Rust module cannot stay under 500 lines without splitting one concern
+across files.
 
 ## 2026-12-09: File and function sizes are gated, with exceptions that only shrink
 
