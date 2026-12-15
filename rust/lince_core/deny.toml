@@ -19,6 +19,16 @@ allow = [
 ]
 confidence-threshold = 0.9
 
+# Build-time only: dependencies of the proc macro behind the optional `stubs` feature, never linked
+# into the extension (decision 2026-12-15).
+[[licenses.exceptions]]
+crate = "tiny-keccak"
+allow = ["CC0-1.0"]
+
+[[licenses.exceptions]]
+crate = "unicode_names2"
+allow = ["Unicode-DFS-2016"]
+
 [licenses.private]
 # lince_core is not published to crates.io; its licence is the project's.
 ignore = true
