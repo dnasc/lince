@@ -29,7 +29,7 @@ def write_parquet(
     """Write (s, p, o, is_lit[, lang]) to ``out``; returns the row count. Plain or .gz input.
 
     A chunk is one row group. Peak RSS on 31.6 M DBpedia triples: 2229 MB at 1 M rows per chunk,
-    467 MB at 100 k, same speed (bench/results/nt_ingest_dbpedia_full.json).
+    467 MB at 100 k, same speed (docs/spikes/2026-12-14-streaming-nt-parser.md).
     """
     import lince_core
 

@@ -128,6 +128,9 @@ def main() -> None:
     ap.add_argument("--parser", choices=("duckdb", "rust"))
     args = ap.parse_args()
     work = Path(args.work)
+    missing = [f for f in args.files if not Path(f).is_file()]
+    if missing:
+        sys.exit(f"not a file: {missing}")
     if args.kind:
         print(json.dumps(job(args)))
         return
@@ -174,9 +177,11 @@ def main() -> None:
             print(json.dumps(res), flush=True)
             runs.append(res)
     shutil.rmtree(work, ignore_errors=True)
-    for kind in {r["kind"] for r in runs}:
+    identical = {}
+    for kind in dict.fromkeys(r["kind"] for r in runs):
         fps = [r.get("fingerprint") for r in runs if r["kind"] == kind]
-        print(kind, "identical" if fps[0] == fps[1] else "DIFFERENT")
+        identical[kind] = None if None in fps else fps[0] == fps[1]
+    print("identical", identical)
     commit = subprocess.run(  # noqa: S603
         ["/usr/bin/git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
     ).stdout.strip()
@@ -191,6 +196,7 @@ def main() -> None:
         "files": [{"name": Path(f).name, "bytes": Path(f).stat().st_size} for f in args.files],
         "threads": args.threads,
         "memory_limit": args.memory_limit,
+        "identical": identical,
         "runs": runs,
     }
     if args.out:
