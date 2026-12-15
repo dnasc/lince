@@ -209,9 +209,9 @@ struct Chunk {
     s: Col,
     p: Col,
     o: Col,
-    is_lit: Vec<bool>,
+    is_lit: Vec<u8>,
     lang: Col,
-    lang_valid: Vec<bool>,
+    lang_valid: Vec<u8>,
 }
 
 impl Chunk {
@@ -229,10 +229,10 @@ impl Chunk {
         self.s.push(r.s);
         self.p.push(r.p);
         self.o.push(&r.o);
-        self.is_lit.push(r.is_lit);
+        self.is_lit.push(r.is_lit as u8);
         if with_lang {
             self.lang.push(r.lang.unwrap_or(""));
-            self.lang_valid.push(r.lang.is_some());
+            self.lang_valid.push(r.lang.is_some() as u8);
         }
     }
 }
@@ -366,7 +366,7 @@ pub struct NtReader {
 #[pymethods]
 impl NtReader {
     #[new]
-    #[pyo3(signature = (paths, chunk_rows=1_000_000, with_lang=false))]
+    #[pyo3(signature = (paths, chunk_rows=100_000, with_lang=false))]
     fn new(paths: Vec<String>, chunk_rows: usize, with_lang: bool) -> PyResult<NtReader> {
         if chunk_rows == 0 {
             return Err(PyValueError::new_err("chunk_rows must be positive"));
@@ -384,7 +384,8 @@ impl NtReader {
         slf
     }
 
-    /// (s, p, o, is_lit, lang, lang_valid); lang and lang_valid are empty without with_lang.
+    /// (s, p, o, is_lit, lang, lang_valid), flags as 0/1 bytes; lang and lang_valid are empty
+    /// without with_lang.
     fn __next__<'py>(
         &self,
         py: Python<'py>,
@@ -393,9 +394,9 @@ impl NtReader {
             ColOut<'py>,
             ColOut<'py>,
             ColOut<'py>,
-            Bound<'py, PyArray1<bool>>,
+            Bound<'py, PyArray1<u8>>,
             ColOut<'py>,
-            Bound<'py, PyArray1<bool>>,
+            Bound<'py, PyArray1<u8>>,
         )>,
     > {
         let got = py.detach(|| self.rx.lock().map(|rx| rx.recv().ok()).map_err(|_| ()));

@@ -576,14 +576,16 @@ options:
   --root ROOT        aida: folder with the parquet files
 """,
                 "ingest": """\
-usage: lince ingest [-h] [--wd5m WD5M] [files ...]
+usage: lince ingest [-h] [--wd5m WD5M] [--nt-parser {duckdb,rust}] [files ...]
 
 positional arguments:
   files
 
 options:
-  -h, --help   show this help message and exit
-  --wd5m WD5M  Wikidata5M folder with alias/ and triples/
+  -h, --help            show this help message and exit
+  --wd5m WD5M           Wikidata5M folder with alias/ and triples/
+  --nt-parser {duckdb,rust}
+                        N-Triples parser; rust stages the triples to Parquet first (same KB)
 """,
                 "disambiguate": """\
 usage: lince disambiguate [-h] [--algorithm {hits,pagerank,coherence,prior,hybrid,ranker}]
