@@ -294,6 +294,8 @@ def test_default_settings_are_pinned():
     """``Settings`` is the feature-cache key and model cards bind it: no field or default moves."""
     settings = dataclasses.asdict(Settings())
     assert (settings.pop("prune_min"), settings.pop("prune_max")) == (5, None)
+    # left out of the feature-cache key while off (features.cache.extraction_settings)
+    assert (settings.pop("acronym"), settings.pop("stem_fallback")) == (False, False)
     blob = json.dumps(settings, sort_keys=True).encode()
     assert hashlib.sha256(blob).hexdigest()[:16] == "d40ebb10270ceed9"
 
