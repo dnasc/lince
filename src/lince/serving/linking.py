@@ -37,7 +37,8 @@ class Linker:
     def __init__(
         self, kb: KnowledgeBase, dis, engine, limits: AnnotationEnv, sequential: bool
     ) -> None:
-        self.kb, self.dis, self.engine, self.limits = kb, dis, engine, limits
+        self.kb, self.dis, self.limits = kb, dis, limits
+        self.engine: Any = engine
         self.sequential = sequential
         # shared by all batches, so concurrent batches cannot multiply the threads
         self.pool = ThreadPoolExecutor(limits.threads(), thread_name_prefix="lince-batch")
