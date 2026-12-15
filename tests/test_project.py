@@ -12,6 +12,7 @@ from lince.graph.signals import GraphAux
 from lince.project.builder import build_project
 from lince.project.config import Profiles, QualityProfile
 from lince.project.project import Project, ProjectError
+from lince.core.settings import Settings
 from lince.project.training import build_prior, evaluate_project, train_project
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
@@ -107,6 +108,7 @@ def test_train_writes_cards_and_fast_beats_classic(trained):
     s = trained.settings("fast")
     assert s.algorithm == "ranker" and s.graph_mode == "fast"
     assert s.dense_path and s.kge_path and s.prior_k == 30
+    assert s.dense_gate > 1 and Settings().dense_gate == 0.9  # #175: no gate on a project prior
 
 
 def test_club_vs_city_ambiguity_uses_context(trained):

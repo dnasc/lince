@@ -387,15 +387,6 @@ class KnowledgeBase:
             return self._index.prior(queries, k)
         return self._sql_prior(queries, k)
 
-    def prior_evidence(self, queries: Sequence[str], p_min: float) -> list[float]:
-        """Per mention string, the largest ``pem`` count among entries with p >= ``p_min``."""
-        cur = self.con.cursor()
-        if not cur.execute(
-            "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'pem'"
-        ).fetchall()[0][0]:
-            return [0.0] * len(queries)
-        return sql_lookup.prior_evidence(cur, queries, p_min)
-
     # dispatchers: in-memory index when loaded, SQL otherwise (the SQL path is the reference)
     def search_exact(self, queries: Sequence[str], kind: int) -> list[list[tuple[int, str]]]:
         if self._index is not None:

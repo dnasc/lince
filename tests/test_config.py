@@ -212,6 +212,13 @@ base: 52 features, extraction group 4970f6ceac
 noprune: 52 features, extraction group 14622b70c4
 gate_off: 52 features, extraction group 2cad28265c
 """,
+    **dict.fromkeys(
+        ("gate175_alias", "gate175_alias_train"),
+        """\
+base: 52 features, extraction group 14622b70c4
+gate_off: 52 features, extraction group 2cad28265c
+""",
+    ),
     "prior_alias_train": """\
 base: 52 features, extraction group 4970f6ceac
 noprune: 52 features, extraction group 14622b70c4
@@ -290,8 +297,9 @@ def test_repo_experiments_dry_run_and_run_identity_are_pinned(path, tmp_path, ca
     f = tmp_path / path.name
     f.write_text(yaml.safe_dump(raw))
     main(["experiment", str(f), "--dry-run"])
+    base_group = DRY_RUN[path.stem].split("\n")[0].rsplit(" ", 1)[1]
     assert capsys.readouterr().out == DRY_RUN[path.stem] + (
-        "lr_int: 52 features, extraction group 4970f6ceac\n"
+        f"lr_int: 52 features, extraction group {base_group}\n"
     )
     exp = load_experiment(f)
     items = [{}, *[{"change": v} if isinstance(v, str) else v for v in raw["variants"]]]

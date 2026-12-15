@@ -212,7 +212,6 @@ def _base_settings(project: Project, cfg: TrainConfig) -> Settings:
         dense_path=str(project.path("dense")) if "dense" in use and project.has("dense") else None,
         dense_k=cfg.dense_k,
         dense_gate=cfg.dense_gate,
-        dense_gate_count=cfg.dense_gate_count,
         kge_path=str(project.path("kge")) if "kge" in use and project.has("fastrp") else None,
         graph_mode="fast",
         team_path=str(project.path("team")) if project.has("team") else None,

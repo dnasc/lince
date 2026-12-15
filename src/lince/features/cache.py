@@ -180,7 +180,7 @@ def extraction_settings(s) -> dict:
         d.pop(k, None)
     if d["prune_max"] is None:
         del d["prune_min"], d["prune_max"]
-    for k in ("acronym", "stem_fallback", "dense_gate_count"):  # off: the keys of entries cached before they existed
+    for k in ("acronym", "stem_fallback"):  # off: the keys of entries cached before they existed
         if not d[k]:
             del d[k]
     return d

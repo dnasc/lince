@@ -5,6 +5,42 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-15: Project priors run dense retrieval for every mention (no `dense_gate`)
+
+Status: active
+
+Decision (#175): `lince train` sets `dense_gate` to 1.01 (`TrainConfig.dense_gate`), so once
+`dense_k` > 0 a project retrieves densely for every mention. `Settings.dense_gate` stays 0.9, so
+config D on ReFinED's `pem` is unchanged. The Rust engine already takes any `dense_gate` and the
+model card pins it. The gate closes when a mention's best p(e|m) reaches 0.9. ReFinED's p(e|m) is
+calibrated, but the alias term of `lince prior` gives p = 1 to every key that only one entity
+carries, so on that prior the gate closes without evidence.
+
+Evidence: rule posted before the runs
+(https://github.com/dnasc/lince/issues/175#issuecomment-7737433258). Config D, no stage-1 cut,
+ranker retrained on AIDA train, AIDA testa in-KB accuracy over seeds 0 and 1, gold among the
+ranker's candidates in brackets. G0 is the 0.9 gate, G1 has no gate, and G2 is a gate keyed on
+counts: it closes only when a `pem` entry with p >= 0.9 has count >= 1. G2 was a Python-only
+prototype (`Settings.dense_gate_count`, commit 5eef1e2) and was not kept.
+
+| prior (Wikidata5M KB copy, `scripts/prepare_prior_kb.py`) | G0 gate 0.9 | G1 no gate | G2 count gate |
+|---|---|---|---|
+| alias only | 70.82 ± 0.00 (72.1%) | 82.19 ± 0.06 (88.3%) | 75.57 ± 0.12 (77.9%) |
+| alias + AIDA train, not cross-fitted | 89.78 ± 0.21 (94.1%) | 89.81 ± 0.26 (97.4%) | 89.56 ± 0.06 (95.2%) |
+
+The rule kept G2 only if it beat G1 by 0.3 on the alias-only prior: it is 6.6 points below. In the
+toy project (`examples/toy_kg`, cross-fitted alias + corpus prior, `dense_k: 10`, dev 98 linked
+mentions) all three options score 96.94 on both seeds, with p50 latency 1.4 ms (G0), 1.6 ms (G1)
+and 2.8 ms (G2, which falls back to Python). G1 on the alias-only prior already has testb
+83.01 ± 0.03 from #8 (`experiments/prior_alias/results.md`), so no new testb was computed.
+With ReFinED's prior, removing the gate changes testa by +0.07 (#8: `noprune` 91.70, `gate_off`
+91.77). The gate saves latency; it does not add accuracy. Results:
+`experiments/gate175_alias{,_train}/results.md`.
+
+Reopen if: a project prior is calibrated (a large annotated corpus that outweighs the alias
+term), dense retrieval dominates a project's latency, or a customer KG with an annotated corpus
+gives a different ordering.
+
 ## 2026-12-15: Without ReFinED's prior, config D loses 7 to 11 testb points
 
 Status: active

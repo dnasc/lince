@@ -188,26 +188,8 @@ class Candidates:
                 i: max((p for (mi, _), p in priors.items() if mi == i), default=0.0) for i in labels
             }
             todo = {i: lab for i, lab in labels.items() if top[i] < s.dense_gate}
-            if s.dense_gate_count:
-                todo.update(self._unproven(doc, labels, top))
             if todo:
                 self._add_dense(dense, todo, per_mention)
-
-    def _unproven(
-        self, doc: Document, labels: dict[int, str], top: dict[int, float]
-    ) -> dict[int, str]:
-        """Gated mentions whose confident prior entries all count less than ``dense_gate_count``."""
-        s = self.s
-        gated = [i for i in labels if top[i] >= s.dense_gate]
-        if not gated:
-            return {}
-        exp = self.kb.prior_evidence([labels[i] for i in gated], s.dense_gate)
-        raw = self.kb.prior_evidence([doc.mentions[i].surface for i in gated], s.dense_gate)
-        return {
-            i: labels[i]
-            for i, a, b in zip(gated, exp, raw, strict=True)
-            if max(a, b) < s.dense_gate_count
-        }
 
     def _add_coref(
         self, doc: Document, per_mention: dict[int, list[int]], priors: dict[tuple[int, int], float]

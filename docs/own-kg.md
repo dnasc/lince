@@ -187,6 +187,7 @@ fastrp: {dim: 128, weights: [1, 1, 0.5], seed: 0}
 prior: {alias_weight: 0.1}
 train: {iterations: 500, prior_k: 30, max_out_degree: 200, prune_k: 10, prune: auto,
         loss: YetiRank, depth: 6, learning_rate: 0.05, tag_dropout: 0.3, dense_k: 0,
+        dense_gate: 1.01,
         use: [dense, kge], prior_folds: 3, threads: 4, seed: 0}
 profiles:
   quality: {cross_encoder: null, threshold: 0.0, weight: 1.0, k: 5, window: 300}

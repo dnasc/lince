@@ -46,9 +46,6 @@ class Settings:
     dense_pool: int = 50_000  # max label matches scored per mention
     dense_pop: float = 0.05  # retrieval score = cosine + dense_pop * log(1 + in-degree)
     dense_gate: float = 0.9  # skip dense retrieval when the best prior is at least this
-    # with dense_gate_count > 0 the gate also needs a pem entry with p >= dense_gate whose count
-    # reaches it: lince prior's alias term gives p = 1 to any key one entity carries (#175)
-    dense_gate_count: float = 0.0
     # IMPROVEMENT: graph-embedding coherence (scripts/build_fastrp.py): similarity between a
     # candidate and the other mentions' candidates even when no short path links them.
     kge_path: str | None = None
