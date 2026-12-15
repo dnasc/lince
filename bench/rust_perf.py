@@ -2,13 +2,15 @@
 
     PYTHONPATH=src:.tmp/pylib python bench/rust_perf.py --tag step3 --ref .tmp/ref.pkl [--save-ref]
         [--threads 1,4,8] [--repeats 3] [--profile] [--batch] [--stream] [--no-parity]
-        [--model data/kb/ranker_combo_D_s0.cbm --prune-k 10]
+        [--model data/kb/ranker_combo_D_s0.cbm --prune-k 10] [--skip-ab]
 
 * parity: ``annotate_debug`` on AIDA testb vs a reference pickle written with --save-ref by the baseline build
   (identical pairs/kept/best, max |dx1|, |dx2|, |dscore|).
 * speed: docs/s (min of repeats) per thread count with ThreadPoolExecutor over ``annotate``; with --batch also
   ``annotate_batch``; with --stream testa+testb+train docs twice in a row (cache hit rates).
 * --profile: per-stage CPU time (summed over threads) from ``lince_core.profile_take``.
+* --skip-ab: the groups the card does not list skipped vs computed (``set_opts(skip_groups=...)``) in one
+  engine: identical traces, then interleaved cold and warm passes and the stage profile of each.
 """
 
 from __future__ import annotations
@@ -17,6 +19,8 @@ import argparse
 import json
 import os
 import pickle
+import platform
+import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -278,6 +282,57 @@ def ab(core, eng, work, args, res):
         print(json.dumps(row), flush=True)
 
 
+def skip_ab(core, eng, work, args, res):
+    def run(nt):
+        with ThreadPoolExecutor(nt) as ex:
+            list(ex.map(lambda w: eng.annotate(*w), work))
+
+    core.set_opts(skip_groups=False)
+    eng.clear_cache()
+    ref = trace(eng, work)
+    core.set_opts(skip_groups=True)
+    eng.clear_cache()
+    same, mx = compare(trace(eng, work), ref)
+    res["skip_parity"] = {"same": same, **mx}
+    print("skip parity", json.dumps(res["skip_parity"]), flush=True)
+    if args.parity_only:
+        return
+    res["skip_ab"] = []
+    for nt in [int(x) for x in args.threads.split(",")]:
+        for cache in ("cold", "warm"):
+            walls: dict[bool, list[float]] = {False: [], True: []}
+            for r in range(args.repeats):
+                for skip in (False, True) if r % 2 == 0 else (True, False):
+                    core.set_opts(skip_groups=skip)
+                    eng.clear_cache()
+                    if cache == "warm":
+                        run(nt)
+                    t = time.perf_counter()
+                    run(nt)
+                    walls[skip].append(time.perf_counter() - t)
+            med = {k: float(np.median(v)) for k, v in walls.items()}
+            row = {"threads": nt, "cache": cache, "load": [round(x, 1) for x in os.getloadavg()]}
+            row["computed_docs_s"] = spread([len(work) / w for w in walls[False]])
+            row["skipped_docs_s"] = spread([len(work) / w for w in walls[True]])
+            row["speedup_median"] = round(med[False] / med[True], 3)
+            res["skip_ab"].append(row)
+            print("skip ab", json.dumps(row), flush=True)
+    res["skip_profile_cold_1thread_ms_doc"] = {}
+    for skip in (False, True):
+        core.set_opts(skip_groups=skip)
+        eng.clear_cache()
+        core.profile_enable(True)
+        core.profile_take()
+        run(1)
+        core.profile_enable(False)
+        p = core.profile_take()
+        res["skip_profile_cold_1thread_ms_doc"]["skipped" if skip else "computed"] = {
+            k: round(v * 1e3 / len(work), 3) for k, v in p.items() if v
+        }
+    print("skip profile", json.dumps(res["skip_profile_cold_1thread_ms_doc"]), flush=True)
+    core.set_opts(skip_groups=True)
+
+
 def main() -> None:
     import lince_core as core
 
@@ -313,6 +368,14 @@ def main() -> None:
         action="store_true",
         help="per thread count: --repeats cold-cache passes, wall and stage seconds (min/median/max)",
     )
+    ap.add_argument(
+        "--skip-ab",
+        action="store_true",
+        help="groups the card does not list: skipped vs computed, parity and speed",
+    )
+    ap.add_argument(
+        "--parity-only", action="store_true", help="with --skip-ab: the trace comparison only"
+    )
     ap.add_argument("--json", default=None)
     ap.add_argument("--prune-k", type=int, default=10)
     args = ap.parse_args()
@@ -324,7 +387,16 @@ def main() -> None:
         eng.set_cache(False)
     docs = read_aida("testb")
     work = [annotate_args(d) for d in docs]
-    res: dict = {"tag": args.tag, "core": core.__file__}
+    res: dict = {"tag": args.tag, "core": core.__file__, "model": args.model}
+    res["host"] = {"cpus": os.cpu_count(), "platform": platform.platform()}
+    res["commit"] = subprocess.run(
+        ["git", "rev-parse", "HEAD"],  # noqa: S607
+        cwd=Path(__file__).parent,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    res["kb_fingerprint"] = kb.fingerprint()
     if not args.no_parity and args.ref:
         parity(eng, work, args, res)
     if hasattr(eng, "clear_cache"):
@@ -335,8 +407,9 @@ def main() -> None:
         prefix_check(core, eng, res)
     if args.batch_check:
         batch_check(core, eng, work, args, res)
-    if args.ab:
-        ab(core, eng, work, args, res)
+    mode = skip_ab if args.skip_ab else ab if args.ab else None
+    if mode is not None:
+        mode(core, eng, work, args, res)
         res["load_after"] = [round(x, 1) for x in os.getloadavg()]
         if args.json:
             with open(args.json, "w") as f:
