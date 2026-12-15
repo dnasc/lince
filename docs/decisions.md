@@ -23,8 +23,12 @@ Evidence: on the full 2016-10 dump the adapter yields the spike's KB (21,957,199
 (`bench/results/dbpedia_adapter_ingest.json`, `kore50_dbpedia_adapter_hits_k0.json`).
 
 Limit: a `skos:altLabel` triple of the source equal to a derived label is the same row, so
-removing the last redirect that derives it removes that triple's label too. The DBpedia dumps
-carry no `skos:altLabel`.
+removing the last redirect that derives it removes that triple's label too. In reverse, removing
+that explicit `skos:altLabel` deletes the shared row although a redirect still supports it. The
+DBpedia dumps carry no `skos:altLabel`. Behaviour pinned by tests: a link removed is matched with
+its own kind (redirect or disambiguation), re-applying an added delta changes nothing, a
+self-redirect makes the page's label its own `altLabel`, and redirect chains are not followed
+(one hop; the dumps already resolve redirects to the final page).
 
 Reopen if: a KB mixes explicit `skos:altLabel`s with redirect-derived ones and a removal loses an
 explicit one (then labels need provenance), or the candidate search reads redirect page labels

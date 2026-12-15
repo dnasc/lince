@@ -360,8 +360,11 @@ def remove_derived_alt_labels(c: duckdb.DuckDBPyConnection) -> None:
 
     A ``skos:altLabel`` triple of the source equal to a derived one is the same row, so it goes
     too; the DBpedia dumps have none."""
-    links = "(SELECT src, dst FROM redirects UNION ALL SELECT entity, target FROM disamb)"
-    gone_link = f"(l.src, l.dst) IN (SELECT sid, oid FROM rm WHERE p IN ('{REDIRECT}', '{DISAMB}') AND oid IS NOT NULL)"  # noqa: S608 (constants)
+    links = (
+        f"(SELECT src, dst, '{REDIRECT}' FROM redirects "  # noqa: S608 (constants)
+        f"UNION ALL SELECT entity, target, '{DISAMB}' FROM disamb)"
+    )
+    gone_link = f"(l.src, l.dst, l.p) IN (SELECT sid, oid, p FROM rm WHERE p IN ('{REDIRECT}', '{DISAMB}') AND oid IS NOT NULL)"  # noqa: S608 (constants)
     gone_name = (
         f"(n.entity, n.label) IN (SELECT sid, o FROM rm WHERE is_lit AND p = '{RDFS_LABEL}')"  # noqa: S608 (constants)
     )
@@ -369,8 +372,8 @@ def remove_derived_alt_labels(c: duckdb.DuckDBPyConnection) -> None:
         INSERT INTO rm
         WITH pairs AS (
           SELECT l.dst AS target, n.label, {gone_link} OR {gone_name} AS lost
-          FROM {links} l(src, dst) JOIN labels n ON n.entity = l.src AND n.kind = {LABEL}
-          WHERE l.dst IN (SELECT l.dst FROM {links} l(src, dst) JOIN labels n
+          FROM {links} l(src, dst, p) JOIN labels n ON n.entity = l.src AND n.kind = {LABEL}
+          WHERE l.dst IN (SELECT l.dst FROM {links} l(src, dst, p) JOIN labels n
                           ON n.entity = l.src AND n.kind = {LABEL} WHERE {gone_link} OR {gone_name})
         ), stale AS (
           SELECT target, label FROM pairs GROUP BY ALL HAVING bool_and(lost)

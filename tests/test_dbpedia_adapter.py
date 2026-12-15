@@ -189,6 +189,50 @@ def test_delta_removes_a_derived_label_with_its_last_source(dbp, tmp_path):
     assert (R + "Microsoft", "Microsoft") in labels(dbp, kind=0)
 
 
+def test_removing_one_link_keeps_the_label_another_link_kind_supports(dbp, tmp_path):
+    # MSFT both redirects to and disambiguates Microsoft: the disambiguation link survives
+    dbp.apply_delta([delta_file(tmp_path, "d.nt", [(R + "MSFT", DISAMB, R + "Microsoft")])])
+    dbp.apply_delta(removed=[delta_file(tmp_path, "rm.nt", DUMP["redirects"])])
+    assert alt_hits(dbp, "MSFT") == {R + "Microsoft"}
+    dbp.apply_delta(removed=[delta_file(tmp_path, "d.nt", [(R + "MSFT", DISAMB, R + "Microsoft")])])
+    assert alt_hits(dbp, "MSFT") == set()
+
+
+def label_rows(kb: KnowledgeBase) -> list[tuple[int, int]]:
+    out = []
+    for t in ("labels", "label_tokens"):
+        row = kb.con.execute(f"SELECT count(*), count(DISTINCT ({t})) FROM {t}").fetchone()  # noqa: S608 (fixed names)
+        assert row is not None
+        out.append((row[0], row[1]))
+    return out
+
+
+def test_reapplying_an_added_delta_changes_nothing(dbp, tmp_path):
+    f = delta_file(tmp_path, "a.nt", [(R + "Gates", REDIRECT, R + "Microsoft"),
+                                      (R + "Gates", LABEL, "@Gates")])  # fmt: skip
+    dbp.apply_delta([f])
+    once = label_rows(dbp), labels(dbp)
+    dbp.apply_delta([f])
+    assert (label_rows(dbp), labels(dbp)) == once
+    assert all(n == distinct for n, distinct in once[0])
+
+
+def test_self_redirect_names_the_page_after_itself(dbp, tmp_path):
+    # no special case: the page's own label also becomes its altLabel
+    dbp.apply_delta(
+        [delta_file(tmp_path, "s.nt", [(R + "Queen_(band)", REDIRECT, R + "Queen_(band)")])]
+    )
+    assert (R + "Queen_(band)", "Queen") in labels(dbp)
+
+
+def test_redirect_chains_are_not_followed(dbp, tmp_path):
+    # one hop only: the dumps resolve redirects to their final target already
+    dbp.apply_delta([delta_file(tmp_path, "c.nt", [(R + "Micro_soft", LABEL, "@Micro soft"),
+                                                   (R + "Micro_soft", REDIRECT, R + "MSFT")])])  # fmt: skip
+    assert (R + "MSFT", "Micro soft") in labels(dbp)
+    assert (R + "Microsoft", "Micro soft") not in labels(dbp)
+
+
 def test_reopened_kb_keeps_deriving(tmp_path):
     db = tmp_path / "kb.duckdb"
     kb = KnowledgeBase(db, DBPEDIA)
