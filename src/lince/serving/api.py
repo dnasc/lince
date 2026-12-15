@@ -26,6 +26,7 @@ from lince.serving.deltas import (
     spec_from_paths,
 )
 from lince.serving.limits import AnnotationBodyLimit, mention_cap
+from lince.serving.nif import CONTENT_TYPE as NIF_CONTENT_TYPE
 from lince.serving.nif import NIF_OPENAPI, TURTLE, answer, parse_request, serialize
 
 log = logging.getLogger(__name__)
@@ -301,7 +302,11 @@ class _Routes:
             raise HTTPException(415, f"Content-Type must be one of {', '.join(TURTLE)}")
         raw = await request.body()
         text, version = await run_in_threadpool(self._nif, raw)
-        return Response(text, media_type=ctype, headers={"X-Lince-KB-Version": str(version)})
+        return Response(
+            text,
+            media_type=NIF_CONTENT_TYPE.format(ctype),
+            headers={"X-Lince-KB-Version": str(version)},
+        )
 
     def _nif(self, raw: bytes) -> tuple[str, int]:
         try:
@@ -420,7 +425,10 @@ def create_app(
     dis.warm()  # load lazy resources before the thread pool serves requests concurrently
     limits = limits or read(AnnotationEnv)
     app.add_middleware(
-        AnnotationBodyLimit, limit=limits.max_request_bytes, max_mentions=limits.max_mentions
+        AnnotationBodyLimit,
+        limit=limits.max_request_bytes,
+        max_mentions=limits.max_mentions,
+        nif_limit=limits.nif_max_bytes,
     )
     routes = _Routes(kb, dis, writable, serialize, refresher, batch_engine, limits)
     app.post("/disambiguate")(routes.disambiguate)

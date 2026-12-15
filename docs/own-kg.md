@@ -69,9 +69,12 @@ point a GERBIL NIF web-service annotator (D2KB) at it. Its offsets are UTF-16 co
 Java and GERBIL, not code points; they differ only after a character outside the Basic
 Multilingual Plane, and an offset inside a surrogate pair gets `400`. The answer keeps every
 triple of the request; a mention lince leaves unlinked gets `http://aksw.org/notInWiki/<anchor>`,
-because GERBIL counts a phrase without a URI as an error. Several contexts in one request are
-linked like a batch, but any failing context fails the request. `nif:anchorOf` is not checked
-against the text. Decision: `docs/decisions.md`, 2026-12-14.
+because GERBIL counts a phrase without a URI as an error. Answers carry `; charset=utf-8`.
+Several contexts in one request are linked like a batch, but any failing context fails the
+request: one phrase that overlaps another, has an empty span or lacks `nif:beginIndex` or
+`nif:endIndex` answers `400` for the whole request, and so does any relative IRI (send absolute
+IRIs or an `@base`). `nif:anchorOf` is not checked against the text. The body is capped at
+`LINCE_NIF_MAX_BYTES` before the Turtle is parsed. Decision: `docs/decisions.md`, 2026-12-14.
 
 Errors found while parsing spans or running inference are reported per document.
 The documents run in parallel: with `--project` and a
@@ -89,6 +92,7 @@ into a `422`. The document and character limits apply after JSON decoding:
 | Variable | Default | |
 |---|---|---|
 | `LINCE_MAX_REQUEST_BYTES` | 16777216 (16 MiB) | body bytes on each annotation request; more answers `413` |
+| `LINCE_NIF_MAX_BYTES` | 2097152 (2 MiB) | body bytes on `/disambiguate/nif`, checked before parsing (the lower of this and `LINCE_MAX_REQUEST_BYTES` applies); more answers `413` |
 | `LINCE_MAX_MENTIONS` | 160 | marked mentions per document; more answers `413` before engine dispatch |
 | `LINCE_BATCH_MAX_DOCS` | 256 | documents per request; more answers `413` |
 | `LINCE_BATCH_MAX_CHARS` | 1000000 | characters per request: the one text of `/disambiguate` or `/AGDISTIS`, all texts of a batch together; more answers `413` |

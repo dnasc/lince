@@ -30,11 +30,14 @@ def _utf16_to_index(text: str) -> dict[int, int] | None:
     return index
 
 
-def nif_contexts(g: Graph, *, utf16: bool = False) -> list[tuple[Document, list[Node]]]:
+def nif_contexts(
+    g: Graph, *, utf16: bool = False, strict: bool = False
+) -> list[tuple[Document, list[Node]]]:
     """Each ``nif:Context`` as a document, with the phrase node of each mention in mention order.
 
     ``utf16``: offsets count UTF-16 code units, as Java's ``String`` (GERBIL) does; they are
-    converted to code points, and an offset inside a surrogate pair is a ``ValueError``."""
+    converted to code points, and an offset inside a surrogate pair is a ``ValueError``.
+    ``strict``: a phrase without both indexes is a ``ValueError`` instead of being skipped."""
     docs: dict[Node, Document] = {}
     nodes: dict[Node, list[tuple[Mention, Node]]] = {}
     for ctx, text in g.subject_objects(NIF.isString):
@@ -48,6 +51,8 @@ def nif_contexts(g: Graph, *, utf16: bool = False) -> list[tuple[Document, list[
         end = g.value(phrase, NIF.endIndex)
         anchor = g.value(phrase, NIF.anchorOf)
         if begin is None or end is None:
+            if strict:
+                raise ValueError(f"phrase <{phrase}> has no nif:beginIndex or nif:endIndex")
             continue
         gold = g.value(phrase, ITS.taIdentRef)
         doc = docs[ctx]

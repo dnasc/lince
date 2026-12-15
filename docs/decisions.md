@@ -26,16 +26,28 @@ gerbil.nif.transfer") sets the rest of the contract:
 - A separate route, not content negotiation on `/disambiguate`, keeps that route's JSON schema and
   OpenAPI contract unchanged.
 
-The caps of the other annotation routes apply: the body cap before parsing, then contexts
+The route has its own byte cap, `LINCE_NIF_MAX_BYTES` (default 2 MiB), checked while the body is
+read and before rdflib sees it; then the caps of the other annotation routes apply: contexts
 (`LINCE_BATCH_MAX_DOCS`), characters (`LINCE_BATCH_MAX_CHARS`) and phrases per context
-(`LINCE_MAX_MENTIONS`) after rdflib has parsed the graph. Parsing is the cost the caps do not
-avoid: a 14.2 MB request with 60,000 phrases (scratch script, two runs) took 3.53 s and grew the
-peak RSS by 414 MiB in `parse_request` before its `413`, against 0.1 s and 148 MiB for a 16.6 MB
-JSON request (entry above). rdflib's Turtle parser fetches nothing and has no entity expansion;
-nesting past the recursion limit is a `400`.
+(`LINCE_MAX_MENTIONS`), after the graph is parsed. Parsing is what the post-parse caps cannot
+avoid: with only the 16 MiB body cap, a 14.2 MB request with 60,000 phrases (scratch script, two
+runs) took 3.53 s and grew the peak RSS by 414 MiB before its `413`, against 0.1 s and 148 MiB for a
+16.6 MB JSON request (entry below). At the 2 MiB cap the worst request the script builds, 2.09 MB
+with 9,401 phrases in one context, took 0.56 to 0.58 s and +55 MiB (three runs). The same writer
+puts a 5,000-character document with 160 phrases (the mention cap) in 38.6 KB. rdflib's Turtle parser fetches nothing
+and has no entity expansion; nesting past the recursion limit is a `400`.
 
-Reopen if: the route serves clients other than trusted evaluators (then a lower byte cap for NIF,
-or a streaming count of phrases before the graph is built), or GERBIL changes its offset unit.
+Other choices, held by `tests/test_nif_api.py`:
+
+- Relative IRIs are refused with `400`, not resolved against a made-up base, so every IRI in the
+  answer is one the client sent. A phrase without `nif:beginIndex` or `nif:endIndex`, or with an
+  overlapping or empty span, fails the whole request with `400`: GERBIL would otherwise count the
+  missing answer as an error without saying why.
+- Answers carry `; charset=utf-8` for both content types: Starlette adds a charset to `text/*`
+  only, and a Java client may read `application/x-turtle` without one as ISO-8859-1.
+
+Reopen if: a GERBIL corpus document needs more than 2 MiB, the route serves untrusted clients at a
+rate where 0.6 s of parsing per request matters, or GERBIL changes its offset unit.
 
 ## 2026-12-14: Annotation limits are checked before the costly parsing, on every route
 

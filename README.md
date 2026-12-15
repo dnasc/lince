@@ -94,6 +94,7 @@ docker run -p 127.0.0.1:8080:8080 -v "$PWD/build/kg:/project:ro" -e LINCE_WORKER
 | `LINCE_HOST`, `LINCE_PORT` | `0.0.0.0`, `8080` | bind address inside the container |
 | `LINCE_WORKERS` | `1` | server processes |
 | `LINCE_BATCH_MAX_DOCS`, `LINCE_BATCH_MAX_CHARS` | see [docs/own-kg.md](docs/own-kg.md) | bounds of the annotation routes: documents per batch, characters per request |
+| `LINCE_NIF_MAX_BYTES` | 2 MiB | body bytes of a `/disambiguate/nif` request, checked before parsing |
 
 Arguments after the image name are appended to `lince serve`; `--writable` needs a read-write
 mount. The image leaves out the `dense` extra (torch): the `quality` profile's cross-encoder and
@@ -104,8 +105,9 @@ mounted (`HF_HOME`). `make docker-smoke` checks the image against a local server
 ### GERBIL
 
 `POST /disambiguate/nif` takes and returns NIF Turtle, GERBIL's NIF web-service contract
-(D2KB): register `http://127.0.0.1:8080/disambiguate/nif` as a NIF-based annotator. Offsets,
-NIL URIs and limits: [docs/own-kg.md](docs/own-kg.md).
+(D2KB): register `http://127.0.0.1:8080/disambiguate/nif` as a NIF-based annotator. Bodies over
+`LINCE_NIF_MAX_BYTES` (2 MiB) answer `413` before parsing. Offsets, NIL URIs and the other limits:
+[docs/own-kg.md](docs/own-kg.md).
 
 ### Config D on Wikidata5M
 

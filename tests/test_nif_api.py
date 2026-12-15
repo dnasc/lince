@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from rdflib import Graph, Literal, URIRef
 
-from lince.core.env import AnnotationEnv
+from lince.core.env import AnnotationEnv, read
 from lince.corpus.nif import ITS, NIF, read_nif
 from lince.kb.store import KnowledgeBase
 from lince.serving.api import create_app
@@ -52,7 +52,7 @@ def test_round_trip_keeps_offsets_and_links_like_the_json_route(kb, ctype):
     client = TestClient(create_app(kb, writable=False))
     response = post(client, nif_doc(), f"{ctype};charset=UTF-8")
     assert response.status_code == 200, response.text
-    assert response.headers["content-type"].startswith(ctype)
+    assert response.headers["content-type"] == f"{ctype}; charset=utf-8"
     assert response.headers["x-lince-kb-version"] == "0"
 
     spans = [(4, 10), (12, 25), (30, 35)]  # the same spans in code points
@@ -120,6 +120,10 @@ def test_several_contexts_are_linked_in_one_request(kb):
         (nif_doc(spans=[(5, 11), (6, 9)]), "overlap"),
         (nif_doc(spans=[(5, 99)]), "invalid mention offsets"),
         (nif_doc().replace('"5"^^', '"five"^^'), "invalid literal"),
+        (nif_doc(doc="doc1"), "relative IRI <doc1#char="),
+        (nif_doc() + "\n@prefix ex: <rel#> .\nex:a ex:b ex:c .", "relative IRI <rel#"),
+        (nif_doc().replace(' ; nif:endIndex "11"^^xsd:nonNegativeInteger', ""), "or nif:endIndex"),
+        (nif_doc(spans=[(5, 5)]), "invalid mention offsets"),
     ],
 )
 def test_bad_requests_answer_400(kb, body, detail):
@@ -184,3 +188,24 @@ def test_a_failing_context_fails_the_request(kb):
     client = TestClient(create_app(kb, writable=False, disambiguator=_Failing()))
     response = post(client, nif_doc())
     assert response.status_code == 500 and "engine down" in response.json()["detail"]
+
+
+def test_nif_byte_cap_applies_before_parsing(kb):
+    body = nif_doc().encode("utf-8")
+    under = TestClient(
+        create_app(kb, writable=False, limits=AnnotationEnv(nif_max_bytes=len(body)))
+    )
+    assert post(under, body).status_code == 200
+    over = create_app(kb, writable=False, limits=AnnotationEnv(nif_max_bytes=len(body) - 1))
+    response = post(TestClient(over), body)
+    assert response.status_code == 413
+    assert "LINCE_NIF_MAX_BYTES" in response.json()["detail"]
+    # the JSON routes keep LINCE_MAX_REQUEST_BYTES
+    assert TestClient(over).post("/disambiguate", json={"text": TEXT * 10}).status_code == 200
+
+
+def test_nif_byte_cap_reads_its_variable(monkeypatch):
+    monkeypatch.setenv("LINCE_NIF_MAX_BYTES", "1234")
+    assert read(AnnotationEnv).nif_max_bytes == 1234
+    monkeypatch.delenv("LINCE_NIF_MAX_BYTES")
+    assert read(AnnotationEnv).nif_max_bytes == 2 * 1024 * 1024
