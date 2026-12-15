@@ -28,12 +28,12 @@ def test_toy_project_single_routes_on_rust_equal_python(toy, tmp_path):  # noqa:
     root = tmp_path / "p"
     shutil.copytree(toy.root, root)
     proj = Project.open(root)
-    kb = proj.kb(read_only=False)
-    dis = proj.disambiguator(kb, "fast")
-    rust = project_batch_engine(proj, kb, "fast", dis.s, AnnotationEnv(batch_engine="rust"))
+    store = proj.kb(read_only=False)
+    dis = proj.disambiguator(store, "fast")
+    rust = project_batch_engine(proj, store, "fast", dis.s, AnnotationEnv(batch_engine="rust"))
     apps = {
-        "rust": TestClient(create_app(kb, disambiguator=dis, batch_engine=rust)),
-        "python": TestClient(create_app(kb, disambiguator=dis)),
+        "rust": TestClient(create_app(store, disambiguator=dis, batch_engine=rust)),
+        "python": TestClient(create_app(store, disambiguator=dis)),
     }
     texts = [*TEXTS, *REFRESH_TEXTS, "<entity>Santos</entity> venceu."]
     for version in (0, 1):
@@ -43,9 +43,9 @@ def test_toy_project_single_routes_on_rust_equal_python(toy, tmp_path):  # noqa:
         assert _round(legacy(apps["rust"], texts)) == _round(legacy(apps["python"], texts))
         if version == 0:
             (tmp_path / "delta.nt").write_text(DELTA, encoding="utf-8")
-            kb.apply_delta([tmp_path / "delta.nt"], refresher=proj.refresher())
+            store.apply_delta([tmp_path / "delta.nt"], refresher=proj.refresher())
     assert rust is not None and rust.versioned._state is not None  # the single routes built it
-    kb.close()
+    store.close()
 
 
 def test_single_routes_use_the_engine_snapshot(kb):  # noqa: F811
