@@ -769,3 +769,18 @@ def test_team_flags_agree_for_entities_added_by_a_delta(tmp_path):
     assert rust == py
     assert {REFRESH_CLUB, REFRESH_ATHLETE} <= {u for r in rust for u, _ in r}
     kb.close()
+
+
+def test_rust_matches_python_after_a_subclass_delta(tmp_path):
+    """A subclass delta changes the class's types; both engines read the refreshed rows."""
+    from tests.test_incremental_refresh import DELTA, SUBCLASS, C
+
+    proj, kb, dis, ve = _toy_rust(tmp_path, read_only=False)
+    (tmp_path / "delta.nt").write_text(
+        DELTA + f"<{C}Clube> <{SUBCLASS}> <{C}Pessoa> .\n", encoding="utf-8"
+    )
+    res = kb.apply_delta([tmp_path / "delta.nt"], refresher=proj.refresher())
+    assert res["refresh"]["mode"] == "incremental"
+    assert res["refresh"]["artefacts"]["fine_types"]["rows"] > 2
+    _same_as_python(ve.get(), dis)
+    kb.close()

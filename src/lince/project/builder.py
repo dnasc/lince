@@ -28,6 +28,7 @@ from lince.project.sources import (
     description_literals,
     expand_files,
     file_id,
+    kb_config,
     mapping_sql,
     stage_triples,
 )
@@ -135,7 +136,7 @@ class Builder:
         self.manifest["refresh"] = {"version": at, "mode": "build", "full_version": at}
 
     def _kb_config(self) -> Config:
-        return Config(self.cfg.kb.entity_namespace, self.cfg.kb.relation_namespace)
+        return kb_config(self.cfg)
 
     def _kb(self, force: bool) -> KnowledgeBase:
         cfg, src = self.cfg, self.cfg.kb
@@ -289,6 +290,12 @@ class Builder:
         return "built", json.dumps(counts)
 
     def _fine_types(self, kb, fp, force) -> StepResult:
+        from lince.artefacts.refresh import script_types_kept
+        from lince.artefacts.types import built_by_script
+
+        if built_by_script(self.path("types")):
+            kept = script_types_kept(self.path("types"), kb)
+            return "skipped", f"{kept['status']} ({kept['stale']} entities touched since)"
         params = self.cfg.fine_types.model_dump(mode="json")
         if not force and self._fresh("fine_types", params, fp):
             return "skipped", ""

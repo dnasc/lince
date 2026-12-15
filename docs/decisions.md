@@ -49,6 +49,48 @@ Other choices, held by `tests/test_nif_api.py`:
 Reopen if: a GERBIL corpus document needs more than 2 MiB, the route serves untrusted clients at a
 rate where 0.6 s of parsing per request matters, or GERBIL changes its offset unit.
 
+## 2026-12-14: A delta goes through the same predicate mapping as ingest
+
+Status: active
+
+Finding (#147): the project's `predicates` and `language` were applied only at ingest
+(`project/sources.py`), so a delta stored its triples as written. On the toy KB,
+`<Clube> rdfs:subClassOf <Pessoa>` reported `added_triples: 1` and left `types` unchanged, and
+removing `<Clube> rdfs:subClassOf <Organizacao>` changed nothing. Every other mapping was skipped
+too: renamed label, alias, type, redirect and disambiguation predicates, `exclude` (an excluded
+predicate in the relation namespace became a graph edge), the language filter (an `@en` label
+reached `labels` in the `pt` toy project) and the drop of non-text literals. Wikidata KBs had the
+same gap: a delta `P31`/`P279` triple became a graph edge, not a type fact.
+
+Now the mapping lives in `kb/mapping.py` and the KB `Config` carries it (`predicates`); ingest and
+`apply_delta` build their SQL from the same function. A project KB gets it from the project config,
+`WIKIDATA` maps `P31`/`P279` to `rdf:type`. Ingest stores the config in the KB (table `kb_meta`),
+and a KB opened with the default `Config()` reads it back, so `lince delta --kb <project kb>`, the
+`--kb` server and experiments apply the project's namespaces and mapping too; a KB ingested before
+this change has no row and keeps its delta triples as written. Persisting was chosen over refusing
+such deltas: it is one row written where the config is known, and every caller gets it.
+
+Added triples are renamed and filtered; description literals stay in the delta (in the configured
+language) because the version log keeps them for the dense refresh. Removed triples are renamed,
+and text literals in another language are dropped: labels match on (entity, kind, label) without a
+language, so removing `"Madrid"@en` would otherwise delete the stored `"Madrid"@pt`. Other
+filters are not applied to removals, so a removal can still delete any row that matches. Because the
+KB keeps no source predicate, removing a subclass triple deletes the type row even when the source
+also states the same pair with `rdf:type`, as it would with two label predicates mapping to one
+label row.
+
+Evidence: `tests/test_incremental_refresh.py::test_a_subclass_delta_is_stored_as_a_type_fact_like_ingest`
+adds the subclass triple (the fine-type refresh republishes the 40 clubs with `Pessoa`) and removes
+the `Organizacao` one (the 40 clubs lose it); `test_a_delta_keeps_only_labels_in_the_project_language`
+and `tests/test_kb_delta.py::test_delta_applies_the_ingest_predicate_mapping` cover the other
+mappings and `WIKIDATA`; `test_removing_a_label_in_another_language_keeps_the_stored_one` and
+`test_a_bare_kb_path_gets_the_mapping_the_kb_was_built_with` cover removals and `lince delta --kb`; `tests/test_rust_engine.py::test_rust_matches_python_after_a_subclass_delta`
+checks that both engines score the same after the refresh. All failed before the fix. No stored KB
+needs migrating: `data/kb/wd5m.duckdb` is at version 0 with no delta log.
+
+Reopen if: the KB starts keeping source predicates (then a removal could spare a pair another
+triple still states), or a source needs a mapping that ingest applies outside `kb/mapping.py`.
+
 ## 2026-12-14: Annotation limits are checked before the costly parsing, on every route
 
 Status: active
@@ -107,6 +149,25 @@ publishes 1, and 3,800,639 of the 3,800,640 typed rows are byte-identical.
 The one published row is Q42 itself, emptied: the script-built index (`scripts/build_types.py`) uses
 bare Q-ids and LMDB P279 ancestors, while the refresh looks up full URIs and has only the `types`
 table. That is #144, and fine types stay out of `bench/refresh_worker_memory.py` until it is fixed.
+
+Amended (#144): an index built by `scripts/build_types.py` (its `card.json` `source` names a P279
+file) is not refreshed. The incremental and the full refresh (`lince refresh --full`) publish no
+fine-type row and report `{"rows": 0, "stale": N, "status": "kept: ..."}`, where `N` counts the
+entities touched since the KB version the index was built for (an upper bound: an alias-only edit
+counts too). `lince build` skips it as well, even with `--force`, instead of replacing it with
+`build_type_index`'s URI vocabulary when the KB fingerprint has moved. Supporting it was rejected:
+the ancestors come from ReFinED's `subclasses.lmdb`, an untracked download under `.tmp/refined-data`
+that the `lmdb` package (not a project dependency) reads, and storing the closure next to the index
+would mean rebuilding `data/kb/types`. The script also types every entity with a P31 fact, not only
+instances, so a second row rule would live in `fine_type_rows`. The cost: an entity whose classes a
+delta changes, or a new entity, keeps its old (or empty) row until the script is rerun. On an APFS
+clone of Wikidata5M with an alias added to Q42, the refresh publishes 0 rows, Q42 keeps its 14
+classes, and `indptr.npy` and `indices.npy` are byte-identical (3,800,640 typed rows). Tests:
+`tests/test_incremental_refresh.py::test_refresh_keeps_the_rows_of_a_script_built_fine_type_index`
+(1 row published, the instance emptied, before the fix) and
+`::test_full_refresh_keeps_a_script_built_fine_type_index` and
+`::test_build_keeps_a_script_built_fine_type_index` (vocabulary replaced before the fix). Reopen if:
+Wikidata5M deltas start changing P31 facts, or the closure is stored with the index.
 
 No committed result or model is affected. `data/kb/types` was last written by the build on
 2026-12-08, and `data/kb/wd5m.duckdb` is at version 0 with no delta log. The trained models and AIDA

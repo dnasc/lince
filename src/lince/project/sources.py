@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import glob
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 from lince.core.text import sql_str
-from lince.kb.schema import DISAMB, RDF_TYPE, RDFS_LABEL, REDIRECT, SKOS_ALT
+from lince.kb.mapping import PredicateMap, canonical_sql, lang_ok, sql_values
+from lince.kb.schema import Config
 from lince.project.config import ConfigError, KbSource, ProjectConfig
 
 RDF_SYNTAXES = {
@@ -33,20 +34,6 @@ def file_id(path: Path) -> dict:
     else:
         out["mtime"] = int(st.st_mtime)
     return out
-
-
-def sql_values(values: Iterable[str]) -> str:
-    return ", ".join(sql_str(v) for v in values) or "''"
-
-
-def lang_ok(lang: str | None) -> str:
-    """SQL predicate keeping literals in ``lang`` (or a regional variant) and untagged ones."""
-    if not lang:
-        return "TRUE"
-    tag = lang.lower()
-    return (
-        f"(lang IS NULL OR lower(lang) = {sql_str(tag)} OR lower(lang) LIKE {sql_str(tag + '-%')})"
-    )
 
 
 def expand_files(patterns: Sequence[str], base: Path) -> list[Path]:
@@ -123,24 +110,33 @@ def _copy_sql_source(con, src: KbSource, triples: Path) -> None:
 
 
 def mapping_sql(cfg: ProjectConfig, triples: Path) -> str:
-    """Source triples -> the (s, p, o, is_lit) relation the KB ingests: predicates renamed to the
-    KB's canonical ones, excluded predicates and other-language labels dropped."""
-    pr = cfg.predicates
-    q = sql_values
-    textual = pr.label + pr.alias + pr.description
-    case = (
-        f"CASE WHEN p IN ({q(pr.label)}) THEN '{RDFS_LABEL}' WHEN p IN ({q(pr.alias)}) THEN '{SKOS_ALT}' "
-        f"WHEN p IN ({q(pr.type + pr.subclass)}) THEN '{RDF_TYPE}' "
-        f"WHEN p IN ({q(pr.redirect)}) THEN '{REDIRECT}' WHEN p IN ({q(pr.disambiguation)}) THEN '{DISAMB}' "
-        f"ELSE p END"
+    """Source triples -> the (s, p, o, is_lit) relation the KB ingests (``kb.mapping``)."""
+    return canonical_sql(predicate_map(cfg), f"read_parquet({sql_str(triples.as_posix())})")
+
+
+def kb_config(cfg: ProjectConfig) -> Config:
+    """The KB config of a project; ingest stores it in the KB (``kb_meta``)."""
+    return Config(
+        node_type=cfg.kb.entity_namespace,
+        edge_type=cfg.kb.relation_namespace,
+        description_predicates=cfg.predicates.description,
+        predicates=predicate_map(cfg),
     )
-    return f"""
-        SELECT s, {case} AS p, o, is_lit FROM read_parquet({sql_str(triples.as_posix())})
-        WHERE p NOT IN ({q(pr.exclude + pr.description)})
-          AND (NOT is_lit OR p NOT IN ({q(textual)}) OR {lang_ok(cfg.language)})
-          AND NOT (is_lit AND p NOT IN ({q(textual)}))   -- other literals (dates, numbers) are not used
-          AND NOT (NOT is_lit AND p IN ({q(pr.label + pr.alias)}))
-    """  # noqa: S608 (constants and sql_str literals)
+
+
+def predicate_map(cfg: ProjectConfig) -> PredicateMap:
+    pr = cfg.predicates
+    return PredicateMap(
+        label=pr.label,
+        alias=pr.alias,
+        description=pr.description,
+        type=pr.type,
+        subclass=pr.subclass,
+        redirect=pr.redirect,
+        disambiguation=pr.disambiguation,
+        exclude=pr.exclude,
+        language=cfg.language,
+    )
 
 
 def description_literals(triples: Path, predicates: Sequence[str], lang: str | None) -> list[tuple]:

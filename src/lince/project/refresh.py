@@ -18,9 +18,11 @@ from lince.artefacts.refresh import (
     FULL_THRESHOLD,
     full_reason,
     refresh_rows,
+    script_types_kept,
     stale_fraction,
     touched_since,
 )
+from lince.artefacts.types import built_by_script
 from lince.kb.store import KnowledgeBase
 
 if TYPE_CHECKING:
@@ -140,7 +142,9 @@ def rebuild_derived(project: Project, kb: KnowledgeBase) -> dict:
         info["pagerank"] = "recomputed"
     if project.manifest.get("artefacts", {}).get("coarse_types") and cfg.coarse_types:
         info["coarse_types"] = build_coarse_types(kb, cfg.coarse_types)
-    if path("types").joinpath("vocab.json").exists():
+    if path("types").joinpath("vocab.json").exists() and built_by_script(path("types")):
+        info["fine_types"] = script_types_kept(path("types"), kb)
+    elif path("types").joinpath("vocab.json").exists():
         info["fine_types"] = build_type_index(kb, path("types"), **cfg.fine_types.model_dump())[
             "vocab"
         ]

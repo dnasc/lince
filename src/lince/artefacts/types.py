@@ -112,6 +112,16 @@ def build_vocab(
     return keep, indptr, indices
 
 
+def built_by_script(path: str | Path) -> bool:
+    """Whether ``path`` holds an index from ``scripts/build_types.py`` (bare Q-ids, P279 ancestors
+    read from a file outside the KB), whose rows the KB alone cannot recompute."""
+    try:
+        source = json.loads((Path(path) / "card.json").read_text()).get("source")
+    except (OSError, ValueError):
+        return False
+    return isinstance(source, dict) and "P279" in source
+
+
 class TypeIndex:
     """Entity -> vocabulary types (CSR). ``dir`` holds vocab.json, indptr.npy, indices.npy."""
 
