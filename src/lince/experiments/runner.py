@@ -86,12 +86,17 @@ class _Session:
         evals = {sp.select: store.table(union, sp.select, 0.0, cache=cache)}
         for r in self.report:
             evals[r] = store.table(union, r, 0.0, cache=cache)
-        return GroupTables(train, select, evals)
+        extra = {
+            s: store.table(union, s, self.exp.tag_dropout, cache=cache)
+            for s in dict.fromkeys(s for v in members for s in v.extra_train)
+        }
+        return GroupTables(train, select, evals, extra)
 
     def run(self, v: Variant, seed: int, tabs: GroupTables) -> dict:
         """One fit of ``v`` with ``seed``, from the run cache when the same fit already ran."""
         cb = run_catboost(self.exp, v)
-        f = self.runs_dir / f"{run_ident(self.exp, v, cb, seed, self.report, tabs.ids())}.json"
+        ids = tabs.ids() + ([tabs.extra_ids(v.extra_train)] if v.extra_train else [])
+        f = self.runs_dir / f"{run_ident(self.exp, v, cb, seed, self.report, ids)}.json"
         if self.use_cache and f.exists():
             self.log(f"[{v.name} seed {seed}] cached")
             return json.loads(f.read_text())
@@ -108,7 +113,7 @@ class _Session:
         from lince.project.training import fit_catboost
 
         t0 = time.time()
-        cols, tr, es = list(v.columns), tabs.train, tabs.select
+        cols, tr, es = list(v.columns), tabs.train_with(v.extra_train), tabs.select
         model = fit_catboost(
             tr.select(cols),
             tr.y,
@@ -124,6 +129,7 @@ class _Session:
             "variant": v.name,
             "seed": seed,
             "n_features": len(cols),
+            "train_rows": len(tr.y),
             "best_iteration": int(model.get_best_iteration()),
             "early_stop_acc_given_gold": round(mention_accuracy_given_gold(model, es, cols), 4),
             "acc": {k: table_accuracy(model, t, cols) for k, t in tabs.evals.items()},

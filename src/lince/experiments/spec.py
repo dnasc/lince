@@ -39,6 +39,7 @@ class Variant:
         str, ...
     ] = ()  # SECOND_COLUMNS the second-stage model adds (empty: no second stage)
     prune_oof: str | None = None  # bundle of fold prune models for the train split's table
+    extra_train: tuple[str, ...] = ()  # corpora appended to the train table for this variant only
 
 
 @dataclass
@@ -114,6 +115,8 @@ def _parse_variant(item: VariantSpec, base, artefacts) -> Variant:
         raise ExperimentError(f"variant {name!r}: {exc}") from exc
     if item.prune_oof and not s.prune_model_path:
         raise ExperimentError(f"variant {name!r}: prune_oof needs prune_model_path")
+    if item.extra_train and item.second_pass:
+        raise ExperimentError(f"variant {name!r}: extra_train cannot be combined with second_pass")
     oof = f"+oof:{item.prune_oof}" if item.prune_oof else ""
     return Variant(
         name,
@@ -125,6 +128,7 @@ def _parse_variant(item: VariantSpec, base, artefacts) -> Variant:
         extraction=extraction_id(s) + oof,
         second=_parse_second(item.second_pass, name),
         prune_oof=item.prune_oof,
+        extra_train=item.extra_train,
     )
 
 
@@ -165,6 +169,7 @@ def parse_experiment(raw: dict, path: str | Path = "<memory>") -> Experiment:
             and not v.loss
             and not v.catboost
             and not v.second
+            and not v.extra_train
         ):
             v.noop_of = "base"
     canonical = json.dumps(raw, sort_keys=True, default=str)
