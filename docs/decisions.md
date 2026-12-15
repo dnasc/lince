@@ -642,7 +642,7 @@ Not covered by the fixture, so a change there needs a version appended by hand (
 - scale-only branches whose output equals the general path (`mw_hub_cap`, `search_limit`):
   exercised but not distinguishable;
 - the stable sorts in `graph/csr.py` (BFS frontier order): no perturbation test;
-- the Rust engine (`rust/lince_core/src/engine.rs`): it serves predictions and never writes the
+- the Rust engine (`rust/lince_core/src/engine/`): it serves predictions and never writes the
   feature cache; its parity with Python is `tests/test_rust_engine.py`. The only Rust code on the
   extraction path is `postings_and`, covered by behaviour when the extension is built from the
   current source (`make sync`).
@@ -917,6 +917,20 @@ Each limit is locked at today's value and may only tighten:
 - clippy: the six lints that fired are allowed in `rust/lince_core/Cargo.toml`.
 
 Reopen if: a ratchet blocks a change that is correct; fix the debt instead of raising a limit.
+
+## 2026-12-15: Rust files are limited to 500 lines, nested modules included
+
+Status: active (amends 2026-12-09 "File and function sizes are gated, with exceptions that only shrink")
+
+#134 moved `rust/lince_core/src/engine.rs` (2,058 lines) unchanged into `engine/` (`mod.rs`,
+`candidates.rs`, `dense.rs`, `features.rs`, `annotate.rs`, `bindings.rs`; largest 462 lines),
+which emptied the Rust exception table. The largest Rust file is now `ntparse.rs` at 473, so
+`tests/test_layout.py` limits every `rust/lince_core/src/**/*.rs` to 500 lines (`rglob`; the
+old `glob("*.rs")` would not see `engine/`). The Python limits (600 per file, 60 per function)
+are unchanged: four files and 26 functions are over 500 and 50 (#162).
+
+Reopen if: a cohesive Rust module cannot stay under 500 lines without splitting one concern
+across files.
 
 ## 2026-12-09: File and function sizes are gated, with exceptions that only shrink
 
