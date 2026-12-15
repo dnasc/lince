@@ -556,6 +556,7 @@ dependencies = [
  "numpy",
  "pyo3",
  "pyo3-stub-gen",
+ "pyo3-stub-gen-derive",
  "rayon",
  "serde_json",
  "unicode-general-category",
