@@ -5,6 +5,29 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-15: cargo-deny allows CC0-1.0 and Unicode-DFS-2016 only for the two crates that use them
+
+Status: active
+
+#161. `make audit` (cargo-deny 0.22.3) rejected two licences: `tiny-keccak` 2.0.2 is `CC0-1.0`
+and `unicode_names2` 1.3.0 is `(MIT OR Apache-2.0) AND Unicode-DFS-2016` (the `license` fields of
+their `Cargo.toml` in the cargo registry). Both reach the tree only through
+`pyo3-stub-gen-derive` -> `rustpython-parser`, a proc macro of the optional `stubs` feature that
+`all-features = true` in `rust/lince_core/deny.toml` pulls into the audit; `cargo tree
+--all-features -i <crate>` shows no other path. A proc macro runs in the compiler, so neither
+crate is linked into the extension, and the wheel is built without `stubs`
+(`rust/lince_core/pyproject.toml`: `features = ["pyo3/extension-module"]`). Both licences are
+permissive and compatible with AGPL-3.0-only (CC0 is a public-domain dedication; Unicode-DFS-2016
+is OSI approved and allows use, copying and redistribution with the notice).
+
+So `deny.toml` gets one `[[licenses.exceptions]]` per crate rather than a wider `allow` list, and
+the audit keeps `all-features = true` so the `stubs` tree is still checked for advisories, bans
+and sources. Before: `advisories ok, bans ok, licenses FAILED, sources ok`; after: `advisories
+ok, bans ok, licenses ok, sources ok`, `make audit` exits 0.
+
+Reopen if: either crate becomes a dependency of the shipped extension (a non-`stubs` path in
+`cargo tree -i`), a release changes its licence, or another crate needs one of these licences.
+
 ## 2026-12-14: Wikipedia anchor mentions are not added to the ranker's training data
 
 Status: active
