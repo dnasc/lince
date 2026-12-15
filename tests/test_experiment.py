@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from lince.experiments.report import render_markdown
+from lince.experiments.report import AIDA_PRIOR_NOTE, render_markdown
 from lince.experiments.runner import run_experiment
 from lince.experiments.second_stage import doc_folds, oof_scores
 from lince.experiments.spec import ExperimentError, load_experiment, parse_experiment
@@ -267,6 +267,32 @@ def test_parse_variants_and_noops():
     assert by["ll"].noop_of is None and by["ll"].loss == "Logloss"
     assert by["k"].extraction != by["base"].extraction  # other candidates: its own extraction
     assert exp.config_hash == parse_experiment(json.loads(json.dumps(raw))).config_hash
+
+
+@pytest.mark.parametrize(
+    ("select", "pem", "noted"),
+    [("testa", 16_081_769, True), ("testa", 0, False), ("dev.jsonl", 16_081_769, False)],
+)
+def test_results_note_the_unverified_prior_when_aida_meets_a_pem(select, pem, noted):
+    exp = parse_experiment({"name": "t", "base": {}, "seeds": [0]})
+    res = {
+        "corpora": [select],
+        "ood": [],
+        "tag_dropout": 0.3,
+        "catboost": {},
+        "variants": [{"name": "base", "noop": None, "n_features": 1, "acc": {}}],
+        "meta": {
+            "commit": "abc",
+            "dirty": False,
+            "created": "now",
+            "seeds": [0],
+            "seconds": 1.0,
+            "cache": {},
+            "kb": {"pem": pem},
+            "splits": {"train": "train", "select": select, "report": []},
+        },
+    }
+    assert (AIDA_PRIOR_NOTE in render_markdown(exp, res)) is noted
 
 
 def test_parse_second_pass_variants():

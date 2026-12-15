@@ -55,7 +55,8 @@ Reopen if: the tables empty (then lower the limits again), or ruff gains per-fun
 
 ## 2026-12-15: Whether ReFinED's `pem` holds the AIDA CoNLL annotations is not shown
 
-Status: active
+Status: active. Owner decision, 2026-12-15: keep publishing AIDA testa/testb numbers, each
+with a note linking this entry (#169).
 
 Finding (#159), inconclusive: it is not known whether the KB prior p(e|m) leaks AIDA testa/testb
 gold through ReFinED's "AIDA means" source. No evidence was found either way, and one count-1
@@ -184,9 +185,30 @@ Reopen if: a KB mixes explicit `skos:altLabel`s with redirect-derived ones and a
 explicit one (then labels need provenance), or the candidate search reads redirect page labels
 directly (see 2026-12-14, "The DBpedia profile needs derived altLabels and transitive types").
 
+## 2026-12-15: The two licence exceptions stand with the stub macro in the default build
+
+Status: active (amends "cargo-deny allows CC0-1.0 and Unicode-DFS-2016 only for the two crates
+that use them", 2026-12-15)
+
+#163 made `pyo3-stub-gen-derive` a plain dependency so `dense_topk`'s stub is generated
+(`remove_gen_stub` strips its attributes when `stubs` is off). Its build dependency
+`rustpython-parser` now brings `tiny-keccak` and `unicode_names2` into the default build:
+`cargo tree -e normal,build -i tiny-keccak` (and `-i unicode_names2`) shows
+`rustpython-parser` -> `pyo3-stub-gen-derive (proc-macro)` -> `lince_core`, with no `stubs`
+feature. That met the earlier entry's reopen condition. The conclusion holds: a proc macro runs
+in the compiler, so neither crate is linked into the extension, and the `pyo3-stub-gen` runtime
+crate stays behind `stubs`. The cost is build time: every build, the wheel's included, now
+compiles `rustpython-parser`.
+
+Reopen if: either crate appears under `[dependencies]` of a crate linked into the extension (a
+path in `cargo tree -e normal -i <crate>` that is not through a proc macro), a release changes
+its licence, or the `rustpython-parser` build time matters enough to put the stub override back
+behind `stubs`.
+
 ## 2026-12-15: cargo-deny allows CC0-1.0 and Unicode-DFS-2016 only for the two crates that use them
 
-Status: active
+Status: amended 2026-12-15 ("The two licence exceptions stand with the stub macro in the
+default build")
 
 #161. `make audit` (cargo-deny 0.22.3) rejected two licences: `tiny-keccak` 2.0.2 is `CC0-1.0`
 and `unicode_names2` 1.3.0 is `(MIT OR Apache-2.0) AND Unicode-DFS-2016` (the `license` fields of

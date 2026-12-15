@@ -154,27 +154,17 @@ fn postings_and<'py>(
 }
 
 /// Top-k of dot(vectors[id], q) + bonus, descending, stable on ties.
-// pyo3-stub-gen's NumPy mapping does not include half::f16.
-#[cfg_attr(
-    feature = "stubs",
-    pyo3_stub_gen::derive::gen_stub_pyfunction(python = r#"
-        import numpy
-        import numpy.typing
-
-        def dense_topk(
-            vectors: numpy.typing.NDArray[numpy.float16],
-            ids: numpy.typing.NDArray[numpy.int64],
-            q: numpy.typing.NDArray[numpy.float32],
-            bonus: numpy.typing.NDArray[numpy.float32] | None,
-            k: int,
-        ) -> tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.float32]]:
-            """Top-k of dot(vectors[id], q) + bonus, descending, stable on ties."""
-    "#)
-)]
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
+#[cfg_attr(not(feature = "stubs"), pyo3_stub_gen_derive::remove_gen_stub)]
 #[pyfunction]
 #[pyo3(signature = (vectors, ids, q, bonus, k))]
 fn dense_topk<'py>(
     py: Python<'py>,
+    // pyo3-stub-gen's NumPy mapping has no half::f16; tests/test_rust_stubs.py checks this text.
+    #[gen_stub(override_type(
+        type_repr = "numpy.typing.NDArray[numpy.float16]",
+        imports = ("numpy", "numpy.typing")
+    ))]
     vectors: PyReadonlyArray2<'py, f16>,
     ids: PyReadonlyArray1<'py, i64>,
     q: PyReadonlyArray1<'py, f32>,
