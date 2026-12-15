@@ -3,7 +3,8 @@
 Paice, "Another Stemmer", SIGIR Forum 24(3), 1990. The rule table is the original one, as in
 smile's ``LancasterStemmer`` (what AGDISTIS calls) and NLTK's ``default_rule_tuple``. Each rule is
 the reversed ending, ``*`` (only on an unchanged word), the number of letters to remove, the
-letters to append, and ``>`` (continue) or ``.`` (stop).
+letters to append, and ``>`` (continue) or ``.`` (stop). The rule table and the
+acceptability test are taken from NLTK's ``nltk/stem/lancaster.py`` (Apache-2.0).
 """
 
 from __future__ import annotations

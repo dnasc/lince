@@ -225,3 +225,44 @@ def test_rust_engine_matches_python(tmp_path_factory):
     assert flat(after["rust"]) == flat(after["python"])
     uris = {m["uri"] for r in after["rust"] if r["id"] in ("n1", "n2") for m in r["mentions"]}
     assert any(u and u.endswith(("atleta_igor_limeira", "clube_inter_de_limeira")) for u in uris)
+
+
+def test_batches_stream_in_order_without_reading_ahead(project, tmp_path, monkeypatch):
+    import lince.engines.annotate as annotate
+
+    docs = read_corpus(TEST)
+    pulled: list[str] = []
+
+    def source(_path):
+        for d in docs:
+            pulled.append(d.id)
+            yield d
+
+    seen: list[tuple[type, list[str], int]] = []
+    real_open = annotate.open_engine
+
+    class Spy:
+        def __init__(self, eng) -> None:
+            self.eng, self.name = eng, eng.name
+
+        def predict(self, batch):
+            seen.append((type(batch), [d.id for d in batch], len(pulled)))
+            return self.eng.predict(batch)
+
+        def close(self) -> None:
+            self.eng.close()
+
+    def spy_open(*args, **kwargs):
+        return Spy(real_open(*args, **kwargs))
+
+    monkeypatch.setattr(annotate, "iter_corpus", source)
+    monkeypatch.setattr(annotate, "open_engine", spy_open)
+    annotate_corpus(project, TEST, tmp_path / "o", partition_rows=20, batch_size=6, log=quiet)
+    assert all(t is list for t, _, _ in seen)  # the engines take lists
+    assert [len(ids) for _, ids, _ in seen] == [6, 6, 6, 2, 6, 6, 6, 2, 6, 4]
+    assert [i for _, ids, _ in seen for i in ids] == [d.id for d in docs]
+    done = 0
+    for _, ids, n_pulled in seen:
+        done += len(ids)
+        assert n_pulled == done  # nothing read past the batch being predicted
+    assert [r["id"] for r in predictions(tmp_path / "o")] == [d.id for d in docs]

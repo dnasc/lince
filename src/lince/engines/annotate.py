@@ -23,7 +23,7 @@ import os
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from itertools import chain, islice
+from itertools import batched, chain, islice
 from pathlib import Path
 
 import pyarrow as pa
@@ -34,7 +34,6 @@ from lince.corpus.format import (
     MENTION_TYPE,
     CorpusError,
     corpus_fingerprint,
-    iter_batches,
     iter_corpus,
 )
 from lince.project.project import Project, ProjectError
@@ -309,7 +308,7 @@ def annotate_corpus(  # noqa: PLR0915
                 break
             tmp = out / (part_name(part_k) + ".tmp")
             with pq.ParquetWriter(tmp, schema, compression="zstd") as w:
-                for batch in iter_batches(chain([first], chunk), batch_size):
+                for batch in map(list, batched(chain([first], chunk), batch_size)):
                     w.write_table(predictions_table(batch, eng.predict(batch), schema))
                     n_docs += len(batch)
                     n_mentions += sum(len(d.mentions) for d in batch)
