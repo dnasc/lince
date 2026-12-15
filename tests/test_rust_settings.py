@@ -102,6 +102,21 @@ def test_forwarded_fields_reach_make_engine(monkeypatch):
     assert set(seen) & set(Settings.__dataclass_fields__) == FORWARDED
 
 
+@pytest.mark.parametrize(
+    "over",
+    [{}, {"max_out_degree": None}, {"max_out_degree": 0}, {"max_out_degree": 7}],
+    ids=["defaults", "cap-none", "cap-0", "cap-7"],
+)
+def test_forwarded_fields_keep_their_values(monkeypatch, over):
+    # None is "no hub cap" in Python (fastcoh.candidate_relation) and in Rust (Option<usize>)
+    seen: dict = {}
+    monkeypatch.setattr(annotate, "rust_refusal", lambda *a: None)
+    monkeypatch.setattr(rust, "make_engine", lambda kb, **kw: seen.update(kw))
+    s = dataclasses.replace(RUNNABLE, dense_path="d", **over)
+    make_rust_engine(None, None, s, None)
+    assert {k: seen[k] for k in FORWARDED} == {k: getattr(s, k) for k in FORWARDED}
+
+
 @pytest.mark.parametrize(("field", "value"), sorted(BLOCKED.items()))
 def test_blocked_fields_are_refused(field, value):
     assert rust_blockers(RUNNABLE) == []
