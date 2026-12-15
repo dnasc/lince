@@ -44,7 +44,7 @@ fail() {
 }
 wait_up() {
   for _ in $(seq 1 120); do
-    curl -sf "http://127.0.0.1:$1/kb/stats" >/dev/null 2>&1 && return 0
+    curl -sf "http://127.0.0.1:$1/health" >/dev/null 2>&1 && return 0
     kill -0 "$PID" 2>/dev/null || fail "the local server exited"
     [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" = true ] || fail "the container exited"
     sleep 0.5
@@ -80,5 +80,5 @@ for _ in $(seq 1 30); do
   [ "$status" = healthy ] && break
   sleep 1
 done
-echo "smoke: container health: $status"
+echo "smoke: container health: $status $(curl -sf "http://127.0.0.1:$CPORT/health")"
 [ "$status" = healthy ]
