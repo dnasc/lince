@@ -12,7 +12,7 @@ from pathlib import Path
 
 from lince.artefacts.patches import attach
 from lince.core.document import Document
-from lince.kb.adapters import WIKIDATA, wikidata5m
+from lince.kb.adapters import DBPEDIA, WIKIDATA, dbpedia_files, wikidata5m
 from lince.kb.store import ALT, LABEL, Config, KnowledgeBase
 from lince.project.config import ARTEFACTS, ConfigError
 from lince.project.project import Project, ProjectError
@@ -232,8 +232,23 @@ def experiment(args) -> None:
 
 @kb_command
 def ingest(args) -> None:
+    if args.dbpedia and (args.files or args.wd5m or args.project or args.wikidata):
+        raise SystemExit(
+            "error: --dbpedia takes a folder; give no files, --wd5m, --project or --wikidata"
+        )
+    try:
+        dump = dbpedia_files(args.dbpedia) if args.dbpedia else None
+    except FileNotFoundError as exc:
+        raise SystemExit(f"error: {exc}") from exc
     kb = _kb(args)
-    if args.wd5m:
+    if args.memory_limit:
+        kb.con.execute("SET memory_limit = ?", [args.memory_limit])
+    if args.threads:
+        kb.con.execute("SET threads = ?", [args.threads])
+    if dump is not None:
+        kb.config = DBPEDIA
+        out = kb.ingest(dump, parser=args.nt_parser)
+    elif args.wd5m:
         root = Path(args.wd5m)
         out = kb.ingest_query(
             wikidata5m(

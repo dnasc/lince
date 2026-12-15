@@ -176,10 +176,20 @@ def _add_upkeep_parsers(sub: _Sub) -> None:
 
 
 def _add_kb_parsers(sub: _Sub) -> None:
-    p = sub.add_parser("ingest", help="build a KB from N-Triples (or Wikidata5M with --wd5m)")
+    p = sub.add_parser(
+        "ingest",
+        help="build a KB from N-Triples (or Wikidata5M with --wd5m, DBpedia with --dbpedia)",
+    )
     p.set_defaults(func=cmd.ingest)
     p.add_argument("files", nargs="*")
     p.add_argument("--wd5m", help="Wikidata5M folder with alias/ and triples/")
+    p.add_argument(
+        "--dbpedia",
+        help="folder with the DBpedia dump files (labels_en.nt.gz, ...): adds the altLabels of "
+        "redirect and disambiguation pages",
+    )
+    p.add_argument("--memory-limit", help="DuckDB memory_limit, e.g. 5GB")
+    p.add_argument("--threads", type=int, default=None, help="DuckDB threads (default: all cores)")
     p.add_argument(
         "--nt-parser",
         choices=("duckdb", "rust"),

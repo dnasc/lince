@@ -50,6 +50,8 @@ class KbSource(StrictModel):
     setup: tuple[str, ...] = ()  # DuckDB statements run first (INSTALL/ATTACH ...) for source sql
     entity_namespace: str = "http://dbpedia.org/resource/"
     relation_namespace: str = "http://dbpedia.org/ontology/"
+    # the label of each redirect / disambiguation page is also an alias of its target (DBpedia dumps)
+    alt_labels_from_redirects: bool = False
 
 
 class Predicates(StrictModel):
@@ -261,4 +263,6 @@ def config_hash(cfg: ProjectConfig) -> str:
         del c["train"]["prune_min"], c["train"]["prune_max"]
     if not cfg.artefacts.team:
         del c["artefacts"]["team"]
+    if not cfg.kb.alt_labels_from_redirects:
+        del c["kb"]["alt_labels_from_redirects"]
     return hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()
