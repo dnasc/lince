@@ -5,6 +5,36 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-15: Python files are limited to 500 lines, functions to 50 lines, complexity 10 and 5 arguments
+
+Status: active (amends 2026-12-09 "File and function sizes are gated, with exceptions that only shrink")
+
+#162 lowers the Python limits in `tests/test_layout.py` to the values the 2026-12-09 entry named
+for later: 500 lines per `src/lince` file (was 600) and 50 per function (was 60). The
+violators did not reach zero first; each one is listed at its size, and an entry may only shrink,
+as before; no entry is above its size on `main` before this change. Two functions were split
+instead (behaviour unchanged, their tests pass): `_add_serve_parser` 59 -> 29 lines and
+`build_type_index` 52 -> 44, whose type-table read moved to `artefacts/types.py:instance_types`,
+which takes `artefacts/build.py` from 505 to 497 lines, under the limit. The tables hold 4 files
+(largest `index/memindex.py`, 600) and 24 functions (largest `Disambiguator.run`, 107).
+
+The same test now ratchets McCabe complexity (limit 10) and arguments per function (limit 5,
+`self` and `cls` not counted) in `src/lince`: 8 functions and 37 functions are listed at their
+values (worst `Disambiguator.run` 19, `fit_catboost` 15 arguments). Ruff measures both (`C901`,
+`PLR0913`, run by the test with `--isolated --ignore-noqa`), so the numbers match `ruff check`.
+Ruff alone cannot hold these ceilings: a threshold is global, per-file ignores and `# noqa`
+switch a rule off for a file or function rather than pinning it at its value, so an excepted
+function could grow without limit. Outside `src`, ruff's `max-complexity = 22` stays the
+ceiling. `PLR0915` (50 statements) keeps its `# noqa` exceptions.
+
+Evidence: `uv run pytest tests/test_layout.py`. A 510-line `src/lince/_probe.py` fails
+`test_python_files_within_limit` (`510 lines, limit 500`); a probe with a 52-line function, a
+complexity-12 function and a 6-argument function fails `test_functions_within_limit` and
+`test_complexity_and_arguments_within_limit`. All pass with the probes removed.
+
+Reopen if: the tables empty (then lower the limits again), or ruff gains per-function ceilings
+(then move the complexity and argument tables into `pyproject.toml`).
+
 ## 2026-12-15: Whether ReFinED's `pem` holds the AIDA CoNLL annotations is not shown
 
 Status: active. Owner decision, 2026-12-15: keep publishing AIDA testa/testb numbers, each
@@ -1088,7 +1118,9 @@ across files.
 
 ## 2026-12-09: File and function sizes are gated, with exceptions that only shrink
 
-Status: active
+Status: active (amended by 2026-12-15 "Rust files are limited to 500 lines, nested modules
+included" and 2026-12-15 "Python files are limited to 500 lines, functions to 50 lines,
+complexity 10 and 5 arguments")
 
 Measured on `src/lince` (report `docs/reviews/2026-12-09-codebase-map/report.md`, section 5):
 median file 271 lines, 5 files above 600 (max 1,222); median function 9 lines, 25 above 60

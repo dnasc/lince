@@ -18,9 +18,12 @@ import json
 import re
 from collections.abc import Iterable
 from pathlib import Path
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from lince.kb.store import KnowledgeBase
 
 # classes that say nothing about what a mention is (entity, abstract object, ...)
 GENERIC = frozenset(
@@ -61,6 +64,22 @@ def ancestor_closure(
                 break
         out[c] = frozenset(seen)
     return out
+
+
+def instance_types(
+    kb: KnowledgeBase,
+) -> tuple[list[tuple[int, str]], dict[str, list[str]], set[str]]:
+    all_rows = (
+        kb.con.cursor()
+        .execute("SELECT t.entity, e.uri, t.type FROM types t JOIN entities e ON e.id = t.entity")
+        .fetchall()
+    )
+    parents: dict[str, list[str]] = {}
+    for _, uri, typ in all_rows:
+        parents.setdefault(uri, []).append(typ)
+    class_uris = {typ for _, _, typ in all_rows}
+    rows = [(e, typ) for e, uri, typ in all_rows if uri not in class_uris]  # instances only
+    return rows, parents, class_uris
 
 
 def build_vocab(
