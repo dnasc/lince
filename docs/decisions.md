@@ -7,7 +7,8 @@ Open work never lives here; it lives in issues.
 
 ## 2026-12-15: Whether ReFinED's `pem` holds the AIDA CoNLL annotations is not shown
 
-Status: active
+Status: active. Owner decision, 2026-12-15: keep publishing AIDA testa/testb numbers, each
+with a note linking this entry (#169).
 
 Finding (#159), inconclusive: it is not known whether the KB prior p(e|m) leaks AIDA testa/testb
 gold through ReFinED's "AIDA means" source. No evidence was found either way, and one count-1

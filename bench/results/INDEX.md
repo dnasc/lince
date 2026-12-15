@@ -9,6 +9,8 @@ Dates and commits come from `git log --diff-filter=A -- bench/results`. Single f
 Accuracy on AIDA testb in any file here is superseded by config D, 90.11 ± 0.35
 (`experiments/ablation_d/results.md`).
 
+AIDA numbers use ReFinED's `pem` prior, whose "AIDA means" source could not be checked for the CoNLL annotations ([decisions.md, 2026-12-15](../../docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown)).
+
 ## Folders
 
 | folder | question | date (commit) | written up |
