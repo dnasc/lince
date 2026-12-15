@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from bench.error_split import bucket  # noqa: E402
+from bench.kb_lock import lock_path  # noqa: E402
 from bench.synth import Parameters, generate  # noqa: E402
 
 from lince.artefacts.types import TypeIndex, encode_mentions  # noqa: E402
@@ -348,19 +349,23 @@ def run(root: Path, params: Parameters, encoder_name: str, ablate: bool):
         kb.close()
 
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--encoder", default="minishlab/potion-base-8M", help="256-dimensional encoder"
     )
-    parser.add_argument("--lock", required=True, type=Path)
+    parser.add_argument("--lock", type=Path, default=lock_path())
     parser.add_argument("--json", required=True, type=Path)
     parser.add_argument("--scratch", required=True, type=Path)
     parser.add_argument("--docs", type=int, default=240)
     parser.add_argument("--entities", type=int, default=480)
     parser.add_argument("--cases", nargs="+", choices=CASES, default=list(CASES))
     parser.add_argument("--seeds", nargs="+", type=int, default=SEEDS)
-    args = parser.parse_args()
+    return parser
+
+
+def main():
+    args = build_parser().parse_args()
     output = {"encoder": args.encoder, "runs": {}}
     for case in args.cases:
         for seed in args.seeds:

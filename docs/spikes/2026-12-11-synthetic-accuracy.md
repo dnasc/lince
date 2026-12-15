@@ -16,7 +16,7 @@ Status: exploratory probe, 2026-12-11; corrected 2026-12-14, #132. Each conditio
 mkdir -p .tmp
 HF_HUB_OFFLINE=1 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 \
     uv run python -u bench/synth_accuracy.py \
-    --lock .tmp/kb.lock --scratch .tmp --json .tmp/synth-accuracy.json
+    --scratch .tmp --json .tmp/synth-accuracy.json
 ```
 
 The command uses a local cache of `minishlab/potion-base-8M`. The same command can populate a missing cache when run online.

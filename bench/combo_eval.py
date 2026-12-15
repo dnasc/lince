@@ -21,13 +21,13 @@ import json
 import statistics
 import sys
 import time
-from contextlib import ExitStack
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from bench.evaluate import gerbil_d2kb, reference_gold  # noqa: E402
+from bench.kb_lock import lock_path  # noqa: E402
 
 from lince.features.cache import load_docs  # noqa: E402
 from lince.kb.adapters import WIKIDATA  # noqa: E402
@@ -67,7 +67,7 @@ def attach(dis: Disambiguator, model: str) -> None:
     dis.s = dataclasses.replace(dis.s, model_path=model)
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
     ap.add_argument("mode", choices=["acc", "lat"])
     ap.add_argument("--models", required=True, help="name:path,... (name may be cfg@seed)")
@@ -75,11 +75,14 @@ def main() -> None:
     ap.add_argument("--reps", type=int, default=5)
     ap.add_argument("--kb", default="data/kb/wd5m.duckdb")
     ap.add_argument("--corpora", default=None, help="name=spec,... (default: the four above)")
-    ap.add_argument("--lock", type=Path, default=None, help="held for the whole run (KB lock)")
-    args = ap.parse_args()
-    with ExitStack() as stack:
-        if args.lock:
-            fcntl.flock(stack.enter_context(args.lock.open("a")), fcntl.LOCK_EX)
+    ap.add_argument("--lock", type=Path, default=lock_path(), help="held for the whole run (KB lock)")
+    return ap
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    with args.lock.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
         run(args)
 
 

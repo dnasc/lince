@@ -28,7 +28,7 @@ measured, 2026-12-14, #24. The Rust path is opt-in (`KnowledgeBase.ingest(parser
 ```sh
 G=<checkout>/data/raw/dbpedia_2016-10/gz
 for t in 4 10; do
-  uv run python bench/nt_ingest.py --lock <checkout>/.tmp/kb.lock --work <scratch>/full \
+  uv run python bench/nt_ingest.py --work <scratch>/full \
     --threads $t --memory-limit 5GB --out bench/results/nt_ingest_dbpedia_full_t$t.json \
     $G/labels_en.nt.gz $G/redirects_en.nt.gz $G/disambiguations_en.nt.gz \
     $G/instance_types_en.nt.gz $G/instance_types_transitive_en.nt.gz $G/mappingbased_objects_en.nt.gz

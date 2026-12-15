@@ -20,7 +20,7 @@ n=1000000
 variant=base
 for phase in generate build train heap mmap delta; do
     uv run python bench/synth_scale.py "$phase" ".tmp/scale-$variant-$n" \
-        --entities "$n" --variant "$variant" --lock .tmp/kb.lock \
+        --entities "$n" --variant "$variant" \
         --json ".tmp/scale-results/$variant-$n-$phase.json"
 done
 ```

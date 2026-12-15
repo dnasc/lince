@@ -111,14 +111,18 @@ def synthetic(tmp: Path, n: int):
         )
 
 
-if __name__ == "__main__":
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
     ap.add_argument("--entities", type=int, default=200_000)
     ap.add_argument("--lock", type=Path, default=lock_path())
     ap.add_argument("--skip-toy", action="store_true")
     ap.add_argument("--rows-entities", type=int, default=4_818_000)  # Wikidata5M entities
     ap.add_argument("--rows-dim", type=int, default=64)  # FastRP; 256 is the potion dense index
-    a = ap.parse_args()
+    return ap
+
+
+if __name__ == "__main__":
+    a = build_parser().parse_args()
     scratch = ROOT / ".tmp"
     scratch.mkdir(exist_ok=True)
     with a.lock.open("a") as lock, tempfile.TemporaryDirectory(dir=scratch) as d:

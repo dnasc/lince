@@ -22,7 +22,7 @@ come from actual Python inference. The seed-0 timing uses three interleaved docu
 
 ```sh
 LINCE_PREDICT_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 HF_HUB_OFFLINE=1 \
-  uv run python -u bench/adaptive_prune.py --lock .tmp/kb.lock --out .tmp/adaptive-prune/results.json
+  uv run python -u bench/adaptive_prune.py --out .tmp/adaptive-prune/results.json
 ```
 
 ## Measured

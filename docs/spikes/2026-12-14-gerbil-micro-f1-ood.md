@@ -79,7 +79,7 @@ strict variant existed, gave the same non-strict counts for every seed and corpu
 
 ```sh
 uv run --project .worktrees/gerbil-micro-f1 --no-sync python -I \
-  .worktrees/gerbil-micro-f1/bench/combo_eval.py acc --lock .tmp/kb.lock \
+  .worktrees/gerbil-micro-f1/bench/combo_eval.py acc \
   --models D@0:data/kb/ranker_combo_D_s0.cbm,D@1:data/kb/ranker_combo_D_s1.cbm,D@2:data/kb/ranker_combo_D_s2.cbm \
   --corpora kore50=data/corpus/kore50.ttl,reuters128=data/corpus/reuters128.ttl,msnbc=data/corpus/ood/msnbc.jsonl,aquaint=data/corpus/ood/aquaint.jsonl,ace2004=data/corpus/ood/ace2004.jsonl,rss500=data/corpus/ood/rss500.jsonl \
   --json .tmp/gerbil-ood/combo_D_v2.json
