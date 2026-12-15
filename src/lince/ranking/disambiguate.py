@@ -77,6 +77,8 @@ class Trace:
 
 
 class Disambiguator:
+    profile: str | None = None  # the project profile it was built for (Project.disambiguator)
+
     def __init__(self, kb: KnowledgeBase, settings: Settings = Settings()):
         self.kb = kb
         self.s = settings
