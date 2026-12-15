@@ -19,8 +19,8 @@ allow = [
 ]
 confidence-threshold = 0.9
 
-# Build-time only: dependencies of the proc macro behind the optional `stubs` feature, never linked
-# into the extension (decision 2026-12-15).
+# Build-time only: build dependencies of the `pyo3-stub-gen-derive` proc macro, never linked into
+# the extension (decisions 2026-12-15).
 [[licenses.exceptions]]
 crate = "tiny-keccak"
 allow = ["CC0-1.0"]
