@@ -5,6 +5,35 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-15: DBpedia's derived altLabels are a KB config flag, applied at ingest and in deltas
+
+Status: active
+
+Decision (#150): `Config.alt_labels_from_redirects` (set by `lince ingest --dbpedia`, the
+`DBPEDIA` config in `src/lince/kb/adapters.py`, or `kb.alt_labels_from_redirects` in a project
+config) makes the KB store the `rdfs:label` of each redirect and disambiguation page as a
+`skos:altLabel` of its target. It is stored with the KB, so deltas keep it: a new link is paired
+with the page's stored label and a new label with stored links, and a removal drops a derived
+label once no remaining link and label support it (`tests/test_dbpedia_adapter.py`). It runs on
+the canonical predicates, after the predicate mapping. Default off; other KBs are unchanged.
+
+Evidence: on the full 2016-10 dump the adapter yields the spike's KB (21,957,199 labels, of which
+9,111,952 `altLabel`s) and KORE50 HITS 0.2639 over 144 mentions, as the spike's driver did; with
+`--nt-parser rust --threads 10 --memory-limit 5GB` the ingest takes 200 s at 4,056 MB peak RSS
+(`bench/results/dbpedia_adapter_ingest.json`, `kore50_dbpedia_adapter_hits_k0.json`).
+
+Limit: a `skos:altLabel` triple of the source equal to a derived label is the same row, so
+removing the last redirect that derives it removes that triple's label too. In reverse, removing
+that explicit `skos:altLabel` deletes the shared row although a redirect still supports it. The
+DBpedia dumps carry no `skos:altLabel`. Behaviour pinned by tests: a link removed is matched with
+its own kind (redirect or disambiguation), re-applying an added delta changes nothing, a
+self-redirect makes the page's label its own `altLabel`, and redirect chains are not followed
+(one hop; the dumps already resolve redirects to the final page).
+
+Reopen if: a KB mixes explicit `skos:altLabel`s with redirect-derived ones and a removal loses an
+explicit one (then labels need provenance), or the candidate search reads redirect page labels
+directly (see 2026-12-14, "The DBpedia profile needs derived altLabels and transitive types").
+
 ## 2026-12-15: cargo-deny allows CC0-1.0 and Unicode-DFS-2016 only for the two crates that use them
 
 Status: active
@@ -334,7 +363,6 @@ separate person or credential.
 
 Reopen if: a merge lands without the gate line or review, the repo gains a second reviewer login
 or a server-side guard (Actions, rulesets), or Dev Kit changes the merge contract.
-
 
 ## 2026-12-14: A standalone ranker card is served only on its own KB, with its settings and paths as written
 

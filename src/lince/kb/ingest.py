@@ -67,8 +67,36 @@ def _derived_sql(config: Config) -> dict[str, str]:
     }
 
 
+_LINKS = f"('{REDIRECT}', '{DISAMB}')"
+
+
+def add_derived_alt_labels(c: duckdb.DuckDBPyConnection, initial: bool) -> None:
+    """Append to ``raw`` the ``rdfs:label`` of each redirect or disambiguation page as a
+    ``skos:altLabel`` of its target (``Config.alt_labels_from_redirects``).
+
+    A delta can bring the link and the page's label in different versions, so it also pairs
+    new links with stored labels and new labels with stored links."""
+    links = f"SELECT s, o FROM raw WHERE NOT is_lit AND p IN {_LINKS}"  # noqa: S608 (constants)
+    names = f"SELECT s, o FROM raw WHERE is_lit AND p = '{RDFS_LABEL}'"  # noqa: S608 (constants)
+    if not initial:
+        links += f"""
+            UNION ALL SELECT es.uri, eo.uri
+            FROM (SELECT src, dst FROM redirects UNION ALL SELECT entity, target FROM disamb) l(src, dst)
+            JOIN entities es ON es.id = l.src JOIN entities eo ON eo.id = l.dst
+            WHERE es.uri IN (SELECT s FROM raw WHERE is_lit AND p = '{RDFS_LABEL}')"""  # noqa: S608 (constants)
+        names += f"""
+            UNION ALL SELECT e.uri, l.label FROM labels l JOIN entities e ON e.id = l.entity
+            WHERE l.kind = {LABEL} AND e.uri IN (SELECT s FROM raw WHERE NOT is_lit AND p IN {_LINKS})"""  # noqa: S608 (constants)
+    c.execute(f"""
+        INSERT INTO raw (s, p, o, is_lit)
+        SELECT DISTINCT l.o, '{SKOS_ALT}', n.o, true FROM ({links}) l JOIN ({names}) n ON n.s = l.s
+    """)  # noqa: S608 (constants)
+
+
 def load_from_raw(c: duckdb.DuckDBPyConnection, config: Config, initial: bool) -> None:
     """Insert rows of temp table ``raw`` into the KB tables (dictionary is append-only)."""
+    if config.alt_labels_from_redirects:
+        add_derived_alt_labels(c, initial)
     c.execute("""
         INSERT INTO entities
         SELECT (SELECT coalesce(max(id), -1) FROM entities) + row_number() OVER (ORDER BY uri), uri

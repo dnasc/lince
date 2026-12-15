@@ -435,7 +435,8 @@ positional arguments:
                         (incremental)
     info                manifest summary and readiness of each profile
     convert             convert a benchmark corpus (or any corpus file) to JSONL or Parquet
-    ingest              build a KB from N-Triples (or Wikidata5M with --wd5m)
+    ingest              build a KB from N-Triples (or Wikidata5M with --wd5m, DBpedia with
+                        --dbpedia)
     disambiguate        text with <entity>…</entity> marks (or - for stdin)
     delta               apply N-Triples of added/removed triples as a new version
     pem                 load a mention prior p(e|m) from parquet (mention, qid, count|p)
@@ -576,7 +577,9 @@ options:
   --root ROOT        aida: folder with the parquet files
 """,
                 "ingest": """\
-usage: lince ingest [-h] [--wd5m WD5M] [--nt-parser {duckdb,rust}] [files ...]
+usage: lince ingest [-h] [--wd5m WD5M] [--dbpedia DBPEDIA] [--memory-limit MEMORY_LIMIT]
+                    [--threads THREADS] [--nt-parser {duckdb,rust}]
+                    [files ...]
 
 positional arguments:
   files
@@ -584,6 +587,11 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --wd5m WD5M           Wikidata5M folder with alias/ and triples/
+  --dbpedia DBPEDIA     folder with the DBpedia dump files (labels_en.nt.gz, ...): adds the
+                        altLabels of redirect and disambiguation pages
+  --memory-limit MEMORY_LIMIT
+                        DuckDB memory_limit, e.g. 5GB
+  --threads THREADS     DuckDB threads (default: all cores)
   --nt-parser {duckdb,rust}
                         N-Triples parser; rust stages the triples to Parquet first (same KB)
 """,
