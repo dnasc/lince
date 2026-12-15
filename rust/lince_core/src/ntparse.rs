@@ -4,11 +4,12 @@
 
 use flate2::read::MultiGzDecoder;
 use numpy::{IntoPyArray, PyArray1};
-use pyo3::exceptions::{PyStopIteration, PyValueError};
+use pyo3::exceptions::{PyRuntimeError, PyStopIteration, PyValueError};
 use pyo3::prelude::*;
 use std::borrow::Cow;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::Mutex;
 
@@ -293,12 +294,21 @@ fn read_line(rd: &mut impl BufRead, buf: &mut Vec<u8>) -> std::io::Result<Term> 
     }
 }
 
+enum Msg {
+    Chunk(Box<Chunk>),
+    Invalid(String),
+    Panicked(String),
+    Done,
+}
+
 fn produce(
     paths: Vec<String>,
     chunk_rows: usize,
     with_lang: bool,
-    tx: SyncSender<Result<Chunk, String>>,
+    panic_after: Option<usize>,
+    tx: SyncSender<Msg>,
 ) {
+    let mut sent = 0usize;
     let run = || -> Result<(), String> {
         let mut chunk = Chunk::new(chunk_rows);
         let mut buf: Vec<u8> = Vec::with_capacity(1 << 16);
@@ -334,21 +344,34 @@ fn produce(
                     chunk.push(&row, with_lang);
                     if chunk.is_lit.len() >= chunk_rows {
                         let full = std::mem::replace(&mut chunk, Chunk::new(chunk_rows));
-                        if tx.send(Ok(full)).is_err() {
+                        if panic_after == Some(sent) {
+                            panic!("injected after {sent} chunks");
+                        }
+                        sent += 1;
+                        if tx.send(Msg::Chunk(Box::new(full))).is_err() {
                             return Ok(());
                         }
                     }
                 }
             }
         }
-        if !chunk.is_lit.is_empty() {
-            let _ = tx.send(Ok(chunk));
+        if !chunk.is_lit.is_empty() && tx.send(Msg::Chunk(Box::new(chunk))).is_err() {
+            return Ok(());
         }
         Ok(())
     };
-    if let Err(e) = run() {
-        let _ = tx.send(Err(e));
-    }
+    // A panic must not look like the end of the input: the KB would be built from a prefix.
+    let msg = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
+        Ok(Ok(())) => Msg::Done,
+        Ok(Err(e)) => Msg::Invalid(e),
+        Err(p) => Msg::Panicked(
+            p.downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| p.downcast_ref::<String>().cloned())
+                .unwrap_or_default(),
+        ),
+    };
+    let _ = tx.send(msg);
 }
 
 type ColOut<'py> = (Bound<'py, PyArray1<i64>>, Bound<'py, PyArray1<u8>>);
@@ -358,25 +381,33 @@ type ColOut<'py> = (Bound<'py, PyArray1<i64>>, Bound<'py, PyArray1<u8>>);
 #[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyclass)]
 #[pyclass]
 pub struct NtReader {
-    rx: Mutex<Receiver<Result<Chunk, String>>>,
+    rx: Mutex<Receiver<Msg>>,
     with_lang: bool,
+    done: AtomicBool,
 }
 
 #[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pymethods)]
 #[pymethods]
 impl NtReader {
+    /// ``_panic_after_chunks`` is a test hook: the reader thread panics after that many chunks.
     #[new]
-    #[pyo3(signature = (paths, chunk_rows=100_000, with_lang=false))]
-    fn new(paths: Vec<String>, chunk_rows: usize, with_lang: bool) -> PyResult<NtReader> {
+    #[pyo3(signature = (paths, chunk_rows=100_000, with_lang=false, _panic_after_chunks=None))]
+    fn new(
+        paths: Vec<String>,
+        chunk_rows: usize,
+        with_lang: bool,
+        _panic_after_chunks: Option<usize>,
+    ) -> PyResult<NtReader> {
         if chunk_rows == 0 {
             return Err(PyValueError::new_err("chunk_rows must be positive"));
         }
-        // Two chunks in flight bound the memory: one being written, one being parsed.
+        // At most three chunks live: one being parsed, one queued, one being written.
         let (tx, rx) = sync_channel(1);
-        std::thread::spawn(move || produce(paths, chunk_rows, with_lang, tx));
+        std::thread::spawn(move || produce(paths, chunk_rows, with_lang, _panic_after_chunks, tx));
         Ok(NtReader {
             rx: Mutex::new(rx),
             with_lang,
+            done: AtomicBool::new(false),
         })
     }
 
@@ -397,12 +428,28 @@ impl NtReader {
         ColOut<'py>,
         Bound<'py, PyArray1<u8>>,
     )> {
+        if self.done.load(Ordering::Relaxed) {
+            return Err(PyStopIteration::new_err(()));
+        }
         let got = py.detach(|| self.rx.lock().map(|rx| rx.recv().ok()).map_err(|_| ()));
         let chunk = match got {
-            Err(_) => return Err(PyValueError::new_err("NtReader poisoned")),
-            Ok(None) => return Err(PyStopIteration::new_err(())),
-            Ok(Some(Err(e))) => return Err(PyValueError::new_err(e)),
-            Ok(Some(Ok(c))) => c,
+            Err(_) => return Err(PyRuntimeError::new_err("NtReader poisoned")),
+            Ok(Some(Msg::Chunk(c))) => c,
+            Ok(Some(Msg::Done)) => {
+                self.done.store(true, Ordering::Relaxed);
+                return Err(PyStopIteration::new_err(()));
+            }
+            Ok(Some(Msg::Invalid(e))) => return Err(PyValueError::new_err(e)),
+            Ok(Some(Msg::Panicked(e))) => {
+                return Err(PyRuntimeError::new_err(format!(
+                    "NtReader thread panicked: {e}"
+                )))
+            }
+            Ok(None) => {
+                return Err(PyRuntimeError::new_err(
+                    "NtReader thread ended without finishing the input",
+                ))
+            }
         };
         let col = |c: Col| (c.offsets.into_pyarray(py), c.data.into_pyarray(py));
         let lang = if self.with_lang {

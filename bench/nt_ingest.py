@@ -26,6 +26,7 @@ import sys
 import time
 from pathlib import Path
 
+VERSIONS = "(SELECT * EXCLUDE (created) FROM versions)"
 TABLES = (
     "entities",
     "predicates",
@@ -92,7 +93,8 @@ def output_fingerprint(res: dict) -> dict:
         return {"rows": fingerprint(duckdb.connect(), f"read_parquet({sql_str(out)})")}
     con = duckdb.connect(out, read_only=True)
     try:
-        return {t: fingerprint(con, t) for t in TABLES}
+        fp = {t: fingerprint(con, t) for t in (*TABLES, "kb_meta")}
+        return {**fp, "versions": fingerprint(con, VERSIONS)}
     finally:
         con.close()
 

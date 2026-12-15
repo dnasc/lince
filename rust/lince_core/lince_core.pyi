@@ -97,7 +97,10 @@ class NtReader:
     Iterator over chunks of (s, p, o, is_lit[, lang]) parsed from N-Triples files (plain or .gz).
     Each string column is (int64 offsets, utf-8 bytes); parsing runs on a background thread.
     """
-    def __new__(cls, paths: typing.Sequence[builtins.str], chunk_rows: builtins.int = ..., with_lang: builtins.bool = ...) -> NtReader: ...
+    def __new__(cls, paths: typing.Sequence[builtins.str], chunk_rows: builtins.int = ..., with_lang: builtins.bool = ..., _panic_after_chunks: typing.Optional[builtins.int] = None) -> NtReader:
+        r"""
+        ``_panic_after_chunks`` is a test hook: the reader thread panics after that many chunks.
+        """
     def __iter__(self) -> NtReader: ...
     def __next__(self) -> tuple[tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], numpy.typing.NDArray[numpy.uint8], tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], numpy.typing.NDArray[numpy.uint8]]:
         r"""

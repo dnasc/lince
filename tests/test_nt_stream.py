@@ -14,8 +14,9 @@ import pytest
 from lince.cli.main import main
 from lince.core.text import sql_list
 from lince.kb.adapters import ntriples_with_lang
+from lince.kb.mapping import PredicateMap
 from lince.kb.nt_stream import write_parquet
-from lince.kb.schema import PARSE_NT
+from lince.kb.schema import PARSE_NT, Config
 from lince.kb.store import KnowledgeBase
 
 R = "http://dbpedia.org/resource/"
@@ -189,10 +190,58 @@ def test_random_lines_agree(tmp_path):
 
 def kb_tables(kb: KnowledgeBase) -> dict:
     tables = ("entities", "predicates", "labels", "label_tokens", "redirects", "disamb", "types")
-    return {
+    out = {
         t: sorted(kb.con.execute(f"SELECT * FROM {t}").fetchall())  # noqa: S608 (fixed names)
-        for t in (*tables, "edges")
+        for t in (*tables, "edges", "kb_meta")
     }
+    out["versions"] = kb.con.execute("SELECT * EXCLUDE (created) FROM versions").fetchall()
+    return out
+
+
+MAPPED = Config(
+    predicates=PredicateMap(label=(O + "name", L), exclude=(O + "population",), language="en")
+)
+
+
+@pytest.mark.parametrize("config", [Config(), MAPPED], ids=["default", "mapped"])
+def test_kb_identical_with_config(tmp_path, files, config):
+    a = KnowledgeBase(tmp_path / "a.duckdb", config=config)
+    b = KnowledgeBase(tmp_path / "b.duckdb", config=config)
+    a.ingest(files)
+    b.ingest(files, parser="rust")
+    ta = kb_tables(a)
+    assert ta == kb_tables(b)
+    assert ta["kb_meta"] and len(ta["versions"]) == 1
+    a.close(), b.close()
+
+
+def test_failed_and_killed_stage_leave_nothing(tmp_path, files):
+    bad = tmp_path / "bad.nt"
+    bad.write_bytes(BROKEN["bad escape"].encode())
+    kb = KnowledgeBase(tmp_path / "kb.duckdb")
+    with pytest.raises(ValueError, match="bad.nt"):
+        kb.ingest([*files, bad], parser="rust")
+    assert not list(tmp_path.glob("*nt-stage-*"))
+    stale = tmp_path / ".kb.duckdb.nt-stage-killed"
+    stale.mkdir()
+    (stale / "triples.parquet").write_bytes(b"partial")
+    other = tmp_path / ".other.duckdb.nt-stage-live"
+    other.mkdir()
+    kb.ingest(files, parser="rust")
+    assert not stale.exists() and other.exists()
+
+
+def test_reader_thread_panic_is_an_error(tmp_path, files):
+    import lince_core
+
+    reader = lince_core.NtReader([str(f) for f in files], 3, False, _panic_after_chunks=2)
+    with pytest.raises(RuntimeError, match="panicked: injected after 2 chunks"):
+        for _ in reader:
+            pass
+    done = lince_core.NtReader([str(files[0])], 1000, False)
+    assert len(list(done)) == 1
+    with pytest.raises(StopIteration):
+        next(done)
 
 
 def test_kb_identical(tmp_path, files):
@@ -202,7 +251,7 @@ def test_kb_identical(tmp_path, files):
     sb = b.ingest(files, parser="rust")
     assert {**sa, "seconds": 0} == {**sb, "seconds": 0}
     assert kb_tables(a) == kb_tables(b)
-    assert not list(tmp_path.glob(".nt-stage-*"))
+    assert not list(tmp_path.glob("*nt-stage-*"))
     with pytest.raises(ValueError, match="parser"):
         b.ingest(files, parser="oxttl")
     mem = KnowledgeBase(":memory:")

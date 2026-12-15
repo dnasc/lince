@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import json
+import shutil
 import tempfile
 import threading
 import time
@@ -190,8 +191,14 @@ class KnowledgeBase:
             raise ValueError(f"parser must be 'duckdb' or 'rust', not {parser!r}")
         from lince.kb.nt_stream import write_parquet
 
-        where = None if self.path == ":memory:" else Path(self.path).parent
-        with tempfile.TemporaryDirectory(dir=where, prefix=".nt-stage-") as tmp:
+        where, prefix = None, ".nt-stage-"
+        if self.path != ":memory:":
+            where, prefix = Path(self.path).parent, f".{Path(self.path).name}.nt-stage-"
+            # Left by a killed ingest of this KB (several GB for a full dump); DuckDB's write
+            # lock on the KB file means no live ingest owns them.
+            for stale in where.glob(prefix + "*"):
+                shutil.rmtree(stale, ignore_errors=True)
+        with tempfile.TemporaryDirectory(dir=where, prefix=prefix) as tmp:
             staged = Path(tmp) / "triples.parquet"
             write_parquet(files, staged)
             return self.ingest_query(
