@@ -120,7 +120,7 @@ def counters(reset: builtins.bool = ...) -> dict:
     Counters of the fast paths: prefix-sum windows / exact fallbacks, prune rows scored / total.
     """
 
-def dense_topk(vectors: numpy.typing.NDArray[numpy.float16], ids: numpy.typing.NDArray[numpy.int64], q: numpy.typing.NDArray[numpy.float32], bonus: numpy.typing.NDArray[numpy.float32] | None, k: int) -> tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.float32]]:
+def dense_topk(vectors: numpy.typing.NDArray[numpy.float16], ids: numpy.typing.NDArray[numpy.int64], q: numpy.typing.NDArray[numpy.float32], bonus: typing.Optional[numpy.typing.NDArray[numpy.float32]], k: builtins.int) -> tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.float32]]:
     r"""
     Top-k of dot(vectors[id], q) + bonus, descending, stable on ties.
     """
