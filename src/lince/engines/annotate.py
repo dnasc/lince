@@ -156,9 +156,9 @@ def make_rust_engine(proj: Project | None, kb, settings, model_dir: str | None):
             "search_limit",
             "fuzzy_kind",
             "prune_k",
+            "max_out_degree",
         )
     }
-    over["max_out_degree"] = s.max_out_degree if s.max_out_degree is not None else 200
     if s.dense_path:
         over.update(
             dense_k=s.dense_k,
