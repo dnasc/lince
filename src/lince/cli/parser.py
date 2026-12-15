@@ -85,6 +85,7 @@ def _add_train_parsers(sub: _Sub) -> None:
         help="cross-fit the prior when built from the training data",
     )
     p.add_argument("--threads", type=int, default=None)
+    p.add_argument("--json", action="store_true", help="print the full training report as JSON")
 
     p = sub.add_parser(
         "evaluate", help="accuracy of profiles on an annotated corpus (JSONL or Parquet)"

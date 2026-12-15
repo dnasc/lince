@@ -246,6 +246,19 @@ def test_project_train_evaluate_and_features_card(trained, tmp_path, capsys):
     assert json.loads(dest.read_text())["columns"]
 
 
+def test_train_prints_a_summary_and_the_report_behind_json(trained, tmp_path, capsys):
+    root = tmp_path / "p"
+    shutil.copytree(trained, root)
+    corpus = str(TOY / "corpus" / "train.jsonl")
+    argv = ["train", str(root), corpus, "--iterations", "5", "--threads", "2"]
+    main(argv)
+    [line] = capsys.readouterr().out.splitlines()
+    assert line.startswith(f"models in {root / 'models'}: dev accuracy ")
+    assert "ranker 0." in line and line.endswith("(--json: full report)")
+    report = run([*argv, "--json"], capsys)
+    assert report["ranker"]["top_features"] and report["dev_docs"] > 0
+
+
 def test_project_delta_refresh_and_serve(built, tmp_path, capsys, served):
     root = tmp_path / "p"
     shutil.copytree(built, root)
