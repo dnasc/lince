@@ -205,6 +205,11 @@ Notes:
   mixed text use `minishlab/potion-multilingual-128M` (model2vec, no GPU). Any sentence-transformers
   model name also works (`pip install sentence-transformers`). `hash:256` is an offline hashing
   encoder with no download, used by the toy example and the tests: lexical overlap only.
+* `train.dense_gate: 1.01` means no gate: since p(e|m) <= 1, dense retrieval runs for every mention.
+  The alias prior of `lince prior` gives p = 1 to a name only one entity carries, and with 0.9 the
+  gate skipped retrieval on exactly those names (decisions.md, 2026-12-15, #175). With the default
+  `dense_k: 0` there is no dense retrieval and the gate does nothing. Projects trained before that
+  decision used 0.9. Retraining one moves it to 1.01 unless its config sets `dense_gate: 0.9`.
 * `train.use` lists the optional artefacts the ranker trains with. Whatever the model card records at
   training time is what serving uses (section 5).
 

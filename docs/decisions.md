@@ -9,32 +9,50 @@ Open work never lives here; it lives in issues.
 
 Status: active
 
-Decision (#175): `lince train` sets `dense_gate` to 1.01 (`TrainConfig.dense_gate`), so once
-`dense_k` > 0 a project retrieves densely for every mention. `Settings.dense_gate` stays 0.9, so
-config D on ReFinED's `pem` is unchanged. The Rust engine already takes any `dense_gate` and the
-model card pins it. The gate closes when a mention's best p(e|m) reaches 0.9. ReFinED's p(e|m) is
-calibrated, but the alias term of `lince prior` gives p = 1 to every key that only one entity
-carries, so on that prior the gate closes without evidence.
+Decision (#175): `lince train` sets `dense_gate` to 1.01 (`TrainConfig.dense_gate`). Because
+p(e|m) <= 1, the gate never closes, and a project with `dense_k` > 0 retrieves densely for every
+mention. With the project default `dense_k: 0` the setting does nothing. `Settings.dense_gate`
+stays 0.9, so config D on ReFinED's `pem` is unchanged. The Rust engine already takes any
+`dense_gate`, and the model card pins it. `config_hash` leaves `dense_gate` out at its default,
+so an existing project does not look changed, but retraining it moves its gate from 0.9 to none
+unless its config sets `train.dense_gate: 0.9`.
 
-Evidence: rule posted before the runs
+Why: the gate closes when a mention's best p(e|m) reaches 0.9. ReFinED's p(e|m) is calibrated.
+The alias term of `lince prior` is not: it gives p = 1 to every key that only one entity
+carries, so the gate closes without evidence.
+
+Evidence: the rule was posted before the runs
 (https://github.com/dnasc/lince/issues/175#issuecomment-7737433258). Config D, no stage-1 cut,
-ranker retrained on AIDA train, AIDA testa in-KB accuracy over seeds 0 and 1, gold among the
-ranker's candidates in brackets. G0 is the 0.9 gate, G1 has no gate, and G2 is a gate keyed on
-counts: it closes only when a `pem` entry with p >= 0.9 has count >= 1. G2 was a Python-only
-prototype (`Settings.dense_gate_count`, commit 5eef1e2) and was not kept.
+ranker retrained on AIDA train. Cells are AIDA testa in-KB accuracy over seeds 0 and 1, with gold
+among the ranker's candidates in brackets. G0 is the 0.9 gate and G1 has no gate. G2 is a gate
+keyed on counts: it closes only when a `pem` entry with p >= 0.9 has count >= 1. G2 was a
+Python-only prototype (`Settings.dense_gate_count`, commit 5eef1e2) and was not kept.
 
 | prior (Wikidata5M KB copy, `scripts/prepare_prior_kb.py`) | G0 gate 0.9 | G1 no gate | G2 count gate |
 |---|---|---|---|
 | alias only | 70.82 ± 0.00 (72.1%) | 82.19 ± 0.06 (88.3%) | 75.57 ± 0.12 (77.9%) |
 | alias + AIDA train, not cross-fitted | 89.78 ± 0.21 (94.1%) | 89.81 ± 0.26 (97.4%) | 89.56 ± 0.06 (95.2%) |
 
-The rule kept G2 only if it beat G1 by 0.3 on the alias-only prior: it is 6.6 points below. In the
-toy project (`examples/toy_kg`, cross-fitted alias + corpus prior, `dense_k: 10`, dev 98 linked
-mentions) all three options score 96.94 on both seeds, with p50 latency 1.4 ms (G0), 1.6 ms (G1)
-and 2.8 ms (G2, which falls back to Python). G1 on the alias-only prior already has testb
-83.01 ± 0.03 from #8 (`experiments/prior_alias/results.md`), so no new testb was computed.
-With ReFinED's prior, removing the gate changes testa by +0.07 (#8: `noprune` 91.70, `gate_off`
-91.77). The gate saves latency; it does not add accuracy. Results:
+- The rule kept G2 only if it beat G1 by 0.3 testa on the alias-only prior. G2 is 6.6 points
+  below.
+- The alias + train row cannot separate the options. Its train rows see their own gold in the
+  prior, and all three are within seed noise.
+- The rule also promised the share of mentions whose dense retrieval G2 skips. It was not
+  recorded: the extraction log counts candidate pairs, not gate decisions, and G2 had already
+  failed the accuracy rule, so latency could not change the choice.
+- As a proxy, the candidate pairs G2 adds over G0 on testa are 24% of what G1 adds on the alias
+  prior (15,485 / 21,857 / 41,682 pairs for G0 / G2 / G1) and 10% on alias + train (21,685 /
+  23,954 / 43,386).
+- In the toy project (`examples/toy_kg`, cross-fitted alias + corpus prior, `dense_k: 10`, dev
+  98 linked mentions) all three options score 96.94 on both seeds. p50 latency is 1.4 ms for G0,
+  1.6 ms for G1 and 2.8 ms for G2, which falls back to Python.
+- With ReFinED's prior, removing the gate changes testa by +0.07 (#8: `noprune` 91.70,
+  `gate_off` 91.77). The gate saves latency and adds no accuracy.
+
+No testb was computed for this decision. The nearest number is config D with G1 on the
+alias-only Wikidata5M copy: testb 83.01 ± 0.03 (#8, `experiments/prior_alias/results.md`). That
+is evidence by analogy. It is not a measurement of the project default, which has `dense_k: 0`,
+`prune: auto` and a cross-fitted corpus prior. Results:
 `experiments/gate175_alias{,_train}/results.md`.
 
 Reopen if: a project prior is calibrated (a large annotated corpus that outweighs the alias
