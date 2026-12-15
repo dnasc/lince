@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import glob
 import json
 import shutil
 import tempfile
@@ -196,7 +197,7 @@ class KnowledgeBase:
             where, prefix = Path(self.path).parent, f".{Path(self.path).name}.nt-stage-"
             # Left by a killed ingest of this KB (several GB for a full dump); DuckDB's write
             # lock on the KB file means no live ingest owns them.
-            for stale in where.glob(prefix + "*"):
+            for stale in where.glob(glob.escape(prefix) + "*"):
                 shutil.rmtree(stale, ignore_errors=True)
         with tempfile.TemporaryDirectory(dir=where, prefix=prefix) as tmp:
             staged = Path(tmp) / "triples.parquet"
