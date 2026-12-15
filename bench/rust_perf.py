@@ -20,6 +20,7 @@ import json
 import os
 import pickle
 import platform
+import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -294,6 +295,8 @@ def skip_ab(core, eng, work, args, res):
     same, mx = compare(trace(eng, work), ref)
     res["skip_parity"] = {"same": same, **mx}
     print("skip parity", json.dumps(res["skip_parity"]), flush=True)
+    if args.parity_only:
+        return
     res["skip_ab"] = []
     for nt in [int(x) for x in args.threads.split(",")]:
         for cache in ("cold", "warm"):
@@ -370,6 +373,9 @@ def main() -> None:
         action="store_true",
         help="groups the card does not list: skipped vs computed, parity and speed",
     )
+    ap.add_argument(
+        "--parity-only", action="store_true", help="with --skip-ab: the trace comparison only"
+    )
     ap.add_argument("--json", default=None)
     ap.add_argument("--prune-k", type=int, default=10)
     args = ap.parse_args()
@@ -383,6 +389,14 @@ def main() -> None:
     work = [annotate_args(d) for d in docs]
     res: dict = {"tag": args.tag, "core": core.__file__, "model": args.model}
     res["host"] = {"cpus": os.cpu_count(), "platform": platform.platform()}
+    res["commit"] = subprocess.run(
+        ["git", "rev-parse", "HEAD"],  # noqa: S607
+        cwd=Path(__file__).parent,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    res["kb_fingerprint"] = kb.fingerprint()
     if not args.no_parity and args.ref:
         parity(eng, work, args, res)
     if hasattr(eng, "clear_cache"):

@@ -955,9 +955,7 @@ impl Engine {
         mention_model_dir: Option<String>,
         feature_groups: Option<HashMap<String, Vec<String>>>,
     ) -> PyResult<Self> {
-        if let Some(reg) = &feature_groups {
-            check_groups(reg)?;
-        }
+        check_groups(feature_groups.as_ref(), ranker_features.is_some())?;
         let reuse_window = mention_model_dir.is_some() && mention_model_dir == model_dir;
         let mut k: Vec<Py<PyAny>> = Vec::new();
         let a = Arrays {

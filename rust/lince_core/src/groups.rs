@@ -93,9 +93,18 @@ pub const GROUPS: [(&str, &[&str]); 11] = [
     ("types", &TYPES),
 ];
 
-/// Refuse a feature registry whose groups differ from the engine's: skipping a group by the
-/// engine's own column lists would otherwise drop a column the registry moved into it.
-pub fn check_groups(reg: &HashMap<String, Vec<String>>) -> PyResult<()> {
+/// Refuse a feature registry whose groups differ from the engine's, or none with a card's feature
+/// list: skipping a group by the engine's own column lists would otherwise drop a column the
+/// registry moved into it.
+pub fn check_groups(reg: Option<&HashMap<String, Vec<String>>>, card: bool) -> PyResult<()> {
+    let Some(reg) = reg else {
+        return match card {
+            true => Err(PyValueError::new_err(
+                "ranker_features needs feature_groups (the registry's groups)",
+            )),
+            false => Ok(()),
+        };
+    };
     for (name, cols) in GROUPS {
         let got = reg
             .get(name)

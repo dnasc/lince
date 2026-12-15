@@ -437,3 +437,16 @@ def test_engine_refuses_a_registry_that_moved_a_column(setup, monkeypatch):
     monkeypatch.setitem(registry.LEAVES, "kge", moved)
     with pytest.raises(ValueError, match="feature registry group 'kge'"):
         engine(kb, s, model_dir)
+
+
+def test_engine_refuses_a_card_without_the_registry(setup, monkeypatch):
+    kb, s, model_dir = setup
+    real = rc.Engine
+
+    def without_registry(arrays, **kw):
+        kw.pop("feature_groups")
+        return real(arrays, **kw)
+
+    monkeypatch.setattr(rc, "Engine", without_registry)
+    with pytest.raises(ValueError, match="ranker_features needs feature_groups"):
+        engine(kb, s, model_dir)
