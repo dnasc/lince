@@ -75,7 +75,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--reps", type=int, default=5)
     ap.add_argument("--kb", default="data/kb/wd5m.duckdb")
     ap.add_argument("--corpora", default=None, help="name=spec,... (default: the four above)")
-    ap.add_argument("--lock", type=Path, default=lock_path(), help="held for the whole run (KB lock)")
+    ap.add_argument(
+        "--lock", type=Path, default=lock_path(), help="held for the whole run (KB lock)"
+    )
     return ap
 
 
