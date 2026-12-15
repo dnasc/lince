@@ -1,5 +1,6 @@
 """Each `lince` subcommand through `main`, on the synthetic KB and the toy project (no data/kb)."""
 
+import gzip
 import io
 import json
 import os
@@ -197,7 +198,24 @@ def test_delta_without_its_input_is_one_line(built, tmp_path):
     shutil.copytree(built, root)
     with pytest.raises(SystemExit) as exc:
         main(["--project", str(root), "delta", "--add", str(tmp_path / "nofile.nt")])
-    assert exc.value.code == f"error: no such file: {tmp_path / 'nofile.nt'}"
+    assert exc.value.code == (
+        f"error: {tmp_path / 'nofile.nt'}: no such file or directory "
+        "(check the paths given to --add / --remove)"
+    )
+    with pytest.raises(SystemExit, match="is a directory; give its files or a glob"):
+        main(["--project", str(root), "delta", "--add", str(tmp_path)])
+
+
+@pytest.mark.parametrize("name", ["kg/a/b/new.nt.gz", "we[ird].nt"])
+def test_delta_accepts_recursive_globs_and_literal_brackets(built, tmp_path, capsys, name):
+    root = tmp_path / "p"
+    shutil.copytree(built, root)
+    f = tmp_path / name
+    f.parent.mkdir(parents=True, exist_ok=True)
+    data = (TOY / "kg" / "delta.nt").read_bytes()
+    f.write_bytes(gzip.compress(data) if name.endswith(".gz") else data)
+    given = str(tmp_path / "kg" / "**" / "*.nt.gz") if name.endswith(".gz") else str(f)
+    assert run(["--project", str(root), "delta", "--add", given], capsys)["version"] == 1
 
 
 def test_internal_errors_keep_their_traceback(built, monkeypatch):

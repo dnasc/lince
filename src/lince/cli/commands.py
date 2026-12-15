@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-import glob
 import json
 import os
 import sys
@@ -294,6 +293,21 @@ def disambiguate(args) -> None:
     )
 
 
+def _unreadable_delta_input(files: list[str]) -> str | None:
+    """Why the first delta input DuckDB would not read, checked before the KB is opened."""
+    import duckdb
+
+    with duckdb.connect() as con:
+        for f in files:
+            if "://" in f or Path(f).is_file():
+                continue
+            if Path(f).is_dir():
+                return f"{f}: is a directory; give its files or a glob such as {f}/*.nt"
+            if con.execute("SELECT 1 FROM glob(?) LIMIT 1", [f]).fetchone() is None:
+                return f"{f}: no such file or directory (check the paths given to --add / --remove)"
+    return None
+
+
 @kb_command
 def delta(args) -> None:
     refresher = None
@@ -301,9 +315,9 @@ def delta(args) -> None:
         if not args.project:
             raise SystemExit("error: --refresh needs --project DIR")
         refresher = Project.open(args.project).refresher()
-    missing = [f for f in [*args.add, *args.remove] if not glob.glob(f)]
-    if missing:
-        raise SystemExit(f"error: no such file: {', '.join(missing)}")
+    bad = _unreadable_delta_input([*args.add, *args.remove])
+    if bad:
+        raise SystemExit(f"error: {bad}")
     kb = _kb(args)
     out = kb.apply_delta(args.add, args.remove, args.note, refresher=refresher)
     print(json.dumps(out, indent=1))
