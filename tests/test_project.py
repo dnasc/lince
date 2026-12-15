@@ -7,12 +7,12 @@ from pathlib import Path
 import pytest
 
 from lince.core.document import Document
+from lince.core.settings import Settings
 from lince.corpus.format import CorpusError, parse_document, read_jsonl, write_jsonl
 from lince.graph.signals import GraphAux
 from lince.project.builder import build_project
 from lince.project.config import Profiles, QualityProfile
 from lince.project.project import Project, ProjectError
-from lince.core.settings import Settings
 from lince.project.training import build_prior, evaluate_project, train_project
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
