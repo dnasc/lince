@@ -5,6 +5,108 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-15: Whether ReFinED's `pem` holds the AIDA CoNLL annotations is not shown
+
+Status: active
+
+Finding (#159), inconclusive: it is not known whether the KB prior p(e|m) leaks AIDA testa/testb
+gold through ReFinED's "AIDA means" source. No evidence was found either way, and one count-1
+pair is unexplained. Without the source file a leak can be neither shown nor ruled out. The
+published testa and testb numbers are kept, with this caveat.
+
+Source. ReFinED (amazon-science/ReFinED, commit `7f57bd2`), `offline_data_generation/
+generate_pem.py`, `build_pem_lookup` (lines 46-170), reads `aida_means.tsv.bz2`, downloaded
+from `resources.mpi-inf.mpg.de/yago-naga/aida/download/` (`preprocess_all.py` lines 65-66 and
+218-219). It adds 1 per (surface form, Wikipedia page) line, next to Wikidata labels and
+aliases, Wikipedia hyperlinks, titles and redirects, then normalises per surface form. The AIDA
+paper (Hoffart et al., EMNLP 2011, D11-1072, section 3) says the YAGO means relation "is
+harvested from Wikipedia disambiguation pages, redirects, and links". Section 6.1 says the CoNLL
+data was hand-annotated against YAGO2. The downloads page calls `aida_means.tsv` "an extension
+of the YAGO2 means relation" without saying what the extension is. The file is dated
+2011-08-08, after the annotation, so the source alone leaves the question open.
+
+The file is not available, so it cannot be checked pair by pair:
+
+- MPI answers 403 to a plain GET.
+- ReFinED's S3 resources (`resources_constants.py`, bucket `refined.public`) do not list it, and
+  listing the bucket is denied.
+- The deep-ed mirror on Hugging Face (`niobures/deep-ed`) holds only `persons.txt` under
+  `p_e_m_data`.
+
+The cap. `data/kb/pem.parquet`, converted from ReFinED's published `pem.lmdb`, keeps at most 30
+candidates per key (40,252 keys hold exactly 30). `generate_pem.py` writes every candidate, so
+the cap was applied when the lmdb was built. An added AIDA-means pair (+1) can be cut on a key at
+the cap. A first rule (https://github.com/dnasc/lince/issues/159#issuecomment-7732509911)
+treated every annotated pair as an expected candidate and found 2.1-2.8% of AIDA pairs missing.
+All of them sit on capped keys (train 389/389, testa 107/108, testb 123/123), so that rule does
+not discriminate. It was replaced by rule v2
+(https://github.com/dnasc/lince/issues/159#issuecomment-7733179140, posted 11:22:53Z).
+
+Timing of rule v2 against the data. AIDA's near-zero misses on uncapped keys were known from the
+review before rule v2 was written. M2 and M3 were first computed after it was posted: the run
+that computed them ended at 11:23:23Z by the local clock. M3 was later widened from the 3 golds
+whose key has a top candidate of count >= 10 to all 30 single-source test golds, at review
+request.
+
+Measurement, on uncapped keys (< 30 candidates), where an added pair cannot be cut:
+
+- Command: `uv run --with unidecode python -I scripts/pem_leak_stats.py`, under the KB lock.
+- Mentions: ASCII surface and a gold QID present in `pem`, keyed by ReFinED's
+  `normalize_surface_form`.
+- Counts: recovered from p as the smallest total that makes every p times total an integer
+  within 1e-6, as rule v2 says. That is exact when the key's smallest true count is 1.
+  Otherwise counts come out divided by a common factor, which can only add false count-1 golds,
+  never hide one.
+
+| corpus | mentions | gold not a candidate (95% CI) | gold held by one source (count 1, key with >= 2 candidates) |
+|---|---|---|---|
+| train | 7,685 | 0 (0.00-0.05%) | 96 (1.25%) |
+| testa | 1,983 | 1 (0.01-0.29%) | 16 (0.81%) |
+| testb | 1,819 | 0 (0.00-0.21%) | 14 (0.77%) |
+| reuters128 | 282 | 9 (1.69-5.95%) | 7 (2.48%) |
+
+The rule's checks, as applied:
+
+- **Leak suggested** needs two things. testb's M1 interval lies entirely below Reuters-128's (0%
+  against 3.19%). But testb's single-source share is below Reuters-128's (0.77% against 2.48%),
+  not more than 5 points above it, so this verdict does not apply.
+- **Leak shown** needs at least 5 CoNLL-only oddities in M3. There are none:
+  - The 30 single-source test golds fall on 18 keys.
+  - 16 of those keys are surnames or name parts (`hollioake`, `mehrtens`, `waqar`,
+    `constantinescu`, ...). On each, every candidate has count 1, gold or not. The other
+    candidates are namesakes unrelated to the news, such as Effie Germon, an actress
+    (1845-1914), and Gottfried Kinkel (1815-1882). That is a systematic name-part source; an
+    annotation would add only the gold. Wikipedia-plausible.
+  - `Mobil` -> Mobil (twice): the title gives that pair. Wikipedia-plausible.
+  - `RTRS` -> Q2280893 (Radio and Television of Bosnia and Herzegovina), count 1 of 27:
+    unexplained. "RTRS" is not a Wikidata alias of Q2280893 (they are BHRT, PBSBiH and others),
+    and it is not among the en.wikipedia redirects to its article. The redirect "RTRS" goes to
+    Radio Televizija Republike Srpske (Q366591, count 24). An odd annotation, but an abbreviation,
+    not a typo or a tokenisation artefact, so the rule does not count it as an oddity.
+- **Verdict:** not shown, inconclusive.
+
+What the numbers allow:
+
+- On uncapped keys, AIDA's gold is always a candidate, while Reuters-128's is missing in 3.19%
+  (disjoint intervals). The mention's key is in `pem` for 99.96% of testb mentions against
+  84.8% of Reuters-128's. Both gaps fit a leak, and also AIDA's older, more popular entities and
+  surface forms. Reuters-128 has different annotators and DBpedia-era entities, so the
+  comparison is confounded.
+- A pair added only by AIDA means would carry count 1. On uncapped keys with two or more
+  candidates, at most 0.77-0.81% of the test mentions (14 and 16) have such a gold.
+- M2 does not see the rest:
+  - Single-candidate keys, about 15% of mentions (train 15.60%, testa 15.59%, testb 14.84%).
+    There p = 1 hides the count, and a CoNLL-only surface form would most likely sit there.
+  - Pairs that AIDA means added on top of an existing source (count >= 2).
+  - Capped keys.
+
+Reopen if:
+
+- a copy of `aida_means.tsv` becomes available; then count the CoNLL test pairs present in it
+  against train and a Wikipedia-anchor baseline, and look for CoNLL-only forms;
+- the `pem` is rebuilt from another source;
+- an AIDA gold is found whose only `pem` support is a form no Wikipedia or Wikidata source holds.
+
 ## 2026-12-15: DBpedia's derived altLabels are a KB config flag, applied at ingest and in deltas
 
 Status: active
