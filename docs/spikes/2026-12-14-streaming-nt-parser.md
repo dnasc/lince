@@ -72,8 +72,10 @@ process, script below:
 # stage_rss2.py <chunk_rows> <out.parquet> <files...>
 import sys, resource, time
 from lince.kb import nt_stream
+
 rows, out, files = int(sys.argv[1]), sys.argv[2], sys.argv[3:]
-t = time.time(); n = nt_stream.write_parquet(files, out, chunk_rows=rows)
+t = time.time()
+n = nt_stream.write_parquet(files, out, chunk_rows=rows)
 print(rows, n, round(time.time() - t, 1), resource.getrusage(resource.RUSAGE_SELF).ru_maxrss >> 20)
 ```
 
