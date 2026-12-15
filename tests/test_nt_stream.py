@@ -212,7 +212,8 @@ def test_kb_identical_with_config(tmp_path, files, config):
     ta = kb_tables(a)
     assert ta == kb_tables(b)
     assert ta["kb_meta"] and len(ta["versions"]) == 1
-    a.close(), b.close()
+    a.close()
+    b.close()
 
 
 def test_failed_and_killed_stage_leave_nothing(tmp_path, files):
