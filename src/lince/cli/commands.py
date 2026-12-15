@@ -12,6 +12,9 @@ from pathlib import Path
 
 from lince.artefacts.patches import attach
 from lince.cli.inputs import unreadable_delta_input
+from lince.cli.output import build_line, report
+from lince.cli.output import log as _log
+from lince.cli.output import print_json as _json
 from lince.core.document import Document
 from lince.corpus.format import CorpusError
 from lince.kb.adapters import DBPEDIA, WIKIDATA, dbpedia_files, wikidata5m
@@ -59,14 +62,6 @@ def _overrides(args) -> dict:
     }
 
 
-def _json(obj) -> None:
-    print(json.dumps(obj, indent=1, ensure_ascii=False, default=str))
-
-
-def _log(*args, **kwargs) -> None:
-    print(*args, file=sys.stderr, flush=True, **kwargs)
-
-
 def kb_command(func: Handler) -> Handler:
     """A command on a KB: `--wikidata` only applies to `--kb` files."""
 
@@ -103,13 +98,12 @@ def build(args) -> None:
     if bad:
         raise SystemExit(f"error: unknown artefact {bad}; choose from {', '.join(ARTEFACTS)}")
     proj, steps = build_project(args.config, args.out, args.force, only, log=_log)
-    _json(
-        {
-            "project": str(proj.root),
-            "steps": [dataclasses.asdict(x) for x in steps],
-            "profiles": proj.describe()["profiles"],
-        }
-    )
+    out = {
+        "project": str(proj.root),
+        "steps": [dataclasses.asdict(x) for x in steps],
+        "profiles": proj.describe()["profiles"],
+    }
+    report(out, build_line(out), args.json)
 
 
 @project_command
@@ -130,7 +124,9 @@ def convert(args) -> None:
 def prior(args) -> None:
     from lince.project.training import build_prior
 
-    _json(build_prior(Project.open(args.project_dir), args.corpora, args.alias_weight))
+    proj = Project.open(args.project_dir)
+    out = build_prior(proj, args.corpora, args.alias_weight)
+    report(out, f"prior in {proj.path('prior')}: {out['summary']}", args.json)
 
 
 @project_command
@@ -139,13 +135,10 @@ def train(args) -> None:
 
     proj = Project.open(args.project_dir)
     opts = {k: getattr(args, k) for k in ("iterations", "loss", "prior_folds", "threads")}
-    report = train_project(proj, args.train, args.dev, log=_log, **opts)
-    if args.json:
-        _json(report)
-        return
+    out = train_project(proj, args.train, args.dev, log=_log, **opts)
     keys = {"prune": "dev_accuracy", "ranker": "dev_accuracy_given_gold_in_candidates"}
-    dev = ", ".join(f"{k} {report[k][v]}" for k, v in keys.items() if k in report)
-    print(f"models in {proj.root / 'models'}: dev accuracy {dev} (--json: full report)")
+    dev = ", ".join(f"{k} {out[k][v]}" for k, v in keys.items() if k in out)
+    report(out, f"models in {proj.root / 'models'}: dev accuracy {dev}", args.json)
 
 
 @project_command
