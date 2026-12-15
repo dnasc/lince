@@ -5,6 +5,44 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-15: `lince annotate` stays as it is: on config D the engine takes 94% of the loop, table and Parquet 3%
+
+Status: active
+
+Question (#188): what does `lince annotate` cost end to end on config D, and how much of it is
+building the Arrow table (`predictions_table`) and writing Parquet rather than the engine?
+Decided: neither is worth changing; the 20% threshold set in #188 for a follow-up is not reached.
+
+Evidence: `bench/annotate_cost.py` (results in `bench/results/annotate_cost.json`), base
+`3e04734`, KB `data/kb/wd5m.duckdb`, card `ranker_combo_D_s0`, Rust engine, `annotate` defaults
+(batch 256, 10 threads, 100 000 documents per part), two rounds, one child process per run
+under the KB lock, heap and mmap order swapped between rounds. Each child calls the real
+`annotate_corpus` and wraps `RustEngine.predict`, `predictions_table` and
+`ParquetWriter.write_table`/`close`; the URI digest is the same in all four runs of a corpus.
+
+| corpus | KB | docs/s (wall) | engine | table | write | other | table+write of wall | peak footprint | peak RSS |
+|---|---|---|---|---|---|---|---|---|---|
+| AIDA testb x100 (23 100 docs, 561 400 mentions) | heap | 483, 647 | 94.6, 94.2% | 1.9% | 0.9% | 2.6, 3.0% | 2.6% | 6.0 GiB | 3.3, 3.7 GiB |
+| same | mmap | 798, 773 | 94.7, 94.6% | 1.7, 1.8% | 1.0% | 2.6% | 2.6% | 1.2 GiB | 4.9, 4.7 GiB |
+| synthetic, 200 000 short docs (998 883 mentions) | heap | 3 970, 3 052 | 94.1, 93.8% | 1.9, 2.2% | 1.3% | 2.6, 2.7% | 3.1, 3.4% | 5.8 GiB | 5.1, 4.8 GiB |
+| same | mmap | 3 699, 3 711 | 94.7, 94.5% | 1.7% | 1.2, 1.3% | 2.4, 2.5% | 2.8, 2.9% | 1.0 GiB | 6.0, 6.1 GiB |
+
+Engine, table, write and other are shares of the streaming loop; "other" is mostly reading the
+JSONL corpus. Setup before the loop (corpus hash, KB load, engine build) took 1.1 to 3.8 s per
+run. Peak footprint is `ri_lifetime_max_phys_footprint`, peak RSS `ru_maxrss`; with mmap the RSS
+counts the mapped index pages the OS can drop, so the footprint is the number to compare: the
+heap load holds about 6 GiB, the mapped one about 1.2 GiB, for the same predictions.
+
+Measured, not decided here: heap runs were 1.2 to 1.7 times slower than mmap on testb and
+moved by a quarter between rounds on the synthetic corpus; the heap runs left 30 to 44% of memory
+free against 53 to 63% for mmap, so the speed gap is not separated from memory pressure. On
+231 documents (one testb pass, smoke run, not kept) the first `predictions_table` call took 20%
+of a 1.1 s loop; that is a fixed cost of the first batch, not a per-document one.
+
+Reopen if: the engine gets about five times faster (table plus write would then pass 15% of the
+loop), the output schema grows per mention (for example candidate lists), or a profile without
+the Rust engine is the one in use.
+
 ## 2026-12-15: Project priors run dense retrieval for every mention (no `dense_gate`)
 
 Status: active
