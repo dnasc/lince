@@ -1,8 +1,8 @@
 """The KB lock and data for tests that load the real KB (AGENTS.md, "One process holding the KB at a time").
 
-The lock file is the main checkout's ``.tmp/kb.lock`` (``LINCE_KB_LOCK`` overrides it), the one the
-benches and the agents' wrapper take, and the data is the main checkout's ``data/`` (``LINCE_DATA_ROOT``
-names another directory holding ``data/``), so a worktree runs the parity tests on the same KB.
+The lock file is ``bench.kb_lock.lock_path()``, the main checkout's ``.tmp/kb.lock`` that the benches
+and the agents' wrapper take, and the data is the main checkout's ``data/`` (``LINCE_DATA_ROOT`` names
+another directory holding ``data/``), so a worktree runs the parity tests on the same KB.
 
 Never waits: when another process holds the lock, the caller is refused. Waiting would deadlock a
 gate run under the lock by a wrapper (agents and ci-local wrap ``make check`` in it), so a holder
@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import IO, NoReturn
 
 import pytest
+from bench.kb_lock import main_checkout
 
 NORMAL_PRESSURE = 1  # kern.memorystatus_vm_pressure_level: 1 normal, 2 warning, 4 critical
 STRICT = "LINCE_REQUIRE_KB"
@@ -33,28 +34,6 @@ def refuse(why: str) -> NoReturn:
     if os.environ.get(STRICT) == "1":
         pytest.fail(f"{why} ({STRICT}=1)", pytrace=False)
     pytest.skip(why)
-
-
-def main_checkout() -> Path:
-    try:
-        common = subprocess.run(
-            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],  # noqa: S607 (PATH tool, no shell)
-            capture_output=True,
-            text=True,
-            check=True,
-            cwd=Path(__file__).parent,
-        ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError) as exc:
-        raise LookupError(
-            f"no git checkout to find the main checkout ({exc}); set LINCE_KB_LOCK and LINCE_DATA_ROOT"
-        ) from exc
-    return Path(common).parent
-
-
-def lock_path() -> Path:
-    if env := os.environ.get("LINCE_KB_LOCK"):
-        return Path(env)
-    return main_checkout() / ".tmp" / "kb.lock"
 
 
 def data_root() -> Path:

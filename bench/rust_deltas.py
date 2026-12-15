@@ -16,6 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
+from bench.kb_lock import lock_path  # noqa: E402
+
 
 def t(fn, *a, n=1):
     best = 1e9
@@ -112,7 +114,7 @@ def synthetic(tmp: Path, n: int):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--entities", type=int, default=200_000)
-    ap.add_argument("--lock", type=Path, default=ROOT / ".tmp" / "kb.lock")
+    ap.add_argument("--lock", type=Path, default=lock_path())
     ap.add_argument("--skip-toy", action="store_true")
     ap.add_argument("--rows-entities", type=int, default=4_818_000)  # Wikidata5M entities
     ap.add_argument("--rows-dim", type=int, default=64)  # FastRP; 256 is the potion dense index
