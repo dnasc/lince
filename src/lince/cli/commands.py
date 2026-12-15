@@ -11,7 +11,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from lince.artefacts.patches import attach
+from lince.cli.inputs import unreadable_delta_input
 from lince.core.document import Document
+from lince.corpus.format import CorpusError
 from lince.kb.adapters import DBPEDIA, WIKIDATA, dbpedia_files, wikidata5m
 from lince.kb.store import ALT, LABEL, Config, KnowledgeBase
 from lince.project.config import ARTEFACTS, ConfigError
@@ -86,7 +88,7 @@ def project_command(func: Handler) -> Handler:
     def run(args) -> None:
         try:
             func(args)
-        except (ConfigError, ProjectError) as exc:
+        except (ConfigError, ProjectError, CorpusError) as exc:
             raise SystemExit(f"error: {exc}") from exc
 
     return run
@@ -296,6 +298,9 @@ def delta(args) -> None:
         if not args.project:
             raise SystemExit("error: --refresh needs --project DIR")
         refresher = Project.open(args.project).refresher()
+    bad = unreadable_delta_input([*args.add, *args.remove])
+    if bad:
+        raise SystemExit(f"error: {bad}")
     kb = _kb(args)
     out = kb.apply_delta(args.add, args.remove, args.note, refresher=refresher)
     print(json.dumps(out, indent=1))
