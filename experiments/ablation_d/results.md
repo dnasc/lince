@@ -17,9 +17,9 @@ CatBoost {"iterations": 1500, "depth": 6, "learning_rate": 0.05, "loss": "YetiRa
 | -coref | 52 | = base (no-op) | = base (no-op) | = base (no-op) | = base (no-op) | = base (no-op) |
 | -doc_context | 52 | = base (no-op) | = base (no-op) | = base (no-op) | = base (no-op) | = base (no-op) |
 
-No-op variants (identical to base, not run): -coref, -doc_context.
+AIDA numbers here use the KB's prior `pem`; on the shared Wikidata5M KB that is ReFinED's, whose "AIDA means" source could not be checked for the CoNLL annotations, so a leak of testa/testb gold into the prior is neither shown nor ruled out ([decisions.md, 2026-12-15](../../docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown)).
 
-AIDA numbers use ReFinED's `pem` prior, whose "AIDA means" source could not be checked for the CoNLL annotations ([decisions.md, 2026-12-15](../../docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown)).
+No-op variants (identical to base, not run): -coref, -doc_context.
 
 Columns removed relative to base:
 - -graph: -14 (coherence, coherence_gap, gnn_coh, gnn_coh_gap, gnn_coh_w, hits_auth, kge_coh, kge_coh_w, kge_gap, local_pagerank, log_pagerank, pagerank_rank, ppr, ppr_gap)

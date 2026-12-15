@@ -13,6 +13,8 @@ CatBoost {"iterations": 1500, "depth": 6, "learning_rate": 0.05, "loss": "YetiRa
 | +second_pass | 61 | 92.94 ± 0.17 (+0.87) | 90.24 ± 0.24 (+0.12) | 57.09 ± 0.50 (-0.71) | 80.05 ± 1.49 (+0.08) | 75.79 ± 1.12 (-0.07) |
 | +second_cheap | 57 | 92.67 ± 0.09 (+0.61) | 90.28 ± 0.24 (+0.17) | 56.74 ± 1.00 (-1.06) | 79.40 ± 0.11 (-0.57) | 75.20 ± 0.28 (-0.66) |
 
+AIDA numbers here use the KB's prior `pem`; on the shared Wikidata5M KB that is ReFinED's, whose "AIDA means" source could not be checked for the CoNLL annotations, so a leak of testa/testb gold into the prior is neither shown nor ruled out ([decisions.md, 2026-12-15](../../docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown)).
+
 Second-stage variants (trained on out-of-fold first-stage scores):
 
 | variant | second columns | first stage testa | first stage testb | first stage kore50 | first stage reuters128 | p50 ms/doc first | p50 ms/doc added | p90 ms/doc added |
