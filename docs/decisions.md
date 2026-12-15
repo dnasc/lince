@@ -16,9 +16,12 @@ Decided: neither is worth changing; the 20% threshold set in #188 for a follow-u
 Evidence: `bench/annotate_cost.py` (results in `bench/results/annotate_cost.json`), base
 `3e04734`, KB `data/kb/wd5m.duckdb`, card `ranker_combo_D_s0`, Rust engine, `annotate` defaults
 (batch 256, 10 threads, 100 000 documents per part), two rounds, one child process per run
-under the KB lock, heap and mmap order swapped between rounds. Each child calls the real
-`annotate_corpus` and wraps `RustEngine.predict`, `predictions_table` and
-`ParquetWriter.write_table`/`close`; the URI digest is the same in all four runs of a corpus.
+under the KB lock, heap and mmap order swapped between rounds. Heap is what `lince annotate`
+does today (`Project.kb` loads the index with `mmap=False`, and the CLI has no option for it);
+mmap maps index, CSR and dense vectors as `serve --mmap` does, which is what an annotate option
+(#208) would give. Each child calls the real `annotate_corpus` and wraps `RustEngine.predict`,
+`predictions_table` and `ParquetWriter.write_table`/`close`; the digest of the predicted URIs
+is the same in all four runs of a corpus.
 
 | corpus | KB | docs/s (wall) | engine | table | write | other | table+write of wall | peak footprint | peak RSS |
 |---|---|---|---|---|---|---|---|---|---|
@@ -27,17 +30,17 @@ under the KB lock, heap and mmap order swapped between rounds. Each child calls 
 | synthetic, 200 000 short docs (998 883 mentions) | heap | 3 970, 3 052 | 94.1, 93.8% | 1.9, 2.2% | 1.3% | 2.6, 2.7% | 3.1, 3.4% | 5.8 GiB | 5.1, 4.8 GiB |
 | same | mmap | 3 699, 3 711 | 94.7, 94.5% | 1.7% | 1.2, 1.3% | 2.4, 2.5% | 2.8, 2.9% | 1.0 GiB | 6.0, 6.1 GiB |
 
-Engine, table, write and other are shares of the streaming loop; "other" is mostly reading the
-JSONL corpus. Setup before the loop (corpus hash, KB load, engine build) took 1.1 to 3.8 s per
+Engine, table, write and other are shares of the streaming loop. "Engine" is the whole
+`RustEngine.predict` call, so it includes the Python-side marshalling around `annotate_batch`
+(`annotate_args` per document, `eng.uri` per prediction); "other" is mostly reading the JSONL
+corpus. Setup before the loop (corpus hash, KB load, engine build) took 1.1 to 3.8 s per
 run. Peak footprint is `ri_lifetime_max_phys_footprint`, peak RSS `ru_maxrss`; with mmap the RSS
 counts the mapped index pages the OS can drop, so the footprint is the number to compare: the
-heap load holds about 6 GiB, the mapped one about 1.2 GiB, for the same predictions.
+heap load holds about 6 GiB, the mapped one about 1.2 GiB, for the same URIs.
 
 Measured, not decided here: heap runs were 1.2 to 1.7 times slower than mmap on testb and
 moved by a quarter between rounds on the synthetic corpus; the heap runs left 30 to 44% of memory
-free against 53 to 63% for mmap, so the speed gap is not separated from memory pressure. On
-231 documents (one testb pass, smoke run, not kept) the first `predictions_table` call took 20%
-of a 1.1 s loop; that is a fixed cost of the first batch, not a per-document one.
+free against 53 to 63% for mmap, so the speed gap is not separated from memory pressure.
 
 Reopen if: the engine gets about five times faster (table plus write would then pass 15% of the
 loop), the output schema grows per mention (for example candidate lists), or a profile without
