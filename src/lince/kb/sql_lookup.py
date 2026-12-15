@@ -173,6 +173,24 @@ def prior(
     return [by_key.get(x, [])[:k] for x in keys]
 
 
+def prior_evidence(
+    con: duckdb.DuckDBPyConnection, queries: Sequence[str], p_min: float
+) -> list[float]:
+    """Per mention string, the largest ``count`` among its ``pem`` entries with p >= ``p_min``."""
+    keys = [sql_key(q) for q in queries]
+    wanted = sorted({x for x in keys if x})
+    if not wanted:
+        return [0.0] * len(queries)
+    best = dict(
+        con.execute(
+            "SELECT key, max(count) FROM pem WHERE key IN (SELECT unnest(?::VARCHAR[])) "
+            "AND p >= ? GROUP BY key",
+            [wanted, p_min],
+        ).fetchall()
+    )
+    return [float(best.get(x, 0.0)) for x in keys]
+
+
 def uris(con: duckdb.DuckDBPyConnection, ids: Iterable[int]) -> dict[int, str]:
     ids = sorted({int(i) for i in ids})
     if not ids:

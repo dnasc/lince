@@ -28,6 +28,7 @@ MODEL_BOUND_SETTINGS = (
     "dense_pool",
     "dense_pop",
     "dense_gate",
+    "dense_gate_count",
     "prune_k",
     "prune_min",
     "prune_max",

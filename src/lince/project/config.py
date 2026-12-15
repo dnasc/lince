@@ -122,6 +122,8 @@ class TrainConfig(StrictModel):
     learning_rate: Number = 0.05
     tag_dropout: Number = 0.3
     dense_k: Int = 0
+    dense_gate: Number = 0.9
+    dense_gate_count: Number = 0
     use: tuple[Literal["dense", "kge"], ...] = ("dense", "kge")
     prior_folds: Int = 3
     threads: Int = 4
