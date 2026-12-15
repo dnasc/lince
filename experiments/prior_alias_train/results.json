@@ -1,0 +1,370 @@
+{
+ "experiment": "prior_alias_train",
+ "description": "Issue #8: config D without ReFinED's prior. KB copy whose pem is the alias term plus AIDA train's linked mentions, not cross-fitted (scripts/prepare_prior_kb.py alias+train). Variants: base = config D's settings and prune model (data/kb/prune_potion.cbm, fitted with ReFinED's prior); noprune = no stage-1 cut; gate_off = noprune plus dense retrieval for every mention (added before testb was read, issue #8 comment 7734627697). The rule chosen before the run: per scenario, the variant with the higher mean testa; testb and the OOD corpora are reported for that one only.\n",
+ "corpora": [
+  "testa",
+  "testb",
+  "kore50",
+  "reuters128"
+ ],
+ "ood": [
+  "kore50",
+  "reuters128"
+ ],
+ "catboost": {
+  "iterations": 1500,
+  "depth": 6,
+  "learning_rate": 0.05,
+  "loss": "YetiRank",
+  "od_wait": 100,
+  "threads": 8
+ },
+ "tag_dropout": 0.3,
+ "base_settings_changed_by_variant": {
+  "noprune": {
+   "prune_model_path": null
+  },
+  "gate_off": {
+   "dense_gate": 1.01,
+   "prune_model_path": null
+  }
+ },
+ "variants": [
+  {
+   "name": "base",
+   "ops": [],
+   "n_features": 52,
+   "removed": [],
+   "added": [],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "base",
+     "seed": 0,
+     "n_features": 52,
+     "train_rows": 77490,
+     "best_iteration": 125,
+     "early_stop_acc_given_gold": 0.9522,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4209,
+       "acc": 0.8964856230031949
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3583,
+       "acc": 0.8106334841628959
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 53,
+       "acc": 0.375886524822695
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 458,
+       "acc": 0.7399030694668821
+      }
+     },
+     "seconds": 5.5
+    },
+    {
+     "variant": "base",
+     "seed": 1,
+     "n_features": 52,
+     "train_rows": 77490,
+     "best_iteration": 95,
+     "early_stop_acc_given_gold": 0.9538,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4216,
+       "acc": 0.8979765708200212
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3581,
+       "acc": 0.8101809954751131
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 53,
+       "acc": 0.375886524822695
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 457,
+       "acc": 0.7382875605815832
+      }
+     },
+     "seconds": 4.9
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 89.7231096911608,
+     "sd": 0.10542593116731899,
+     "delta": 0.0
+    },
+    "testb": {
+     "mean": 81.04072398190046,
+     "sd": 0.03199578195414231,
+     "delta": 0.0
+    },
+    "kore50": {
+     "mean": 37.5886524822695,
+     "sd": 0.0,
+     "delta": 0.0
+    },
+    "reuters128": {
+     "mean": 73.90953150242326,
+     "sd": 0.1142337287861996,
+     "delta": 0.0
+    },
+    "ood_pooled": {
+     "mean": 67.17105263157895,
+     "sd": 0.09304036594560257,
+     "delta": 0.0
+    }
+   },
+   "best_iteration_mean": 110.0
+  },
+  {
+   "name": "noprune",
+   "ops": [],
+   "n_features": 52,
+   "removed": [],
+   "added": [],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "noprune",
+     "seed": 0,
+     "n_features": 52,
+     "train_rows": 85567,
+     "best_iteration": 120,
+     "early_stop_acc_given_gold": 0.9516,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4208,
+       "acc": 0.8962726304579339
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3577,
+       "acc": 0.8092760180995475
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 54,
+       "acc": 0.3829787234042553
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 455,
+       "acc": 0.7350565428109854
+      }
+     },
+     "seconds": 5.5
+    },
+    {
+     "variant": "noprune",
+     "seed": 1,
+     "n_features": 52,
+     "train_rows": 85567,
+     "best_iteration": 118,
+     "early_stop_acc_given_gold": 0.9543,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4222,
+       "acc": 0.8992545260915868
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3575,
+       "acc": 0.8088235294117647
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 54,
+       "acc": 0.3829787234042553
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 457,
+       "acc": 0.7382875605815832
+      }
+     },
+     "seconds": 3.9
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 89.77635782747603,
+     "sd": 0.2108518623346537,
+     "delta": 0.05324813631523284
+    },
+    "testb": {
+     "mean": 80.90497737556561,
+     "sd": 0.03199578195414231,
+     "delta": -0.13574660633484825
+    },
+    "kore50": {
+     "mean": 38.297872340425535,
+     "sd": 0.0,
+     "delta": 0.7092198581560325
+    },
+    "reuters128": {
+     "mean": 73.66720516962843,
+     "sd": 0.22846745757239134,
+     "delta": -0.24232633279483196
+    },
+    "ood_pooled": {
+     "mean": 67.10526315789474,
+     "sd": 0.18608073189119728,
+     "delta": -0.06578947368420529
+    }
+   },
+   "best_iteration_mean": 119.0
+  },
+  {
+   "name": "gate_off",
+   "ops": [],
+   "n_features": 52,
+   "removed": [],
+   "added": [],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "gate_off",
+     "seed": 0,
+     "n_features": 52,
+     "train_rows": 170900,
+     "best_iteration": 323,
+     "early_stop_acc_given_gold": 0.9228,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4225,
+       "acc": 0.8998935037273695
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3575,
+       "acc": 0.8088235294117647
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 54,
+       "acc": 0.3829787234042553
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 459,
+       "acc": 0.7415185783521809
+      }
+     },
+     "seconds": 12.2
+    },
+    {
+     "variant": "gate_off",
+     "seed": 1,
+     "n_features": 52,
+     "train_rows": 170900,
+     "best_iteration": 123,
+     "early_stop_acc_given_gold": 0.9195,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4208,
+       "acc": 0.8962726304579339
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3561,
+       "acc": 0.8056561085972851
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 54,
+       "acc": 0.3829787234042553
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 453,
+       "acc": 0.7318255250403877
+      }
+     },
+     "seconds": 6.3
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 89.80830670926517,
+     "sd": 0.25603440426350244,
+     "delta": 0.08519701810436686
+    },
+    "testb": {
+     "mean": 80.72398190045249,
+     "sd": 0.22397047367899614,
+     "delta": -0.3167420814479698
+    },
+    "kore50": {
+     "mean": 38.297872340425535,
+     "sd": 0.0,
+     "delta": 0.7092198581560325
+    },
+    "reuters128": {
+     "mean": 73.66720516962843,
+     "sd": 0.6854023727171741,
+     "delta": -0.24232633279483196
+    },
+    "ood_pooled": {
+     "mean": 67.10526315789474,
+     "sd": 0.5582421956735919,
+     "delta": -0.06578947368420529
+    }
+   },
+   "best_iteration_mean": 223.0
+  }
+ ],
+ "meta": {
+  "commit": "9a19a01",
+  "dirty": true,
+  "config_hash": "7c6150b1f67ea402",
+  "created": "2026-12-15T09:24:59-0300",
+  "seconds": 63.5,
+  "seeds": [
+   0,
+   1
+  ],
+  "kb": {
+   "version": 0,
+   "entities": 4818311,
+   "labels": 24014973,
+   "edges": 16686993,
+   "types": 3937582,
+   "redirects": 0,
+   "label_chars": 479820872,
+   "pem": 10618025
+  },
+  "cache": {
+   "hit": 12,
+   "extract": 6,
+   "sliced": 0
+  },
+  "select_only": false,
+  "splits": {
+   "train": "train",
+   "select": "testa",
+   "report": [
+    "testb",
+    "kore50",
+    "reuters128"
+   ]
+  }
+ }
+}

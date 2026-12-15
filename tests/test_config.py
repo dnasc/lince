@@ -203,6 +203,25 @@ def test_settings_overrides_keep_the_value_given():
 
 
 DRY_RUN = {
+    "prior_none": """\
+base: 52 features, extraction group 4970f6ceac
+noprune: 52 features, extraction group 14622b70c4
+""",
+    "prior_alias": """\
+base: 52 features, extraction group 4970f6ceac
+noprune: 52 features, extraction group 14622b70c4
+gate_off: 52 features, extraction group 2cad28265c
+""",
+    "prior_alias_train": """\
+base: 52 features, extraction group 4970f6ceac
+noprune: 52 features, extraction group 14622b70c4
+gate_off: 52 features, extraction group 2cad28265c
+""",
+    "prior_refined": """\
+base: 52 features, extraction group 4970f6ceac
+noprune: 52 features, extraction group 14622b70c4
+gate_off: 52 features, extraction group 2cad28265c
+""",
     "ablation_d": """\
 base: 52 features, extraction group 4970f6ceac
 -graph: 38 features, extraction group 4970f6ceac
