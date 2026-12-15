@@ -50,6 +50,10 @@ graph_mode=fast, max_out_degree=200, kge=fastrp64`.
    (`mention.rs`: window, surface and near words encoded with model2vec, then the float32 context tower
    or typer MLP; `context_cols.rs`). Sums of more than seven values that numpy reduces pairwise use the
    same order (`npsum.rs`); the MLPs and dot products differ from BLAS by float32 rounding (<= 2.5e-5).
+   A registry group (`features/registry.py`) none of whose columns the ranker card lists is not computed:
+   `-graph` skips the CSR coherence and FastRP walks, `-team` the flags, `-doc_context` the document
+   encoding. `make_engine` passes the registry's groups and the engine refuses one that differs from its
+   own column lists. `set_opts(skip_groups=False)` computes them all again (A/B in `bench/rust_perf.py --skip-ab`).
 7. Stage-2 features (`FEATURES`) → GBDT → argmax per mention (ties: candidate insertion order).
 
 Deltas: the engine reads flat arrays only. For a KB with a delta, Python folds the overlay into them

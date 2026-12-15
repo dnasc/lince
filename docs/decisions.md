@@ -5,6 +5,120 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-14: Wikipedia anchor mentions are not added to the ranker's training data
+
+Status: active
+
+Finding (#4), for anchors as extracted here (one mention per document, no NER tag, and a prior
+that is probably in-sample): appending BLINK Wikipedia anchors to AIDA train lowers config D's
+testa accuracy, so the rule fixed beforehand (adopt only at +0.30 testa) keeps the base.
+`lince experiment experiments/anchor_training.yaml`, seeds 0 and 1: base testa 92.07, testb
+90.11; 18k anchors testa 91.51 (-0.55), testb 89.75 (-0.36); 180k anchors testa 91.55 (-0.51),
+testb 89.79 (-0.33). KORE50 rose (+2.48, +4.26 on 141 mentions), a report split that did not
+take part in the choice.
+
+The KB's `pem` holds probabilities p(e|m) from ReFinED's `pem.lmdb` (no raw counts,
+`scripts/build_pem.py`); ReFinED's `generate_pem.py` builds them from Wikipedia hyperlink counts
+plus Wikidata labels and aliases, titles, redirects and AIDA means. So each anchor's own link is
+probably counted in its prior. The gold is the top-prior candidate for 90.2-90.7% of the anchor
+mentions against 75.1% of AIDA train's (`scripts/anchor_prior_stats.py` over the cached feature
+tables); the gap may come from the domain (Wikipedia links favour the dominant sense, and the
+capitalised-only filter keeps head entities) and/or from the in-sample prior, not separated here.
+Details and per-seed numbers: `docs/spikes/2026-12-14-anchor-training.md`. The experiment key
+`extra_train` stays.
+
+Reopen if: an anchor corpus with whole documents (every link of a page or paragraph, so the
+collective features see context) is available; the anchors' prior can be made out-of-sample
+(a `pem` without the anchors used for training, or the anchor rows' own link subtracted); a
+learned collective model needs pretraining data (#156); or a selection split other than testa
+(an out-of-domain one) is adopted.
+
+## 2026-12-14: `POST /disambiguate/nif` follows GERBIL: UTF-16 offsets, a URI for every phrase
+
+Status: active
+
+#72. GERBIL's NIF annotator client (`NIFBasedAnnotatorWebservice`, dice-group/gerbil) posts one
+document as Turtle with `Content-Type: application/x-turtle;charset=UTF-8` and parses the answer
+as Turtle; its wiki ("How to create a NIF based web service", "D2KB", "Document Markings in
+gerbil.nif.transfer") sets the rest of the contract:
+
+- Offsets are Java `String` positions, UTF-16 code units, not the code points the JSON routes and
+  `read_nif` use. The route converts them, rejects an offset inside a surrogate pair with `400`,
+  and never rewrites the input literals, so the answer carries the offsets GERBIL sent. The two
+  counts differ only for characters outside the Basic Multilingual Plane (emoji, some CJK).
+- The answer is the request graph with one `itsrdf:taIdentRef` per phrase, replacing any sent.
+  The D2KB page warns that a phrase without a URI "might be counted as an error" and asks for a URI
+  outside the KB namespace; a mention lince leaves unlinked gets
+  `http://aksw.org/notInWiki/<anchor>`, the namespace GERBIL corpora use for NIL gold
+  (`scripts/prepare_ood_corpora.py` reads it as NIL).
+- A separate route, not content negotiation on `/disambiguate`, keeps that route's JSON schema and
+  OpenAPI contract unchanged.
+
+The route has its own byte cap, `LINCE_NIF_MAX_BYTES` (default 2 MiB), checked while the body is
+read and before rdflib sees it; then the caps of the other annotation routes apply: contexts
+(`LINCE_BATCH_MAX_DOCS`), characters (`LINCE_BATCH_MAX_CHARS`) and phrases per context
+(`LINCE_MAX_MENTIONS`), after the graph is parsed. Parsing is what the post-parse caps cannot
+avoid: with only the 16 MiB body cap, a 14.2 MB request with 60,000 phrases (scratch script, two
+runs) took 3.53 s and grew the peak RSS by 414 MiB before its `413`, against 0.1 s and 148 MiB for a
+16.6 MB JSON request ("Annotation limits are checked before the costly parsing"). At the 2 MiB cap the worst request the script builds, 2.09 MB
+with 9,401 phrases in one context, took 0.56 to 0.58 s and +55 MiB (three runs). The same writer
+puts a 5,000-character document with 160 phrases (the mention cap) in 38.6 KB. rdflib's Turtle parser fetches nothing
+and has no entity expansion; nesting past the recursion limit is a `400`.
+
+Other choices, held by `tests/test_nif_api.py`:
+
+- Relative IRIs are refused with `400`, not resolved against a made-up base, so every IRI in the
+  answer is one the client sent. A phrase without `nif:beginIndex` or `nif:endIndex`, or with an
+  overlapping or empty span, fails the whole request with `400`: GERBIL would otherwise count the
+  missing answer as an error without saying why.
+- Answers carry `; charset=utf-8` for both content types: Starlette adds a charset to `text/*`
+  only, and a Java client may read `application/x-turtle` without one as ISO-8859-1.
+
+Reopen if: a GERBIL corpus document needs more than 2 MiB, the route serves untrusted clients at a
+rate where 0.6 s of parsing per request matters, or GERBIL changes its offset unit.
+
+## 2026-12-14: A delta goes through the same predicate mapping as ingest
+
+Status: active
+
+Finding (#147): the project's `predicates` and `language` were applied only at ingest
+(`project/sources.py`), so a delta stored its triples as written. On the toy KB,
+`<Clube> rdfs:subClassOf <Pessoa>` reported `added_triples: 1` and left `types` unchanged, and
+removing `<Clube> rdfs:subClassOf <Organizacao>` changed nothing. Every other mapping was skipped
+too: renamed label, alias, type, redirect and disambiguation predicates, `exclude` (an excluded
+predicate in the relation namespace became a graph edge), the language filter (an `@en` label
+reached `labels` in the `pt` toy project) and the drop of non-text literals. Wikidata KBs had the
+same gap: a delta `P31`/`P279` triple became a graph edge, not a type fact.
+
+Now the mapping lives in `kb/mapping.py` and the KB `Config` carries it (`predicates`); ingest and
+`apply_delta` build their SQL from the same function. A project KB gets it from the project config,
+`WIKIDATA` maps `P31`/`P279` to `rdf:type`. Ingest stores the config in the KB (table `kb_meta`),
+and a KB opened with the default `Config()` reads it back, so `lince delta --kb <project kb>`, the
+`--kb` server and experiments apply the project's namespaces and mapping too; a KB ingested before
+this change has no row and keeps its delta triples as written. Persisting was chosen over refusing
+such deltas: it is one row written where the config is known, and every caller gets it.
+
+Added triples are renamed and filtered; description literals stay in the delta (in the configured
+language) because the version log keeps them for the dense refresh. Removed triples are renamed,
+and text literals in another language are dropped: labels match on (entity, kind, label) without a
+language, so removing `"Madrid"@en` would otherwise delete the stored `"Madrid"@pt`. Other
+filters are not applied to removals, so a removal can still delete any row that matches. Because the
+KB keeps no source predicate, removing a subclass triple deletes the type row even when the source
+also states the same pair with `rdf:type`, as it would with two label predicates mapping to one
+label row.
+
+Evidence: `tests/test_incremental_refresh.py::test_a_subclass_delta_is_stored_as_a_type_fact_like_ingest`
+adds the subclass triple (the fine-type refresh republishes the 40 clubs with `Pessoa`) and removes
+the `Organizacao` one (the 40 clubs lose it); `test_a_delta_keeps_only_labels_in_the_project_language`
+and `tests/test_kb_delta.py::test_delta_applies_the_ingest_predicate_mapping` cover the other
+mappings and `WIKIDATA`; `test_removing_a_label_in_another_language_keeps_the_stored_one` and
+`test_a_bare_kb_path_gets_the_mapping_the_kb_was_built_with` cover removals and `lince delta --kb`; `tests/test_rust_engine.py::test_rust_matches_python_after_a_subclass_delta`
+checks that both engines score the same after the refresh. All failed before the fix. No stored KB
+needs migrating: `data/kb/wd5m.duckdb` is at version 0 with no delta log.
+
+Reopen if: the KB starts keeping source predicates (then a removal could spare a pair another
+triple still states), or a source needs a mapping that ingest applies outside `kb/mapping.py`.
+
 ## 2026-12-14: Annotation limits are checked before the costly parsing, on every route
 
 Status: active

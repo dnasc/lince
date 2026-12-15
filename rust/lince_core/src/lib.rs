@@ -9,6 +9,7 @@ mod engine;
 mod extras;
 mod gbdt;
 mod graph_extra;
+mod groups;
 mod matmul;
 mod mention;
 mod npsum;

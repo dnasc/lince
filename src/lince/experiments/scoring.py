@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -60,6 +60,7 @@ class GroupTables:
     train: Table
     select: Table
     evals: dict[str, Table]
+    extra: dict[str, Table] = field(default_factory=dict)  # ``extra_train`` corpora
 
     def ids(self) -> list:
         return [
@@ -67,6 +68,38 @@ class GroupTables:
             _tab_id(self.select),
             {k: _tab_id(t) for k, t in self.evals.items()},
         ]
+
+    def train_with(self, extra: tuple[str, ...]) -> Table:
+        """The train table with the rows of the ``extra`` corpora appended."""
+        return concat_tables([self.train, *(self.extra[s] for s in extra)]) if extra else self.train
+
+    def extra_ids(self, extra: tuple[str, ...]) -> list:
+        return [[s, _tab_id(self.extra[s])] for s in extra]
+
+
+def concat_tables(tabs: list[Table]) -> Table:
+    """Rows of several tables of the same columns, as one table (document ids must not collide)."""
+    first = tabs[0]
+    if any(t.columns != first.columns for t in tabs):
+        raise ValueError("concat_tables: the tables have different columns")
+    docs = [{k[0] for k in t.keys} for t in tabs]
+    if sum(map(len, docs)) != len(set().union(*docs)):
+        raise ValueError("concat_tables: a document id appears in more than one table")
+    segs, off = [], 0
+    for t in tabs:
+        segs += [(lo + off, hi + off, pairs) for lo, hi, pairs in t.segs]
+        off += len(t.y)
+    return Table(
+        np.concatenate([t.X for t in tabs]),
+        np.concatenate([t.y for t in tabs]),
+        [g for t in tabs for g in t.groups],
+        [k for t in tabs for k in t.keys],
+        segs,
+        first.columns,
+        sum(t.n_inkb for t in tabs),
+        sum(t.n_mentions for t in tabs),
+        {**first.meta, "concat": [t.meta["key"] for t in tabs]},
+    )
 
 
 def _tab_id(t: Table) -> str:

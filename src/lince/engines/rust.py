@@ -19,6 +19,7 @@ import pyarrow as pa
 from lince.artefacts import patches
 from lince.artefacts.patches import solid_dense
 from lince.engines import folded
+from lince.features import registry
 from lince.kb.store import KnowledgeBase
 from lince.ranking.modelcard import check_team_rule, load_catboost
 
@@ -186,6 +187,7 @@ def make_engine(
     if model_path is not None:
         # the card's feature list fixes the column order; the engine refuses names it cannot compute
         settings["ranker_features"] = list(ranker_card["features"])
+        settings["feature_groups"] = {n: list(g.columns) for n, g in registry.LEAVES.items()}
         if prune_model_path is not None:
             prune_card = json.loads(Path(prune_model_path + ".json").read_text())
             settings["prune_features"] = list(prune_card["features"])
