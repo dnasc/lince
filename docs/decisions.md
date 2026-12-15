@@ -12,11 +12,11 @@ Status: active (amends 2026-12-09 "File and function sizes are gated, with excep
 #162 lowers the Python limits in `tests/test_layout.py` to the values the 2026-12-09 entry named
 for later: 500 lines per `src/lince` file (was 600) and 50 per function (was 60). The
 violators did not reach zero first; each one is listed at its size, and an entry may only shrink,
-as before. Three functions were split instead (behaviour unchanged, their tests pass):
-`_add_serve_parser` 59 -> 29 lines, `build_type_index` 52 -> 44, `record_touched` 52 -> 45. The
-tables hold 5 files (largest `index/memindex.py`, 600) and 23 functions (largest
-`Disambiguator.run`, 107). The two helpers moved `artefacts/build.py` from 505 to 513 lines and
-`kb/versions.py` from 501 to 505; both files were over 500 already.
+as before; no entry is above its size on `main` before this change. Two functions were split
+instead (behaviour unchanged, their tests pass): `_add_serve_parser` 59 -> 29 lines and
+`build_type_index` 52 -> 44, whose type-table read moved to `artefacts/types.py:instance_types`,
+which takes `artefacts/build.py` from 505 to 497 lines, under the limit. The tables hold 4 files
+(largest `index/memindex.py`, 600) and 24 functions (largest `Disambiguator.run`, 107).
 
 The same test now ratchets McCabe complexity (limit 10) and arguments per function (limit 5,
 `self` and `cls` not counted) in `src/lince`: 8 functions and 37 functions are listed at their

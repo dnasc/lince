@@ -21,8 +21,7 @@ PY_FILE_EXCEPTIONS = {
     "src/lince/index/memindex.py": 600,
     "src/lince/serving/api.py": 575,
     "src/lince/project/training.py": 551,
-    "src/lince/kb/versions.py": 505,
-    "src/lince/artefacts/build.py": 513,
+    "src/lince/kb/versions.py": 501,
 }
 
 RS_FILE_EXCEPTIONS: dict[str, int] = {}
@@ -47,6 +46,7 @@ FUNCTION_EXCEPTIONS = {
     "src/lince/features/registry.py:_leaf": 88,
     "src/lince/index/memindex.py:MemIndex.build": 60,
     "src/lince/index/memindex.py:MemIndex.merged": 82,
+    "src/lince/kb/versions.py:record_touched": 52,
     "src/lince/project/training.py:_Trainer.ranker": 53,
     "src/lince/ranking/disambiguate.py:Disambiguator.run": 107,
     "src/lince/ranking/modelcard.py:check_model_card": 54,
@@ -168,7 +168,10 @@ def ruff_metrics(paths: list[Path], root: Path) -> tuple[dict[str, int], dict[st
         path = Path(d["filename"]).resolve().relative_to(root.resolve()).as_posix()
         name = names[(path, d["location"]["row"])][0]
         value = int(d["message"].rsplit("(", 1)[1].split(" > ")[0])
-        (complexity if d["code"] == "C901" else arguments)[name] = value
+        if d["code"] == "C901":
+            complexity[name] = value
+        elif d["code"] == "PLR0913":
+            arguments[name] = value
     return complexity, arguments
 
 

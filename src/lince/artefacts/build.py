@@ -451,22 +451,6 @@ def fine_type_rows(
 
 
 # ----- fine-grained type index (multi-hot over a class vocabulary) ------------------------------
-def _instance_types(
-    kb: KnowledgeBase,
-) -> tuple[list[tuple[int, str]], dict[str, list[str]], set[str]]:
-    all_rows = (
-        kb.con.cursor()
-        .execute("SELECT t.entity, e.uri, t.type FROM types t JOIN entities e ON e.id = t.entity")
-        .fetchall()
-    )
-    parents: dict[str, list[str]] = {}
-    for _, uri, typ in all_rows:
-        parents.setdefault(uri, []).append(typ)
-    class_uris = {typ for _, _, typ in all_rows}
-    rows = [(e, typ) for e, uri, typ in all_rows if uri not in class_uris]  # instances only
-    return rows, parents, class_uris
-
-
 def build_type_index(
     kb: KnowledgeBase,
     out: str | Path,
@@ -480,11 +464,11 @@ def build_type_index(
     Superclasses come from the same table (a class is an entity whose own types are its parents).
     The index feeds ``Settings.graph_extra=("tc",)`` (``tcoh_path``) and ``artefacts.types.TypeIndex``.
     """
-    from lince.artefacts.types import ancestor_closure, build_vocab
+    from lince.artefacts.types import ancestor_closure, build_vocab, instance_types
 
     t0 = time.time()
     n, fp = kb.n_entities(), kb.fingerprint()
-    rows, parents, class_uris = _instance_types(kb)
+    rows, parents, class_uris = instance_types(kb)
     closure = ancestor_closure(parents, class_uris, hops)
     vocab, indptr, indices = build_vocab(
         rows, closure, n, size, min_count, max_frac, generic=frozenset()
