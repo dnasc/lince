@@ -70,7 +70,7 @@ def test_team_flags_build_refresh_and_move(tmp_path):
     cfg = config(tmp_path)
     p, _ = build_project(cfg, tmp_path / "base", only=["team"])
     assert p.has("team") and p.has("descriptions")
-    assert p.manifest["artefacts"]["team"]["path"] == "team/flags.npy"
+    assert p.manifest.artefacts["team"].path == "team/flags.npy"
     _, steps = build_project(cfg, p.root, only=["team"])
     assert next(s.status for s in steps if s.name == "team") == "skipped"
     train, dev = (TOY / "corpus" / f"{s}.jsonl" for s in ("train", "dev"))

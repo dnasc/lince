@@ -92,11 +92,7 @@ def refresh_project(
     kb = kb or project.kb(read_only=False, load_index=False)
     try:
         out = _refresh_open(project, kb, compact, full, threshold)
-        srcs = [
-            x["path"]
-            for x in project.manifest.get("prior", {}).get("sources", [])
-            if Path(x["path"]).exists()
-        ]
+        srcs = [x["path"] for x in project.manifest.prior_sources() if Path(x["path"]).exists()]
     finally:
         if own:
             kb.close()
@@ -140,7 +136,7 @@ def rebuild_derived(project: Project, kb: KnowledgeBase) -> dict:
     if path("graph").joinpath("pagerank.npy").exists():
         build_graph_aux(kb.path, path("graph"))
         info["pagerank"] = "recomputed"
-    if project.manifest.get("artefacts", {}).get("coarse_types") and cfg.coarse_types:
+    if "coarse_types" in project.manifest.artefacts and cfg.coarse_types:
         info["coarse_types"] = build_coarse_types(kb, cfg.coarse_types)
     if path("types").joinpath("vocab.json").exists() and built_by_script(path("types")):
         info["fine_types"] = script_types_kept(path("types"), kb)
