@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from fastapi import FastAPI, Form, HTTPException, Request, Response
@@ -26,6 +25,7 @@ from lince.serving.deltas import (
     spec_from_paths,
 )
 from lince.serving.limits import AnnotationBodyLimit, mention_cap
+from lince.serving.linking import Linker
 from lince.serving.nif import CONTENT_TYPE as NIF_CONTENT_TYPE
 from lince.serving.nif import NIF_OPENAPI, TURTLE, answer, parse_request, serialize
 
@@ -97,16 +97,6 @@ class BatchOut(BaseModel):
     results: list[DocOut | DocError]  # in input order
 
 
-def _entity(m, uri: str | None, score: float) -> dict:
-    return {
-        "namedEntity": m.surface,
-        "start": m.start,
-        "offset": m.end - m.start,
-        "disambiguatedURL": uri,
-        "score": score,
-    }
-
-
 def _delta_spec(
     raw: bytes, ctype: str, batch_id: str | None, note: str, mode: str, refresh: bool
 ) -> tuple[DeltaSpec, bool]:
@@ -146,11 +136,8 @@ class _Routes:
         limits: AnnotationEnv,
     ) -> None:
         self.kb = kb
-        self.dis = dis
-        self.batch_engine = batch_engine
         self.limits = limits
-        # shared by all batches, so concurrent batches cannot multiply the threads
-        self.pool = ThreadPoolExecutor(self.limits.threads(), thread_name_prefix="lince-batch")
+        self.linker = Linker(kb, dis, batch_engine, limits, sequential=serialize)
         self.writable = writable
         self.refresher = refresher
         # Reads need no lock: they use immutable snapshots (CSR graph, in-memory index) and
@@ -185,16 +172,12 @@ class _Routes:
     def run(self, body: DisambiguateIn) -> dict:
         self.check_chars(len(body.text))
         doc = self.document(body)
-        self.kb.refresh()  # adopt versions published by another process (no-op unless following)
         if self.read_lock is not None:
             with self.read_lock:
-                results, trace = self.dis.run(doc)
+                version, entities = self.linker.one(doc)
         else:
-            results, trace = self.dis.run(doc)
-        return {
-            "kb_version": trace.kb_version,
-            "entities": [_entity(r.mention, r.uri, r.score) for r in results],
-        }
+            version, entities = self.linker.one(doc)
+        return {"kb_version": version, "entities": entities}
 
     def disambiguate(self, body: DisambiguateIn) -> dict:
         return self.run(body)
@@ -222,72 +205,15 @@ class _Routes:
                 }
         if self.read_lock is not None:
             with self.read_lock:
-                version, linked = self._link(docs)
+                version, linked = self.linker.many(docs)
         else:
-            version, linked = self._link(docs)
+            version, linked = self.linker.many(docs)
         for k, got in zip(slots, linked, strict=True):
             if isinstance(got, Exception):
                 results[k] = {"id": ids[k], "error": {"status": 500, "detail": str(got)}}
             else:
                 results[k] = {"id": ids[k], "kb_version": version, "entities": got}
         return {"kb_version": version, "results": results}
-
-    def _link(self, docs: list[Document]) -> tuple[int, list[list[dict] | Exception]]:
-        """The Rust engine's snapshot (one ``annotate_batch`` call on its rayon pool), or one
-        pinned graph version for the Python ``Disambiguator`` on the shared thread pool
-        (sequential under ``serialize`` or without the in-memory index)."""
-        if self.batch_engine is not None and docs:
-            got = self._link_rust(self.batch_engine, docs)
-            if got is not None:
-                return got
-        self.kb.refresh()
-        g = self.kb.graph
-
-        def one(doc: Document) -> list[dict] | Exception:
-            try:
-                results, _ = self.dis.run(doc, g)
-            except Exception as exc:  # one document must not fail the batch
-                log.exception("batch document %s", doc.id)
-                return exc
-            return [_entity(r.mention, r.uri, r.score) for r in results]
-
-        # without the in-memory index lookups run SQL on the one DuckDB connection, which
-        # refuses concurrent calls
-        if self.read_lock is not None or self.kb.index is None or len(docs) < 2:
-            return g.version, [one(d) for d in docs]
-        return g.version, list(self.pool.map(one, docs))
-
-    def _link_rust(
-        self, eng_api, docs: list[Document]
-    ) -> tuple[int, list[list[dict] | Exception]] | None:
-        """None when the engine cannot be built and ``LINCE_BATCH_ENGINE`` is ``auto``: from then
-        on batches use the Python pool. A failing batch is retried one document at a time on the
-        same engine, so only the documents that fail get an error."""
-        try:
-            version, eng = eng_api.snapshot()
-        except ValueError as exc:
-            if self.limits.batch_engine == "rust":
-                raise HTTPException(500, f"the Rust engine cannot be built: {exc}") from exc
-            log.warning("batch route: Python engine from now on (%s)", exc)
-            self.batch_engine = None
-            return None
-        try:
-            preds: list = eng_api.annotate(eng, docs)
-        except Exception:  # find the documents that fail; the others still get answers
-            log.exception("Rust batch of %d documents", len(docs))
-            preds = []
-            for d in docs:
-                try:
-                    preds.append(eng_api.annotate(eng, [d])[0])
-                except Exception as exc:
-                    log.exception("batch document %s", d.id)
-                    preds.append(exc)
-        return version, [
-            p
-            if isinstance(p, Exception)
-            else [_entity(m, uri, s) for m, (uri, s, _) in zip(d.mentions, p, strict=True)]
-            for d, p in zip(docs, preds, strict=True)
-        ]
 
     def agdistis_compat(self, text: str = Form(...), type: str = Form("agdistis")) -> list[dict]:
         if type != "agdistis":
@@ -336,9 +262,9 @@ class _Routes:
                 raise HTTPException(400, f"{d.id}: {exc}") from exc
         if self.read_lock is not None:
             with self.read_lock:
-                version, linked = self._link(docs)
+                version, linked = self.linker.many(docs)
         else:
-            version, linked = self._link(docs)
+            version, linked = self.linker.many(docs)
         for doc, (_, nodes), got in zip(docs, contexts, linked, strict=True):
             if isinstance(got, Exception):
                 raise HTTPException(500, f"{doc.id}: {got}")
@@ -416,9 +342,9 @@ def create_app(
     ``disambiguator``: any object with ``run(doc)`` and ``warm()`` (e.g. ``Project.disambiguator``),
     used instead of one built from ``settings``. ``refresher`` (``Project.refresher()``) lets a
     delta ask for ``refresh: true``: the derived artefacts of the touched entities are refreshed
-    in the same version. ``batch_engine`` (``project_batch_engine``) links the documents of
-    ``/disambiguate/batch`` in one call; without it they run on a thread pool over the
-    disambiguator. ``limits`` default to the annotation and batch environment settings."""
+    in the same version. ``batch_engine`` (``project_batch_engine``) answers ``/disambiguate``,
+    ``/AGDISTIS``, NIF and the documents of ``/disambiguate/batch`` (one call per request);
+    without it they run on the disambiguator (batches on a thread pool). ``limits`` default to the annotation and batch environment settings."""
     dis = disambiguator or Disambiguator(kb, settings or Settings())
     _require_patch_hooks(kb, getattr(dis, "s", None), refresher)
     app = FastAPI(title="lince")
@@ -448,7 +374,7 @@ def create_app(
     app.post("/kb/compact")(routes.compact)
     app.get("/kb/stats")(routes.stats)
     app.router.on_shutdown.append(routes.jobs.close)
-    app.router.on_shutdown.append(routes.pool.shutdown)
+    app.router.on_shutdown.append(routes.linker.pool.shutdown)
     return app
 
 
@@ -460,8 +386,8 @@ def project_batch_engine(
     limits: AnnotationEnv | None = None,
     model_dir: str | None = None,
 ):
-    """The project or standalone model's Rust engine, built on the first batch, or None (Python
-    thread pool) when ``LINCE_BATCH_ENGINE=python`` or the cheap checks refuse the profile;
+    """The project or standalone model's Rust engine, built on the first request, or None (Python
+    disambiguator) when ``LINCE_BATCH_ENGINE=python`` or the cheap checks refuse the profile;
     with ``rust`` a refusal is a ``ProjectError`` at startup. ``model_dir``: the local model2vec
     directory a dense stage needs (``serve --model-dir``)."""
     from lince.engines.annotate import RustEngine, make_rust_engine, rust_refusal
@@ -480,7 +406,7 @@ def project_batch_engine(
     if why:
         if limits.batch_engine == "rust":
             raise ProjectError(f"LINCE_BATCH_ENGINE=rust is not possible: {why}")
-        log.warning("batch route: Python engine (%s)", why)
+        log.warning("annotation routes: Python engine (%s)", why)
         return None
     build = lambda: make_rust_engine(proj, kb, settings, model_dir)  # noqa: E731
     return RustEngine(VersionedEngine(kb, build, lazy=True), limits.threads())
