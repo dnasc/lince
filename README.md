@@ -56,6 +56,33 @@ with `lince experiment`: [docs/experiments.md](docs/experiments.md).
 | `fast` | trained two-stage ranker, with the feature set the Rust engine reproduces | `build`, a prior, `train` |
 | `quality` | `fast` + a cross-encoder on low-confidence mentions | as `fast`, plus a cross-encoder |
 
+### `classic` on the DBpedia dump
+
+`lince ingest --dbpedia DIR` builds the DBpedia KB from six files of a release (2016-10
+`core-i18n/en`): `labels`, `redirects`, `disambiguations`, `instance_types`,
+`instance_types_transitive` and `mappingbased_objects`, each `<name>_en.nt.gz` (or `.nt`, `.ttl`,
+`.ttl.gz`; recompress `.bz2` to gzip). It derives an `altLabel` for each redirect and
+disambiguation target from the page's label, and keeps deriving them in later deltas; the
+transitive types carry the whitelisted superclasses (`dbo:Organisation`). Without them KORE50 HITS
+falls from 0.264 to 0.090 (no transitive types) and 0.014 (neither):
+[docs/spikes/2026-12-14-dbpedia-full-dump.md](docs/spikes/2026-12-14-dbpedia-full-dump.md).
+Download and checksums are in that spike.
+
+On a 16 GB machine, cap DuckDB and use the Rust N-Triples reader:
+
+```bash
+uv run lince --kb data/kb/dbpedia.duckdb ingest --dbpedia data/raw/dbpedia_2016-10/gz \
+  --nt-parser rust --memory-limit 5GB --threads 10
+```
+
+| parser | threads | 5 GB cap | source |
+|---|---|---|---|
+| `rust` | 10 | fits: 200 s, 4,056 MB peak RSS, KORE50 HITS 0.264 | `bench/results/dbpedia_adapter_ingest.json` |
+| `duckdb` (default) | 10 | `OutOfMemoryException` | [streaming-nt-parser spike](docs/spikes/2026-12-14-streaming-nt-parser.md) |
+| `duckdb` | 4 | fits: 328 s, 4,174 MB peak RSS | `bench/results/dbpedia_full_ingest.json` |
+
+Keep anything else on the machine under 4 GB while it runs. The KB takes 4.4 GB, its index 2.0 GB.
+
 ## How it works
 
 ```

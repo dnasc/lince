@@ -121,6 +121,7 @@ def kb_config(cfg: ProjectConfig) -> Config:
         edge_type=cfg.kb.relation_namespace,
         description_predicates=cfg.predicates.description,
         predicates=predicate_map(cfg),
+        alt_labels_from_redirects=cfg.kb.alt_labels_from_redirects,
     )
 
 

@@ -97,4 +97,5 @@ def config_from_json(text: str) -> Config:
         edge_type=d["edge_type"],
         description_predicates=tuple(d["description_predicates"]),
         predicates=pm,
+        alt_labels_from_redirects=d.get("alt_labels_from_redirects", False),
     )

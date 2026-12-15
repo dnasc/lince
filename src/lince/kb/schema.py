@@ -92,6 +92,10 @@ class Config:
     description_predicates: tuple[str, ...] = ()  # literals kept per version for dense refresh
     # Set when ingest renamed or filtered predicates: deltas apply the same mapping. None: as is.
     predicates: PredicateMap | None = None
+    # The rdfs:label of each redirect and disambiguation page is also an altLabel of the page it
+    # points to, at ingest and in deltas: the DBpedia dumps carry no surface forms of their own
+    # (decisions.md, 2026-12-14, "The DBpedia profile needs derived altLabels ...").
+    alt_labels_from_redirects: bool = False
 
 
 def connect(path: str, read_only: bool, lock_timeout: float = 0.0) -> duckdb.DuckDBPyConnection:

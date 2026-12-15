@@ -328,6 +328,8 @@ def remove(
         "CREATE OR REPLACE TEMP TABLE rm(s, p, o, is_lit, sid, oid, pid) AS "
         + " UNION ALL ".join(sel)
     )
+    if config.alt_labels_from_redirects:
+        remove_derived_alt_labels(c)
     c.execute("""CREATE OR REPLACE TEMP TABLE rem_pairs AS
         SELECT DISTINCT e.src, e.dst FROM edges e JOIN rm ON e.src = rm.sid AND e.pred = rm.pid
         AND e.dst = rm.oid""")
@@ -350,6 +352,32 @@ def remove(
         f"DELETE FROM types WHERE (entity, type) IN (SELECT sid, o FROM rm WHERE p = '{RDF_TYPE}')"  # noqa: S608 (constants and sql_str literals)
     )
     return [tuple(r) for r in c.execute("SELECT src, dst FROM rem_pairs").fetchall()]
+
+
+def remove_derived_alt_labels(c: duckdb.DuckDBPyConnection) -> None:
+    """Add to ``rm`` the derived altLabels (``ingest.add_derived_alt_labels``) that lose their
+    last redirect or disambiguation page with that label.
+
+    A ``skos:altLabel`` triple of the source equal to a derived one is the same row, so it goes
+    too; the DBpedia dumps have none."""
+    links = "(SELECT src, dst FROM redirects UNION ALL SELECT entity, target FROM disamb)"
+    gone_link = f"(l.src, l.dst) IN (SELECT sid, oid FROM rm WHERE p IN ('{REDIRECT}', '{DISAMB}') AND oid IS NOT NULL)"  # noqa: S608 (constants)
+    gone_name = (
+        f"(n.entity, n.label) IN (SELECT sid, o FROM rm WHERE is_lit AND p = '{RDFS_LABEL}')"  # noqa: S608 (constants)
+    )
+    c.execute(f"""
+        INSERT INTO rm
+        WITH pairs AS (
+          SELECT l.dst AS target, n.label, {gone_link} OR {gone_name} AS lost
+          FROM {links} l(src, dst) JOIN labels n ON n.entity = l.src AND n.kind = {LABEL}
+          WHERE l.dst IN (SELECT l.dst FROM {links} l(src, dst) JOIN labels n
+                          ON n.entity = l.src AND n.kind = {LABEL} WHERE {gone_link} OR {gone_name})
+        ), stale AS (
+          SELECT target, label FROM pairs GROUP BY ALL HAVING bool_and(lost)
+        )
+        SELECT e.uri, '{SKOS_ALT}', x.label, TRUE, x.target, NULL::INTEGER, NULL::INTEGER
+        FROM stale x JOIN entities e ON e.id = x.target
+    """)  # noqa: S608 (constants)
 
 
 def index_parts(kb: KnowledgeBase, n_before: int, had_add: bool, had_remove: bool) -> dict:

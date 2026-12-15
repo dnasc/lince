@@ -159,6 +159,7 @@ kb:
   # sql: "SELECT id AS s, pred AS p, val AS o, is_uri = false AS is_lit, lang FROM pg.triples"
   entity_namespace: http://example.org/kg/resource/   # IRIs starting with this are graph nodes
   relation_namespace: http://example.org/kg/prop/     # predicates starting with this become edges
+  alt_labels_from_redirects: false  # true: each redirect / disambiguation page's label is also an alias of its target
 
 predicates:                      # lists of IRIs / CURIEs
   label: [rdfs:label]            # exact-match names (required)
