@@ -24,6 +24,9 @@ Accuracy on AIDA testb in any file here is superseded by config D, 90.11 ± 0.35
 | file | question | date (commit) | written up |
 |---|---|---|---|
 | `ood_gerbil_wd5m_D.json` | config D (seeds 0-2): in-KB accuracy and GERBIL D2KB micro-F1 on KORE50, Reuters-128, MSNBC, AQUAINT, ACE2004, RSS-500 (`bench/combo_eval.py acc`) | 2026-12-14 | [GERBIL micro-F1 OOD](../../docs/spikes/2026-12-14-gerbil-micro-f1-ood.md) |
+| `rust_ablated_groups_nograph.json` | Rust engine, `-graph` card: unlisted groups skipped vs computed on AIDA testb, parity and docs/s (`bench/rust_perf.py --skip-ab`) | 2026-12-14 (#27) | [Rust ablated groups](../../docs/spikes/2026-12-14-rust-ablated-groups.md) |
+| `rust_ablated_groups_config_d.json` | same A/B on config D, where every gated group is listed (control) | 2026-12-14 (#27) | same |
+| `rust_ablated_groups_parity_nograph.json`, `rust_ablated_groups_parity_config_d.json` | the skip parity alone (`--skip-ab --parity-only`) on the PR's final code, with commit and KB fingerprint | 2026-12-14 (#27) | same |
 | `worker_scale.json` | mapped Wikidata5M HTTP service at 1, 2 and 4 workers; superseded by `worker_scale_guarded.json` (no proof the workers mapped the shared index) | 2026-12-13 (`7a3d851`) | [Worker scaling](../../docs/spikes/2026-12-13-worker-scaling.md) |
 | `worker_scale_guarded.json` | config D HTTP service at 1, 2 and 4 workers, each worker proven to map the shared index; commit, KB fingerprint, host and load recorded | 2026-12-14 (`6fb6554`) | [Worker scaling, guarded rerun](../../docs/spikes/2026-12-14-worker-scaling-guarded.md) |
 | `worker_memory_after_refresh.json` | Rust worker RSS and footprint before and after a Wikidata5M refresh | 2026-12-13 (`5d300de`) | `docs/spikes/2026-12-13-worker-memory-after-refresh.md` |
