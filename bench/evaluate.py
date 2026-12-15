@@ -106,6 +106,8 @@ def main() -> None:
     ap.add_argument("--max-depth", type=int, default=2)
     ap.add_argument("--max-out-degree", type=int, default=None)
     ap.add_argument("--partial-names-k", type=int, default=0)
+    ap.add_argument("--acronym", action="store_true", help="MAG acronym-first alias lookup")
+    ap.add_argument("--stem-fallback", action="store_true", help="MAG Lancaster-stem retry")
     ap.add_argument("--dense", default=None, help="dense index dir (scripts/build_dense.py)")
     ap.add_argument("--dense-k", type=int, default=0)
     ap.add_argument("--dense-pool", type=int, default=50_000)
@@ -156,6 +158,8 @@ def main() -> None:
         fuzzy_kind=LABEL if args.wikidata else 1,
         common_entities=args.wikidata,
         partial_names_k=args.partial_names_k,
+        acronym=args.acronym,
+        stem_fallback=args.stem_fallback,
         prior_k=args.prior_k,
         beta=args.beta,
         model_path=args.model,

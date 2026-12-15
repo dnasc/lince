@@ -169,9 +169,12 @@ six places".
 
 Optional improvements, off by default: `partial_names_k` (add the k most linked entities whose
 label contains every mention token, e.g. "Steve" → "Steve Jobs"), `algorithm="coherence"` (count
-of other mentions reachable within 2 hops, computed as `(U + U²)` on candidates), and
-`max_out_degree` (hub cap in BFS). The `fast` and `quality` profiles go further (prior, dense
-context, learned ranker); they are not ports.
+of other mentions reachable within 2 hops, computed as `(U + U²)` on candidates),
+`max_out_degree` (hub cap in BFS), and MAG's candidate rules `acronym` (an all-caps mention of
+at most 4 characters is looked up among all-caps aliases before the label search) and
+`stem_fallback` (the Lancaster-stem retry of departure 1); the Rust engine refuses the last two.
+The `fast` and `quality` profiles go further (prior, dense context, learned ranker); they are not
+ports.
 
 ## Notes
 

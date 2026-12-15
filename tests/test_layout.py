@@ -59,7 +59,6 @@ COMPLEXITY_EXCEPTIONS = {
     "src/lince/engines/rust.py:_add_extras": 11,
     "src/lince/engines/rust.py:make_engine": 11,
     "src/lince/features/columns.py:Columns._extra_graph_columns": 14,
-    "src/lince/index/candidates.py:Candidates._add_labels": 11,
     "src/lince/ranking/disambiguate.py:Disambiguator.run": 19,
     "src/lince/ranking/modelcard.py:check_model_card": 12,
 }
