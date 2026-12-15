@@ -10,33 +10,49 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # this middleware's task; None outside an annotation request.
 mention_cap: ContextVar[int | None] = ContextVar("mention_cap", default=None)
 
-_ANNOTATION_PATHS = {"/disambiguate", "/disambiguate/batch", "/AGDISTIS"}
+_ANNOTATION_PATHS = {"/disambiguate", "/disambiguate/batch", "/disambiguate/nif", "/AGDISTIS"}
 
 
-def _annotation_route(scope: Scope) -> bool:
+def _annotation_route(scope: Scope) -> str | None:
     if scope["type"] != "http" or scope["method"] != "POST":
-        return False
+        return None
     path, root = scope["path"], scope.get("root_path", "")
     if path == root or path.startswith(root + "/"):
         path = path[len(root) :]
-    return path.rstrip("/") in _ANNOTATION_PATHS
+    path = path.rstrip("/")
+    return path if path in _ANNOTATION_PATHS else None
 
 
 class AnnotationBodyLimit:
-    def __init__(self, app: ASGIApp, limit: int, max_mentions: int | None = None) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        limit: int,
+        max_mentions: int | None = None,
+        nif_limit: int | None = None,
+    ) -> None:
         self.app = app
         self.limit = limit
         self.max_mentions = max_mentions
+        self.nif_limit = nif_limit
+
+    def _limit(self, path: str) -> tuple[int, str]:
+        nif = self.nif_limit if path == "/disambiguate/nif" else None
+        if nif is not None and nif < self.limit:
+            return nif, "LINCE_NIF_MAX_BYTES"
+        return self.limit, "LINCE_MAX_REQUEST_BYTES"
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if not _annotation_route(scope):
+        path = _annotation_route(scope)
+        if path is None:
             await self.app(scope, receive, send)
             return
+        limit, variable = self._limit(path)
         body: bytearray | None = bytearray()
         try:
             async for chunk in Request(scope, receive).stream():
-                if len(body) + len(chunk) > self.limit:
-                    error = f"body exceeds {self.limit} bytes (LINCE_MAX_REQUEST_BYTES)"
+                if len(body) + len(chunk) > limit:
+                    error = f"body exceeds {limit} bytes ({variable})"
                     await JSONResponse({"detail": error}, status_code=413)(scope, receive, send)
                     return
                 body.extend(chunk)

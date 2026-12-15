@@ -40,7 +40,7 @@ uv run lince prior build/kg train.jsonl          # p(e|m) from aliases + an anno
 uv run lince train build/kg train.jsonl --dev dev.jsonl
 uv run lince evaluate build/kg test.jsonl --profiles classic,fast
 uv run lince --project build/kg annotate docs.parquet out/   # bulk, partitioned Parquet out
-uv run lince serve --project build/kg --profile fast         # POST /disambiguate, /disambiguate/batch
+uv run lince serve --project build/kg --profile fast         # POST /disambiguate, /disambiguate/batch, /disambiguate/nif
 uv run lince --kb kb.duckdb delta --add added.nt --remove removed.nt   # a new KB version
 ```
 
@@ -94,12 +94,20 @@ docker run -p 127.0.0.1:8080:8080 -v "$PWD/build/kg:/project:ro" -e LINCE_WORKER
 | `LINCE_HOST`, `LINCE_PORT` | `0.0.0.0`, `8080` | bind address inside the container |
 | `LINCE_WORKERS` | `1` | server processes |
 | `LINCE_BATCH_MAX_DOCS`, `LINCE_BATCH_MAX_CHARS` | see [docs/own-kg.md](docs/own-kg.md) | bounds of the annotation routes: documents per batch, characters per request |
+| `LINCE_NIF_MAX_BYTES` | 2 MiB | body bytes of a `/disambiguate/nif` request, checked before parsing |
 
 Arguments after the image name are appended to `lince serve`; `--writable` needs a read-write
 mount. The image leaves out the `dense` extra (torch): the `quality` profile's cross-encoder and
 sentence-transformers encoders need it, while `hash:` and `minishlab/` (model2vec) encoders do
 not. A model2vec encoder is fetched from the Hugging Face hub on first use unless a cache is
 mounted (`HF_HOME`). `make docker-smoke` checks the image against a local server on the toy KG.
+
+### GERBIL
+
+`POST /disambiguate/nif` takes and returns NIF Turtle, GERBIL's NIF web-service contract
+(D2KB): register `http://127.0.0.1:8080/disambiguate/nif` as a NIF-based annotator. Bodies over
+`LINCE_NIF_MAX_BYTES` (2 MiB) answer `413` before parsing. Offsets, NIL URIs and the other limits:
+[docs/own-kg.md](docs/own-kg.md).
 
 ### Config D on Wikidata5M
 
