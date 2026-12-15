@@ -1,6 +1,7 @@
 """The KB lock fixture's rules, on a lock file in tmp_path (never the real one)."""
 
 import fcntl
+import importlib
 import os
 import subprocess
 import sys
@@ -176,3 +177,28 @@ def test_the_gate_fails_on_a_missing_kb_only_when_required(tmp_path, strict):
     else:
         assert out.returncode == 0, out.stdout
         assert f"real-KB tests not run (1x): {missing}" in out.stdout
+
+
+@pytest.mark.parametrize(
+    "bench",
+    [
+        "adaptive_prune",
+        "combo_eval",
+        "nt_ingest",
+        "refresh_worker_memory",
+        "rust_deltas",
+        "synth_accuracy",
+        "synth_scale",
+        "worker_scale",
+    ],
+)
+def test_every_kb_bench_defaults_its_lock_to_the_main_checkouts(bench, monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(ROOT / "bench"))
+    module = importlib.import_module(bench)
+    monkeypatch.delenv("LINCE_KB_LOCK", raising=False)
+    (lock,) = [a for a in module.build_parser()._actions if a.dest == "lock"]
+    assert lock.default == bench_lock.lock_path()
+    assert not lock.required
+    monkeypatch.setenv("LINCE_KB_LOCK", str(tmp_path / "kb.lock"))
+    (lock,) = [a for a in module.build_parser()._actions if a.dest == "lock"]
+    assert lock.default == tmp_path / "kb.lock"

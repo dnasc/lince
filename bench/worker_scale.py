@@ -24,6 +24,7 @@ from pathlib import Path
 
 from load_test import annotate, level
 
+from kb_lock import lock_path
 from lince.corpus.aida import read_aida
 from lince.index.memindex import MemIndex
 from lince.kb.ingest import load_graph_snapshot
@@ -379,17 +380,21 @@ def run_metadata(args) -> dict:
     }
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--lock", required=True, type=Path)
+    parser.add_argument("--lock", type=Path, default=lock_path())
     parser.add_argument("--orders", default="1,2,4;4,2,1")
     parser.add_argument("--min-free-pct", default=20, type=int)
     # rust: every annotation route on the Rust engine (#181); config D's dense stage needs the
     # local model2vec directory
     parser.add_argument("--engine", default="python", choices=("python", "rust"))
     parser.add_argument("--model-dir", default="")
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
     args.out.parent.mkdir(parents=True, exist_ok=True)
     docs = [annotate(d) for d in read_aida("testb")]
     measurements = []

@@ -9,7 +9,7 @@ Each job runs in its own process (peak RSS from ``wait4``), one after the other,
 Both outputs are fingerprinted (row count and order-free hash sum per table) so the result file
 shows the two parsers produced the same rows and the same KB.
 
-    uv run python bench/nt_ingest.py --lock .tmp/kb.lock --work <dir> --out bench/results/x.json \
+    uv run python bench/nt_ingest.py --work <dir> --out bench/results/x.json \
         --threads 4 --memory-limit 5GB <files...>
 """
 
@@ -25,6 +25,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+from kb_lock import lock_path
 
 VERSIONS = "(SELECT * EXCLUDE (created) FROM versions)"
 TABLES = (
@@ -117,18 +119,22 @@ def run_child(argv: list[str]) -> dict:
     return res
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="+")
     ap.add_argument("--work", required=True)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--memory-limit", default="5GB")
     ap.add_argument("--out")
-    ap.add_argument("--lock")
+    ap.add_argument("--lock", type=Path, default=lock_path())
     ap.add_argument("--kinds", default="stage,kb")
     ap.add_argument("--job", choices=("stage", "kb"), dest="kind")
     ap.add_argument("--parser", choices=("duckdb", "rust"))
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> None:
+    args = build_parser().parse_args()
     work = Path(args.work)
     missing = [f for f in args.files if not Path(f).is_file()]
     if missing:
@@ -136,9 +142,8 @@ def main() -> None:
     if args.kind:
         print(json.dumps(job(args)))
         return
-    lock = open(args.lock, "a") if args.lock else None  # noqa: SIM115 (held for the whole run)
-    if lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    lock = args.lock.open("a")  # noqa: SIM115 (held for the whole run)
+    fcntl.flock(lock, fcntl.LOCK_EX)
     runs = []
     for kind in args.kinds.split(","):
         for parser in ("duckdb", "rust"):

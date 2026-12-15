@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from bench.kb_lock import lock_path  # noqa: E402
 from bench.synth import (  # noqa: E402
     ENTITY,
     LABEL,
@@ -291,19 +292,24 @@ def monitor_resources(path: Path, out: Path, metadata: dict, started: float, dis
         time.sleep(0.1)
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=("generate", "build", "train", "heap", "mmap", "delta"))
     parser.add_argument("root", type=Path)
     parser.add_argument("--entities", required=True, type=int)
     parser.add_argument("--variant", choices=VARIANTS, default="base")
-    parser.add_argument("--lock", required=True, type=Path, help="shared KB lock")
+    parser.add_argument("--lock", type=Path, default=lock_path(), help="shared KB lock")
     parser.add_argument("--json", required=True, type=Path)
     parser.add_argument("--duckdb-memory", help="DuckDB memory limit per connection, e.g. 5GB")
     parser.add_argument("--duckdb-threads", type=int, default=2)
     parser.add_argument("--duckdb-temp", default="15GB")
     parser.add_argument("--max-rss-gib", type=float, help="stop the phase if peak RSS reaches this")
     parser.add_argument("--min-free-gib", type=float, help="stop below this much free disk space")
+    return parser
+
+
+def main() -> None:
+    parser = build_parser()
     args = parser.parse_args()
     for name in ("max_rss_gib", "min_free_gib"):
         value = getattr(args, name)

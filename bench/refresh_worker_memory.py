@@ -31,6 +31,7 @@ from worker_scale import (
     worker_memory,
 )
 
+from kb_lock import lock_path
 from lince.artefacts.refresh import RefreshTarget, refresh_rows
 from lince.corpus.aida import read_aida
 from lince.kb.adapters import WIKIDATA
@@ -310,12 +311,18 @@ def measure(args, workers: int, texts: list[str], root: Path, row: dict) -> dict
     )
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ("kb", "card", "descriptions", "model-dir", "scratch", "lock", "out"):
+    for arg in ("kb", "card", "descriptions", "model-dir", "scratch", "out"):
         parser.add_argument(f"--{arg}", type=Path, required=True)
+    parser.add_argument("--lock", type=Path, default=lock_path())
     parser.add_argument("--entity", default="http://www.wikidata.org/entity/Q42")
     parser.add_argument("--workers", type=int, choices=(1, 2, 3, 4), nargs="+", default=[1, 2, 4])
+    return parser
+
+
+def main() -> None:
+    parser = build_parser()
     args = parser.parse_args()
     if not re.fullmatch(r"https?://www\.wikidata\.org/entity/Q[1-9][0-9]*", args.entity):
         parser.error("--entity must be a Wikidata item URI")

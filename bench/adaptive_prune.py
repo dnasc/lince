@@ -15,6 +15,7 @@ from pathlib import Path
 
 from combo_eval import CORPORA, load, settings_of
 
+from kb_lock import lock_path
 from lince.features.cache import FeatureStore
 from lince.kb.adapters import WIKIDATA
 from lince.kb.store import KnowledgeBase
@@ -113,13 +114,17 @@ def evaluate(kb, models: dict[str, str], docs, known: set, reps: int) -> dict:
     }
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lock", type=Path, required=True)
+    parser.add_argument("--lock", type=Path, default=lock_path())
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--model", default="data/kb/ranker_combo_D_s0.cbm")
     parser.add_argument("--kb", default="data/kb/wd5m.duckdb")
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
     args.out.parent.mkdir(parents=True, exist_ok=True)
     settings = settings_of(args.model)
     assert settings.prune_k == 10 and settings.prune_max is None

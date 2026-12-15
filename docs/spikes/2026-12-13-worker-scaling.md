@@ -20,7 +20,7 @@ under the same KB lock. The harness checks that both can be mapped before launch
 records an invalid trial if the memory monitor fails or reports free memory below the threshold.
 
 ```sh
-uv run python bench/worker_scale.py --out .tmp/worker-scale/results.json --lock .tmp/kb.lock
+uv run python bench/worker_scale.py --out .tmp/worker-scale/results.json
 ```
 
 ## Measured

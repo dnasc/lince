@@ -36,7 +36,7 @@ machine would give. Status: measured, 2026-12-14, #128. Supersedes
 HF_HUB_OFFLINE=1 .worktrees/worker-scale-rerun/.venv/bin/python \
   .worktrees/worker-scale-rerun/bench/worker_scale.py \
   --out .worktrees/worker-scale-rerun/.tmp/worker-scale/results.json \
-  --lock .tmp/kb.lock --orders "1,2,4;4,2,1;1,2,4;4,2,1"
+  --orders "1,2,4;4,2,1;1,2,4;4,2,1"
 ```
 
 The first attempt stopped in round 2. `stop()` hit `PermissionError` from `killpg(group, 0)`

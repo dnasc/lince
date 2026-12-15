@@ -21,7 +21,7 @@ rebuild concurrently, and samples each worker's `phys_footprint` every 0.2 s.
 uv run --no-sync python bench/refresh_worker_memory.py \
   --kb data/kb/wd5m.duckdb --card data/kb/ranker_combo_D_s0.cbm.json \
   --descriptions data/kb/descriptions.parquet --model-dir data/raw/models/potion-base-8M \
-  --scratch .tmp --lock .tmp/kb.lock --out .tmp/worker-refresh/results.json --workers 1 2 3 4
+  --scratch .tmp --out .tmp/worker-refresh/results.json --workers 1 2 3 4
 ```
 
 ## Measured
