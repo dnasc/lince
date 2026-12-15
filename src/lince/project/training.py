@@ -30,8 +30,9 @@ from lince.corpus.format import corpus_fingerprint, read_corpus
 from lince.corpus.format import stats as corpus_stats
 from lince.kb.store import ALT, KnowledgeBase
 from lince.project.config import TrainConfig
+from lince.project.manifest import now
 from lince.project.prior import load_prior
-from lince.project.project import Project, ProjectError, core_fingerprint, now
+from lince.project.project import Project, ProjectError, core_fingerprint
 from lince.ranking.disambiguate import Disambiguator, Settings, model_card_path
 
 
@@ -52,23 +53,18 @@ def build_prior(
     try:
         out = load_prior(kb, docs, project.path("prior") / "prior.parquet", aw)
         kb.load_index()  # writes the serving cache for the new fingerprint
-        project.manifest["prior"] = {
-            "sources": sources,
-            "alias_weight": aw,
-            "stats": out,
-            "kb": core_fingerprint(kb),
-            "summary": f"{out['pairs']} pairs / {out['keys']} keys from {out['corpus_mentions']} linked mentions "
+        prior = project.manifest.record_prior(
+            sources,
+            aw,
+            out,
+            core_fingerprint(kb),
+            f"{out['pairs']} pairs / {out['keys']} keys from {out['corpus_mentions']} linked mentions "
             f"+ aliases (weight {aw})",
-            "built": now(),
-        }
+        )
         project.save()
     finally:
         kb.close()
-    return project.manifest["prior"]
-
-
-def _prior_sources(project: Project) -> list[dict]:
-    return (project.manifest.get("prior") or {}).get("sources", [])
+    return prior.model_dump(mode="json", exclude_unset=True)
 
 
 def drop_tags(docs: list[Document], rate: float, seed: int = 0) -> list[Document]:
@@ -201,7 +197,7 @@ def _read_corpora(
     if not any(m.gold for d in train_docs for m in d.mentions):
         raise ProjectError(f"{train_path} has no linked mentions (entity: null everywhere)")
     crossfit = cfg.prior_folds >= 2 and any(
-        s["sha256"] == train_sha for s in _prior_sources(project)
+        s["sha256"] == train_sha for s in project.manifest.prior_sources()
     )
     train_aug = drop_tags(train_docs, cfg.tag_dropout, cfg.seed)
     return _Corpora(train_docs, dev_docs, train_sha, crossfit, train_aug)
@@ -260,9 +256,12 @@ class _Trainer:
 
     def _crossfit_rows(self, make, docs_train: list[Document], stage: str) -> Rows:
         project, kb, folds = self.project, self.kb, self.cfg.prior_folds
-        aw = project.manifest["prior"]["alias_weight"]
+        prior = project.manifest.prior
+        if prior is None or prior.alias_weight is None:
+            raise ProjectError("cross-fitting the prior needs one: run lince prior")
+        aw = prior.alias_weight
         others: list[Document] = []
-        for s in _prior_sources(project):
+        for s in project.manifest.prior_sources():
             if s["sha256"] != self.corpora.train_sha:
                 others += read_corpus(s["path"])
         parts = []
@@ -301,7 +300,7 @@ class _Trainer:
             or (cfg.prune == "auto" and biggest > cfg.prune_k)
         )
         if not (want and ytr.sum() > 0):
-            manifest.get("models", {}).pop("prune", None)
+            manifest.drop_model("prune")
             self.log(
                 "prune model: skipped (no mention has more than prune_k candidates)"
                 if cfg.prune == "auto"
@@ -324,12 +323,7 @@ class _Trainer:
                 "best_iteration": model.get_best_iteration(),
             },
         )
-        manifest.setdefault("models", {})["prune"] = {
-            "path": "models/prune.cbm",
-            "sha256": card["sha256"],
-            "card": "models/prune.cbm.json",
-            "dev_accuracy": round(acc, 4),
-        }
+        manifest.record_model("prune", "models/prune.cbm", card["sha256"], round(acc, 4))
         self.report["prune"] = {"dev_accuracy": round(acc, 4), "pairs": len(ytr)}
         self.log(f"prune model: dev accuracy {acc:.3f} over {n_va} mentions")
         return str(self.models_dir / "prune.cbm")
@@ -367,14 +361,14 @@ class _Trainer:
                 "feature_importance": [(k, round(float(v), 1)) for k, v in imp],
             },
         )
-        self.project.manifest.setdefault("models", {})["ranker"] = {
-            "path": "models/ranker.cbm",
-            "sha256": card["sha256"],
-            "card": "models/ranker.cbm.json",
-            "dev_accuracy": round(acc, 4),
-            "features": len(feats),
-            "trained": now(),
-        }
+        self.project.manifest.record_model(
+            "ranker",
+            "models/ranker.cbm",
+            card["sha256"],
+            round(acc, 4),
+            features=len(feats),
+            trained=now(),
+        )
         self.project.save()
         self.report["ranker"] = {
             "dev_accuracy_given_gold_in_candidates": round(acc, 4),
@@ -404,7 +398,7 @@ def _stats_common(project: Project, cfg: TrainConfig, c: _Corpora, train_path, d
         "tag_dropout": cfg.tag_dropout,
         "seed": cfg.seed,
         "prior_crossfit_folds": cfg.prior_folds if c.crossfit else None,
-        "prior_sources": [s["sha256"] for s in _prior_sources(project)],
+        "prior_sources": [s["sha256"] for s in project.manifest.prior_sources()],
     }
 
 
@@ -427,7 +421,7 @@ def _card_common(project: Project, cfg: TrainConfig, kb: KnowledgeBase, base: Se
         "loss": cfg.loss,
         "first_model_sha256": None,
         "oof_folds": None,
-        "project": {"name": project.config.name, "config_hash": project.manifest["config_hash"]},
+        "project": {"name": project.config.name, "config_hash": project.manifest.config_hash},
     }
 
 

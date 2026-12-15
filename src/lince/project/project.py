@@ -23,7 +23,6 @@ from __future__ import annotations
 import dataclasses
 import functools
 import json
-import time
 from pathlib import Path
 
 from lince.artefacts import patches
@@ -31,6 +30,7 @@ from lince.artefacts.refresh import FULL_THRESHOLD, Refresher, RefreshTarget, st
 from lince.kb.schema import ALT, Config
 from lince.kb.store import KnowledgeBase
 from lince.project.config import ConfigError, ProjectConfig
+from lince.project.manifest import Manifest, ManifestError, RefreshEntry
 from lince.project.sources import kb_config
 
 PROFILE_NAMES = ("classic", "fast", "quality")
@@ -51,30 +51,8 @@ class ProjectError(RuntimeError):
     """A project is missing an artefact a profile needs (the message says what to run)."""
 
 
-def now() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%S%z")
-
-
 def artefact_path(root: Path, name: str) -> Path:
     return root / ARTEFACT_DIRS[name]
-
-
-def write_manifest(root: Path, manifest: dict) -> None:
-    tmp = root / "manifest.json.tmp"
-    tmp.write_text(json.dumps(manifest, indent=1, ensure_ascii=False))
-    tmp.replace(root / "manifest.json")
-
-
-def built_version(manifest: dict) -> int:
-    """KB version the artefacts were last built or refreshed for, by their fingerprints."""
-    return min(
-        (
-            (a.get("kb") or {}).get("version", 0)
-            for a in manifest.get("artefacts", {}).values()
-            if a.get("kb")
-        ),
-        default=0,
-    )
 
 
 def core_fingerprint(kb: KnowledgeBase) -> dict:
@@ -90,9 +68,12 @@ class Project:
             raise ProjectError(
                 f"{self.root} has no manifest.json: run `lince build <config.yaml>` first"
             )
-        self.manifest: dict = json.loads(mf.read_text())
         try:
-            self.config = ProjectConfig.from_stored(self.manifest["config"], str(mf))
+            self.manifest = Manifest.read(mf)
+        except ManifestError as exc:
+            raise ProjectError(f"the manifest does not validate: {exc}") from exc
+        try:
+            self.config = ProjectConfig.from_stored(self.manifest.config, str(mf))
         except ConfigError as exc:
             raise ProjectError(f"the stored config does not validate: {exc}") from exc
 
@@ -108,8 +89,8 @@ class Project:
         return artefact_path(self.root, name)
 
     def save(self) -> None:
-        self.manifest["updated"] = now()
-        write_manifest(self.root, self.manifest)
+        self.manifest.touch()
+        self.manifest.write(self.root)
 
     def kb_config(self) -> Config:
         return kb_config(self.config)
@@ -131,15 +112,15 @@ class Project:
         return kb
 
     def has(self, name: str) -> bool:
-        a = self.manifest.get("artefacts", {}).get(name)
-        return bool(a) and (self.root / a["path"].split("#")[0]).exists()
+        a = self.manifest.artefacts.get(name)
+        return a is not None and (self.root / a.path.split("#")[0]).exists()
 
     def has_model(self, name: str) -> bool:
-        m = self.manifest.get("models", {}).get(name)
-        return bool(m) and (self.root / m["path"]).exists()
+        m = self.manifest.models.get(name)
+        return m is not None and (self.root / m.path).exists()
 
     def has_prior(self) -> bool:
-        return bool(self.manifest.get("prior"))
+        return self.manifest.prior is not None
 
     def missing(self, profile: str) -> list[str]:
         """Human-readable list of what ``profile`` still needs (empty = ready)."""
@@ -169,9 +150,7 @@ class Project:
         from lince.ranking.disambiguate import model_card_path
 
         return json.loads(
-            Path(
-                model_card_path(str(self.root / self.manifest["models"][name]["path"]))
-            ).read_text()
+            Path(model_card_path(str(self.root / self.manifest.models[name].path))).read_text()
         )
 
     def settings(self, profile: str = "fast", **overrides):
@@ -198,10 +177,10 @@ class Project:
                 **base,
                 **bound,
                 "algorithm": "ranker",
-                "model_path": str(self.root / self.manifest["models"]["ranker"]["path"]),
+                "model_path": str(self.root / self.manifest.models["ranker"].path),
             }
             if card.get("prune_model_sha256"):
-                kw["prune_model_path"] = str(self.root / self.manifest["models"]["prune"]["path"])
+                kw["prune_model_path"] = str(self.root / self.manifest.models["prune"].path)
             if card.get("dense_model"):
                 kw["dense_path"] = str(self.path("dense"))
             if (card.get("team") or {}).get("managed"):
@@ -266,7 +245,7 @@ class Project:
         )
 
     def refresh_target(self) -> RefreshTarget:
-        built_coarse = self.manifest.get("artefacts", {}).get("coarse_types")
+        built_coarse = "coarse_types" in self.manifest.artefacts
         return RefreshTarget(
             dense=self.path("dense"),
             kge=self.path("kge"),
@@ -295,19 +274,16 @@ class Project:
             frac = 0.0
         elif frac is None:
             frac = stale_fraction(kb, full_version, kb.n_entities())
-        meta = {
-            "version": version,
-            "mode": mode,
-            "full_version": full_version,
-            "stale_fraction": round(frac, 6),
-            "full_recommended": frac > threshold,
-        }
-        fp = core_fingerprint(kb)
-        for a in self.manifest.get("artefacts", {}).values():
-            a["kb"] = fp
-        self.manifest["refresh"] = meta
+        meta = self.manifest.record_refresh(
+            core_fingerprint(kb),
+            version=version,
+            mode=mode,
+            full_version=full_version,
+            stale_fraction=round(frac, 6),
+            full_recommended=frac > threshold,
+        )
         self.save()
-        return meta
+        return meta.model_dump(exclude_unset=True)
 
     def refresh(
         self,
@@ -324,23 +300,23 @@ class Project:
         return refresh_project(self, kb, compact, full, threshold, log)
 
     def refresh_version(self) -> int:
-        version = self.manifest.get("refresh", {}).get("version")
+        version = self.manifest.refresh.version if self.manifest.refresh else None
         return self.built_version() if version is None else version
 
     def record_refused(self, reason: str) -> None:
         """Note that an online refresh was refused until ``lince refresh --full`` (``lince info``)."""
-        self.manifest.setdefault("refresh", {}).update(full_recommended=True, full_required=reason)
+        self.manifest.record_refused(reason)
         self.save()
 
     def full_version(self) -> int:
         """KB version of the last full build or rebuild; ``stale_fraction`` counts from it.
 
         Manifests written before the build recorded it fall back to the build version."""
-        version = self.manifest.get("refresh", {}).get("full_version")
+        version = self.manifest.refresh.full_version if self.manifest.refresh else None
         return self.built_version() if version is None else version
 
     def built_version(self) -> int:
-        return built_version(self.manifest)
+        return self.manifest.built_version()
 
     def kb_version(self) -> int | None:
         """Newest KB version: the delta log's HEAD, else the version log (None while a writer holds the file)."""
@@ -364,18 +340,17 @@ class Project:
 
     def derived_status(self) -> dict:
         """Whether the derived artefacts describe the KB version in use, and how approximate they are."""
-        meta = self.manifest.get("refresh", {})
-        built = self.built_version()
-        at = meta.get("version", built)
+        meta = self.manifest.refresh or RefreshEntry()
+        at = self.built_version() if "version" not in meta.model_fields_set else meta.version
         head = self.kb_version()
         return {
             "kb_version": head,
             "artefacts_version": at,
             "current": None if head is None else head == at,
-            "mode": meta.get("mode", "build"),
-            "stale_fraction": meta.get("stale_fraction", 0.0),
-            "full_recommended": meta.get("full_recommended", False),
-            "full_required": meta.get("full_required", ""),
+            "mode": meta.mode,
+            "stale_fraction": meta.stale_fraction,
+            "full_recommended": meta.full_recommended,
+            "full_required": meta.full_required,
         }
 
     def describe(self) -> dict:
@@ -383,17 +358,15 @@ class Project:
         return {
             "root": str(self.root),
             "name": self.config.name,
-            "config_hash": self.manifest["config_hash"],
-            "created": self.manifest.get("created"),
-            "kb": self.manifest.get("kb", {}).get("stats"),
-            "artefacts": {
-                k: v.get("summary", "") for k, v in self.manifest.get("artefacts", {}).items()
-            },
-            "prior": self.manifest.get("prior", {}).get("summary"),
+            "config_hash": self.manifest.config_hash,
+            "created": self.manifest.created,
+            "kb": self.manifest.kb.stats if self.manifest.kb else None,
+            "artefacts": {k: v.summary for k, v in self.manifest.artefacts.items()},
+            "prior": self.manifest.prior.summary if self.manifest.prior else None,
             "derived": self.derived_status(),
             "models": {
-                k: {"path": v["path"], "sha256": v["sha256"][:12]}
-                for k, v in self.manifest.get("models", {}).items()
+                k: {"path": v.path, "sha256": v.sha256[:12]}
+                for k, v in self.manifest.models.items()
             },
             "profiles": {
                 p: ("ready" if not self.missing(p) else self.missing(p)) for p in PROFILE_NAMES

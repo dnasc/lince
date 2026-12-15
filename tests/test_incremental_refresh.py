@@ -130,11 +130,9 @@ def test_incremental_refresh_matches_a_full_rebuild_where_exact(work, trained, t
     assert (
         float(kw.vectors[club].astype(np.float32) @ nb) > 0.3
     )  # a neighbour-mean is near its neighbours
-    assert work.manifest["refresh"]["mode"] == "incremental"
-    assert (
-        full.manifest["refresh"]["mode"] == "full"
-        and full.manifest["refresh"]["stale_fraction"] == 0
-    )
+    assert work.manifest.refresh.mode == "incremental"
+    assert full.manifest.refresh is not None
+    assert full.manifest.refresh.mode == "full" and full.manifest.refresh.stale_fraction == 0
 
     # both link the new entities with their own features
     for p in (work, full):
@@ -230,7 +228,7 @@ def test_a_build_after_deltas_starts_the_stale_count_there(project, tmp_path):  
     assert res["refresh"].get("mode") == "incremental", res["refresh"]
     proj = Project.open(root)
     assert proj.full_version() == 1
-    del proj.manifest["refresh"]
+    proj.manifest.refresh = None
     assert proj.full_version() == proj.built_version() == 2
 
 
@@ -249,7 +247,8 @@ def test_artefacts_newer_than_a_restored_kb_need_a_full_refresh(work, tmp_path):
     f = work.root / "delta.nt"
     f.write_text(DELTA, encoding="utf-8")
     proj = Project.open(work.root)
-    proj.manifest["refresh"]["version"] = 2
+    assert proj.manifest.refresh is not None
+    proj.manifest.refresh.version = 2
     proj.save()
     kb = proj.kb(read_only=False, load_index=False)
     try:
