@@ -24,6 +24,7 @@ Accuracy on AIDA testb in any file here is superseded by config D, 90.11 ± 0.35
 | file | question | date (commit) | written up |
 |---|---|---|---|
 | `ood_gerbil_wd5m_D.json` | config D (seeds 0-2): in-KB accuracy and GERBIL D2KB micro-F1 on KORE50, Reuters-128, MSNBC, AQUAINT, ACE2004, RSS-500 (`bench/combo_eval.py acc`) | 2026-12-14 | [GERBIL micro-F1 OOD](../../docs/spikes/2026-12-14-gerbil-micro-f1-ood.md) |
+| `nt_ingest_dbpedia_full_t4.json`, `nt_ingest_dbpedia_full_t10.json` | full DBpedia 2016-10 N-Triples: parse-to-Parquet and KB ingest, DuckDB `PARSE_NT` against the Rust reader, peak RSS, seconds and output fingerprints at 4 and 10 threads under a 5 GB cap (`bench/nt_ingest.py`) | 2026-12-14 (`7e17255`) | [Streaming N-Triples reader](../../docs/spikes/2026-12-14-streaming-nt-parser.md) |
 | `worker_scale.json` | mapped Wikidata5M HTTP service at 1, 2 and 4 workers; superseded by `worker_scale_guarded.json` (no proof the workers mapped the shared index) | 2026-12-13 (`7a3d851`) | [Worker scaling](../../docs/spikes/2026-12-13-worker-scaling.md) |
 | `worker_scale_guarded.json` | config D HTTP service at 1, 2 and 4 workers, each worker proven to map the shared index; commit, KB fingerprint, host and load recorded | 2026-12-14 (`6fb6554`) | [Worker scaling, guarded rerun](../../docs/spikes/2026-12-14-worker-scaling-guarded.md) |
 | `worker_memory_after_refresh.json` | Rust worker RSS and footprint before and after a Wikidata5M refresh | 2026-12-13 (`5d300de`) | `docs/spikes/2026-12-13-worker-memory-after-refresh.md` |

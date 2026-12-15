@@ -1086,3 +1086,20 @@ through a `.gitignore` exception (`!data/corpus/gold_wikidata.tsv`); `bench/eval
 
 Reopen if: the file grows past a small mapping, a test needs it (then it moves to
 `tests/fixtures/`), or the corpora get Wikidata gold upstream.
+
+## 2026-12-14: N-Triples ingest can stage through the Rust reader; DuckDB's `PARSE_NT` stays the default
+
+Status: active
+
+`lince_core.NtReader` (`rust/lince_core/src/ntparse.rs`) reproduces `PARSE_NT` and
+`ntriples_with_lang` row for row, including their quirks (RE2's `\s`, code-point `substr`,
+yyjson's string rules), rather than parsing N-Triples to the spec with a library such as
+oxttl, which would change the KB (it decodes IRI escapes that `PARSE_NT` keeps, and rejects
+lines `PARSE_NT` skips). It raises where `PARSE_NT` raises, and also on files that mix a bare
+CR with LF, which DuckDB sometimes accepts. On the full DBpedia dump the KB is identical; at 10
+threads under a 5 GB cap the DuckDB ingest runs out of memory and the Rust path fits (4334 MB,
+120 s); at 4 threads the KB peak is about the same (3950 vs 3809 MB). Evidence:
+`docs/spikes/2026-12-14-streaming-nt-parser.md`, `tests/test_nt_stream.py`.
+
+Reopen if: a KB built with `parser="rust"` differs from the DuckDB one, or the Rust path is to
+become the default (then `PARSE_NT`'s callers in deltas and `stage_triples` move too).
