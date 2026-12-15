@@ -57,6 +57,7 @@ BLOCKED = {
     "stem_fallback": True,
     "prune_max": 20,
     "partial_names_k": 3,
+    "cbd_path": "data/kb/cbd",
 }
 
 IRRELEVANT = {

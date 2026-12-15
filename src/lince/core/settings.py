@@ -97,6 +97,9 @@ class Settings:
     tcoh_path: str = (
         "data/kb/types"  # class index for graph_extra "tc" (type coherence through class nodes)
     )
+    # IMPROVEMENT (off): lexical context, MAG's context index (scripts/build_cbd.py): BM25 of the
+    # other mentions' tokens against the candidate's description and out-neighbour labels.
+    cbd_path: str | None = None
     # ablation: columns or feature groups ("graph", "-gnn"; see features/registry.py) removed from the ranker input
     # (the model then has fewer columns)
     drop_features: tuple[str, ...] = ()

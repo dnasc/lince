@@ -48,6 +48,53 @@ Reopen if: the engine gets about five times faster (table plus write would then 
 loop), the output schema grows per mention (for example candidate lists), or a profile without
 the Rust engine is the one in use.
 
+## 2026-12-15: The lexical CBD context group (`cbd`) does not earn its place over config D; it stays off
+
+Status: active
+
+Decision (#43): the `cbd` group stays in the code, off by default (`Settings.cbd_path` is None).
+It is ablatable with `lince experiment` (`+cbd`), and the Rust engine refuses it
+(`rust_blockers`). No profile or card switches it on. This is a negative result.
+
+What it is: MAG's context index (#37). For each entity, `scripts/build_cbd.py` builds a bag of
+tokens from the first 400 characters of its description and the shortest main label of each
+out-neighbour. On Wikidata5M that is 4.69M entities, 2.85M distinct tokens and 168M postings:
+890 MB in `data/kb/cbd`, built in 14 min under 3.5 GB RSS. Its columns, all from BM25
+(k1 1.2, b 0.75), score the candidate's bag against the tokens of the document's other mention
+surfaces (its own surface is left out):
+- `cbd_bm25`: the score;
+- `cbd_rank`: its rank among the mention's candidates;
+- `cbd_gap`: its gap to the mention's best.
+
+Evidence: the rule was posted before the run
+(https://github.com/dnasc/lince/issues/43#issuecomment-7742473151). Keep the group only if mean
+testa(`+cbd`) − mean testa(base) ≥ 0.5 points over seeds 0–2, and the worst `+cbd` seed beats the
+best base seed.
+
+Run `experiments/cbd_context.yaml` (results in `experiments/cbd_context/`). Base is config D,
+retrained on AIDA train. Testa decides; in-KB accuracy is the mean over 3 seeds. testb and the
+OOD corpora were scored once per variant in this single run, and none of them was used to choose.
+
+| variant | testa | testb (report) | OOD pooled (report) |
+|---|---|---|---|
+| D (base) | 91.97 (91.86 / 92.27 / 91.78) | 90.02 | 75.53 |
+| D + cbd | 91.93 (92.03 / 91.88 / 91.88) | 90.34 | 75.44 |
+| D − dense | 92.33 | 90.38 | 75.96 |
+| D − dense + cbd | 91.80 | 90.17 | 75.35 |
+
+- The rule fails on both counts: Δ testa is −0.04, and the worst `+cbd` seed (91.88) is below the
+  best base seed (92.27). The testb change (+0.32) is within seed noise and was not used to choose.
+- Ablation: with the dense columns removed, adding `cbd` lowers testa by 0.53, so the lexical
+  context does not replace the dense one on AIDA. The same table shows D − dense 0.35 above D on
+  testa. That is under the 0.5 noise floor and it was not a decision variant here. Any decision
+  about the dense columns would need its own rule.
+- Cost if switched on: a 890 MB mmap artefact, a Python-only engine, and three more columns in the
+  feature cache.
+
+Reopen if: a KB with richer descriptions or neighbour labels than Wikidata5M's (for example DBpedia
+abstracts, the text MAG indexed) is the target. Also reopen if a corpus where dense context is
+unavailable (no encoder) needs a context signal.
+
 ## 2026-12-15: Project priors run dense retrieval for every mention (no `dense_gate`)
 
 Status: active
