@@ -215,9 +215,7 @@ def _base_settings(project: Project, cfg: TrainConfig) -> Settings:
         kge_path=str(project.path("kge")) if "kge" in use and project.has("fastrp") else None,
         graph_mode="fast",
         team_path=str(project.path("team")) if project.has("team") else None,
-        prune_k=cfg.prune_k,
-        prune_min=cfg.prune_min,
-        prune_max=cfg.prune_max,
+        **cfg.model_dump(include={"prune_k", "prune_min", "prune_max"}),
         fuzzy_kind=ALT,
         common_entities=True,
     )
