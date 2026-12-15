@@ -5,6 +5,47 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-14: A delta goes through the same predicate mapping as ingest
+
+Status: active
+
+Finding (#147): the project's `predicates` and `language` were applied only at ingest
+(`project/sources.py`), so a delta stored its triples as written. On the toy KB,
+`<Clube> rdfs:subClassOf <Pessoa>` reported `added_triples: 1` and left `types` unchanged, and
+removing `<Clube> rdfs:subClassOf <Organizacao>` changed nothing. Every other mapping was skipped
+too: renamed label, alias, type, redirect and disambiguation predicates, `exclude` (an excluded
+predicate in the relation namespace became a graph edge), the language filter (an `@en` label
+reached `labels` in the `pt` toy project) and the drop of non-text literals. Wikidata KBs had the
+same gap: a delta `P31`/`P279` triple became a graph edge, not a type fact.
+
+Now the mapping lives in `kb/mapping.py` and the KB `Config` carries it (`predicates`); ingest and
+`apply_delta` build their SQL from the same function. A project KB gets it from the project config,
+`WIKIDATA` maps `P31`/`P279` to `rdf:type`. Ingest stores the config in the KB (table `kb_meta`),
+and a KB opened with the default `Config()` reads it back, so `lince delta --kb <project kb>`, the
+`--kb` server and experiments apply the project's namespaces and mapping too; a KB ingested before
+this change has no row and keeps its delta triples as written. Persisting was chosen over refusing
+such deltas: it is one row written where the config is known, and every caller gets it.
+
+Added triples are renamed and filtered; description literals stay in the delta (in the configured
+language) because the version log keeps them for the dense refresh. Removed triples are renamed,
+and text literals in another language are dropped: labels match on (entity, kind, label) without a
+language, so removing `"Madrid"@en` would otherwise delete the stored `"Madrid"@pt`. Other
+filters are not applied to removals, so a removal can still delete any row that matches. Because the
+KB keeps no source predicate, removing a subclass triple deletes the type row even when the source
+also states the same pair with `rdf:type`, as it would with two label predicates mapping to one
+label row.
+
+Evidence: `tests/test_incremental_refresh.py::test_a_subclass_delta_is_stored_as_a_type_fact_like_ingest`
+adds the subclass triple (the fine-type refresh republishes the 40 clubs with `Pessoa`) and removes
+the `Organizacao` one (the 40 clubs lose it); `test_a_delta_keeps_only_labels_in_the_project_language`
+and `tests/test_kb_delta.py::test_delta_applies_the_ingest_predicate_mapping` cover the other
+mappings and `WIKIDATA`; `test_removing_a_label_in_another_language_keeps_the_stored_one` and
+`test_a_bare_kb_path_gets_the_mapping_the_kb_was_built_with` cover removals and `lince delta --kb`; `tests/test_rust_engine.py::test_rust_matches_python_after_a_subclass_delta`
+checks that both engines score the same after the refresh. All failed before the fix. No stored KB
+needs migrating: `data/kb/wd5m.duckdb` is at version 0 with no delta log.
+
+Reopen if: the KB starts keeping source predicates (then a removal could spare a pair another
+triple still states), or a source needs a mapping that ingest applies outside `kb/mapping.py`.
 ## 2026-12-14: Annotation limits are checked before the costly parsing, on every route
 
 Status: active

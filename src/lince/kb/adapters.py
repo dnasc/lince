@@ -5,13 +5,19 @@ from __future__ import annotations
 from pathlib import Path
 
 from lince.core.text import sql_list, sql_str
+from lince.kb.mapping import PredicateMap
+from lince.kb.schema import PARSE_NT_LANG
 from lince.kb.store import RDF_TYPE, RDFS_LABEL, Config
 
 WD = "http://www.wikidata.org/entity/"
 WDT = "http://www.wikidata.org/prop/direct/"
-WIKIDATA = Config(node_type=WD, edge_type=WDT)
 # instance-of / subclass-of are type facts, not relations (AGDISTIS keeps rdf:type out of the graph)
 TYPE_PROPS = ("P31", "P279")
+WIKIDATA = Config(
+    node_type=WD,
+    edge_type=WDT,
+    predicates=PredicateMap(type=(RDF_TYPE, *(WDT + p for p in TYPE_PROPS))),
+)
 
 
 def wikidata5m(alias_file: str | Path, triples_files: list[str | Path]) -> str:
@@ -51,20 +57,4 @@ def ntriples_with_lang(files: list[str | Path]) -> str:
 
     Used by ``project/sources.py`` so a build can keep only labels in the configured language.
     """
-    src = sql_list(files)
-    return rf"""
-    WITH lines AS (
-      SELECT line FROM read_csv({src}, columns={{'line': 'VARCHAR'}}, delim=chr(1)||chr(2)||chr(3)||chr(4),
-                                 header=false, quote='', escape='', auto_detect=false, max_line_size=16000000)
-      WHERE line LIKE '<%'
-    ), parts AS (
-      SELECT regexp_extract(line, '^<([^>]*)>\s+<([^>]*)>\s+(.*?)\s*\.\s*$', ['s', 'p', 'o']) AS t
-      FROM lines
-    )
-    SELECT t.s AS s, t.p AS p,
-           CASE WHEN t.o LIKE '<%' THEN substr(t.o, 2, length(t.o) - 2)
-                ELSE json_extract_string(regexp_extract(t.o, '^(".*")', 1), '$') END AS o,
-           NOT (t.o LIKE '<%') AS is_lit,
-           nullif(regexp_extract(t.o, '"@([A-Za-z0-9-]+)\s*$', 1), '') AS lang
-    FROM parts WHERE t.s <> ''
-    """  # noqa: S608 (constants and sql_str literals)
+    return PARSE_NT_LANG.format(src=sql_list(files))

@@ -402,3 +402,108 @@ def test_multi_worker_server_serves_new_version_from_every_worker(tmp_path):
         except subprocess.TimeoutExpired:
             server.kill()
             server.wait()
+
+
+def _rows(kb, sql):
+    return {tuple(r) for r in kb.con.execute(sql).fetchall()}
+
+
+def test_delta_applies_the_ingest_predicate_mapping(tmp_path):
+    from lince.kb.adapters import WIKIDATA
+    from lince.kb.mapping import PredicateMap
+    from lince.kb.schema import Config
+
+    x = "http://x.org/"
+    cfg = Config(
+        node_type=R,
+        edge_type=O,
+        predicates=PredicateMap(
+            label=(x + "name",),
+            alias=(x + "nick",),
+            type=(x + "isa",),
+            subclass=(x + "sub",),
+            redirect=(x + "redir",),
+            disambiguation=(x + "dis",),
+            exclude=(O + "junk",),
+            language="en",
+        ),
+    )
+    kb = make_kb(tmp_path, index=False)
+    kb.close()
+    kb = KnowledgeBase(tmp_path / "kb.duckdb", cfg)
+    add = tmp_path / "add.nt"
+    add.write_text(
+        f'<{R}Kiel> <{x}name> "Kiel"@en .\n'
+        f'<{R}Kiel> <{x}name> "Kil"@de .\n'
+        f'<{R}Kiel> <{x}nick> "Sprotten"@en-GB .\n'
+        f"<{R}Kiel> <{x}name> <{R}Kiel_label> .\n"
+        f"<{R}Kiel> <{x}isa> <{O}Place> .\n"
+        f"<{O}Place> <{x}sub> <{O}Location> .\n"
+        f"<{R}Kiel_(city)> <{x}redir> <{R}Kiel> .\n"
+        f"<{R}Kiel_(dis)> <{x}dis> <{R}Kiel> .\n"
+        f"<{R}Kiel> <{O}junk> <{R}Germany> .\n"
+        f'<{R}Kiel> <{O}population> "246000" .\n'
+        f"<{R}Kiel> <{O}country> <{R}Germany> .\n",
+        encoding="utf-8",
+    )
+    kb.apply_delta([add])
+    kiel = kb.ids([R + "Kiel"])[R + "Kiel"]
+    assert _rows(kb, f"SELECT kind, label FROM labels WHERE entity = {kiel}") == {
+        (0, "Kiel"),
+        (1, "Sprotten"),
+    }
+    assert _rows(
+        kb,
+        "SELECT e.uri, t.type FROM types t JOIN entities e ON e.id = t.entity "
+        f"WHERE e.uri IN ('{R}Kiel', '{O}Place')",
+    ) == {(R + "Kiel", O + "Place"), (O + "Place", O + "Location")}
+    assert _rows(kb, f"SELECT dst FROM redirects WHERE dst = {kiel}") == {(kiel,)}
+    assert _rows(kb, f"SELECT target FROM disamb WHERE target = {kiel}") == {(kiel,)}
+    assert _rows(
+        kb, f"SELECT p.uri FROM edges e JOIN predicates p ON p.id = e.pred WHERE e.src = {kiel}"
+    ) == {(O + "country",)}
+    assert not kb.ids([R + "Kiel_label"])
+
+    gone = tmp_path / "gone.nt"
+    gone.write_text(
+        f'<{R}Kiel> <{x}name> "Kiel"@en .\n<{O}Place> <{x}sub> <{O}Location> .\n', encoding="utf-8"
+    )
+    kb.apply_delta(removed=[gone])
+    assert _rows(kb, f"SELECT kind, label FROM labels WHERE entity = {kiel}") == {(1, "Sprotten")}
+    assert not _rows(
+        kb, f"SELECT 1 FROM types t JOIN entities e ON e.id = t.entity WHERE e.uri = '{O}Place'"
+    )
+    kb.close()
+
+    wd = WIKIDATA.node_type
+    wkb = KnowledgeBase(tmp_path / "wd.duckdb", WIKIDATA)
+    base = tmp_path / "wd.nt"
+    base.write_text(f'<{wd}Q1> <{LABEL}> "one" .\n<{wd}Q5> <{LABEL}> "human" .\n', encoding="utf-8")
+    wkb.ingest([base])
+    p31 = tmp_path / "p31.nt"
+    p31.write_text(f"<{wd}Q1> <{WIKIDATA.edge_type}P31> <{wd}Q5> .\n", encoding="utf-8")
+    assert wkb.apply_delta([p31])["added_edges"] == 0
+    assert _rows(wkb, "SELECT type FROM types") == {(wd + "Q5",)}
+    wkb.close()
+
+
+def test_a_kb_opened_with_the_default_config_reads_the_ingested_one(tmp_path):
+    from lince.kb.adapters import WIKIDATA
+    from lince.kb.schema import Config
+
+    wd = WIKIDATA.node_type
+    f = tmp_path / "wd.nt"
+    f.write_text(f'<{wd}Q1> <{LABEL}> "one" .\n', encoding="utf-8")
+    kb = KnowledgeBase(tmp_path / "wd.duckdb", WIKIDATA)
+    kb.ingest([f])
+    kb.close()
+    kb = KnowledgeBase(tmp_path / "wd.duckdb", read_only=True)
+    assert kb.config == WIKIDATA
+    kb.close()
+    kb = make_kb(tmp_path, index=False)
+    assert kb.config == Config()
+    kb.con.execute("DROP TABLE kb_meta")  # a KB ingested before the table existed
+    kb.close()
+    kb = KnowledgeBase(tmp_path / "kb.duckdb", read_only=True)
+    assert kb.config == Config()
+    kb.close()
