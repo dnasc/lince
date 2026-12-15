@@ -31,7 +31,7 @@ from pathlib import Path
 import httpx
 import uvicorn
 
-from lince.core.env import BatchEnv
+from lince.core.env import AnnotationEnv
 from lince.serving.api import create_app
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
@@ -182,7 +182,7 @@ def main() -> None:
             kb, dis, eng, texts = toy_apps(Path(tmp), args.threads)
         else:
             kb, dis, eng, texts = testb_apps(args.model, args.threads)
-        limits = BatchEnv(batch_max_docs=max(args.batch_size, 1), batch_threads=args.threads)
+        limits = AnnotationEnv(batch_max_docs=max(args.batch_size, 1), batch_threads=args.threads)
         py_app = create_app(kb, writable=False, disambiguator=dis, limits=limits)
         rust_app = create_app(
             kb, writable=False, disambiguator=dis, batch_engine=eng, limits=limits

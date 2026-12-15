@@ -5,6 +5,25 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-14: Annotation limits are checked before the costly parsing, on every route
+
+Status: active
+
+Refines the limits of 2026-12-10 (batch) and 2026-12-11 (bodies and mentions), #133.
+A `mentions` array longer than `LINCE_MAX_MENTIONS` is counted in a wrap validator of the request
+model and its items are never validated; the cap reaches the model through a context variable
+that `serving.limits.AnnotationBodyLimit` sets for the annotation routes. On the synthetic test KB,
+one `/disambiguate` request of 16.56 MB with 690,000 mention objects (scratch script, three runs
+each) took 0.84 to 0.91 s and grew the peak RSS by 531 MiB before its `413` on main, and 0.10 to
+0.12 s and 148 MiB with the check (the rest is FastAPI's JSON decode). Items past the cap may be
+malformed and still answer `413`, not `422`. `LINCE_BATCH_MAX_CHARS` now bounds the text of a
+single `/disambiguate` or `/AGDISTIS` request too, which had no character cap. Offsets mode takes
+the text literally: `<entity>` in an HTML or XML source is text, not a `400`. The settings class is
+`core.env.AnnotationEnv` (was `BatchEnv`); the variable names did not change.
+
+Reopen if: FastAPI's JSON decode itself becomes the bottleneck under the body cap, or a client
+needs malformed items past the cap reported as `422`.
+
 ## 2026-12-14: The DBpedia profile needs derived altLabels and transitive types
 
 Status: active
@@ -44,6 +63,25 @@ publishes 1, and 3,800,639 of the 3,800,640 typed rows are byte-identical.
 The one published row is Q42 itself, emptied: the script-built index (`scripts/build_types.py`) uses
 bare Q-ids and LMDB P279 ancestors, while the refresh looks up full URIs and has only the `types`
 table. That is #144, and fine types stay out of `bench/refresh_worker_memory.py` until it is fixed.
+
+Amended (#144): an index built by `scripts/build_types.py` (its `card.json` `source` names a P279
+file) is not refreshed. The incremental and the full refresh (`lince refresh --full`) publish no
+fine-type row and report `{"rows": 0, "stale": N, "status": "kept: ..."}`, where `N` counts the
+entities touched since the KB version the index was built for (an upper bound: an alias-only edit
+counts too). `lince build` skips it as well, even with `--force`, instead of replacing it with
+`build_type_index`'s URI vocabulary when the KB fingerprint has moved. Supporting it was rejected:
+the ancestors come from ReFinED's `subclasses.lmdb`, an untracked download under `.tmp/refined-data`
+that the `lmdb` package (not a project dependency) reads, and storing the closure next to the index
+would mean rebuilding `data/kb/types`. The script also types every entity with a P31 fact, not only
+instances, so a second row rule would live in `fine_type_rows`. The cost: an entity whose classes a
+delta changes, or a new entity, keeps its old (or empty) row until the script is rerun. On an APFS
+clone of Wikidata5M with an alias added to Q42, the refresh publishes 0 rows, Q42 keeps its 14
+classes, and `indptr.npy` and `indices.npy` are byte-identical (3,800,640 typed rows). Tests:
+`tests/test_incremental_refresh.py::test_refresh_keeps_the_rows_of_a_script_built_fine_type_index`
+(1 row published, the instance emptied, before the fix) and
+`::test_full_refresh_keeps_a_script_built_fine_type_index` and
+`::test_build_keeps_a_script_built_fine_type_index` (vocabulary replaced before the fix). Reopen if:
+Wikidata5M deltas start changing P31 facts, or the closure is stored with the index.
 
 No committed result or model is affected. `data/kb/types` was last written by the build on
 2026-12-08, and `data/kb/wd5m.duckdb` is at version 0 with no delta log. The trained models and AIDA

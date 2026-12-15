@@ -6,14 +6,15 @@ import json
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 from fastapi import FastAPI, Form, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, StrictInt
+from pydantic import BaseModel, ModelWrapValidatorHandler, PrivateAttr, StrictInt, model_validator
 
 from lince.artefacts.patches import attach
 from lince.core.document import Document, MentionLimitError
-from lince.core.env import BatchEnv, WorkerEnv, read
+from lince.core.env import AnnotationEnv, WorkerEnv, read
 from lince.kb.store import KnowledgeBase
 from lince.kb.versions import ignore_patch
 from lince.ranking.disambiguate import Disambiguator, Settings
@@ -24,7 +25,7 @@ from lince.serving.deltas import (
     spec_from_ops,
     spec_from_paths,
 )
-from lince.serving.limits import AnnotationBodyLimit
+from lince.serving.limits import AnnotationBodyLimit, mention_cap
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +38,24 @@ class MentionOffsets(BaseModel):
 class DisambiguateIn(BaseModel):
     text: str
     mentions: list[MentionOffsets] | None = None
+    _over_cap: int | None = PrivateAttr(None)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _count_mentions(cls, data: Any, handler: ModelWrapValidatorHandler) -> DisambiguateIn:
+        """A list over LINCE_MAX_MENTIONS is counted, not parsed: the 16 MiB body cap alone
+        admits about 700k mention objects."""
+        cap = mention_cap.get()
+        raw = data.get("mentions") if isinstance(data, dict) else None
+        if cap is None or not isinstance(raw, list) or len(raw) <= cap:
+            return handler(data)
+        body = handler({**data, "mentions": None})
+        body._over_cap = len(raw)
+        return body
+
+    @property
+    def mentions_over_cap(self) -> int | None:
+        return self._over_cap
 
 
 class BatchDocIn(DisambiguateIn):
@@ -122,7 +141,7 @@ class _Routes:
         serialize: bool,
         refresher,
         batch_engine,
-        limits: BatchEnv,
+        limits: AnnotationEnv,
     ) -> None:
         self.kb = kb
         self.dis = dis
@@ -139,11 +158,19 @@ class _Routes:
         self.read_lock = threading.Lock() if serialize else None
         self.jobs = DeltaJobs(kb, refresher=refresher)
 
-    def document(
-        self, text: str, doc_id: str = "doc", *, mentions: list[MentionOffsets] | None = None
-    ) -> Document:
+    def check_chars(self, chars: int) -> None:
+        if chars > self.limits.batch_max_chars:
+            raise HTTPException(
+                413,
+                f"{chars} characters; the limit is {self.limits.batch_max_chars} "
+                "(LINCE_BATCH_MAX_CHARS)",
+            )
+
+    def document(self, body: DisambiguateIn, doc_id: str = "doc") -> Document:
+        text, mentions, max_mentions = body.text, body.mentions, self.limits.max_mentions
         try:
-            max_mentions = self.limits.max_mentions
+            if body.mentions_over_cap is not None:
+                raise MentionLimitError(f"document exceeds the limit of {max_mentions} mentions")
             if mentions is None:
                 return Document.from_annotated(text, doc_id, max_mentions=max_mentions)
             offsets = [(mention.start, mention.end) for mention in mentions]
@@ -153,8 +180,9 @@ class _Routes:
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
 
-    def run(self, text: str, *, mentions: list[MentionOffsets] | None = None) -> dict:
-        doc = self.document(text, mentions=mentions)
+    def run(self, body: DisambiguateIn) -> dict:
+        self.check_chars(len(body.text))
+        doc = self.document(body)
         self.kb.refresh()  # adopt versions published by another process (no-op unless following)
         if self.read_lock is not None:
             with self.read_lock:
@@ -167,7 +195,7 @@ class _Routes:
         }
 
     def disambiguate(self, body: DisambiguateIn) -> dict:
-        return self.run(body.text, mentions=body.mentions)
+        return self.run(body)
 
     def disambiguate_batch(self, body: BatchIn) -> dict:
         """Link documents against one KB version. Document parsing and inference errors appear
@@ -177,18 +205,13 @@ class _Routes:
             raise HTTPException(
                 413, f"{n} documents; the limit is {lim.batch_max_docs} (LINCE_BATCH_MAX_DOCS)"
             )
-        chars = sum(len(d.text) for d in body.documents)
-        if chars > lim.batch_max_chars:
-            raise HTTPException(
-                413,
-                f"{chars} characters; the limit is {lim.batch_max_chars} (LINCE_BATCH_MAX_CHARS)",
-            )
+        self.check_chars(sum(len(d.text) for d in body.documents))
         ids = [d.id if d.id is not None else str(k) for k, d in enumerate(body.documents)]
         results: list[dict] = [{} for _ in range(n)]
         docs, slots = [], []
         for k, d in enumerate(body.documents):
             try:
-                docs.append(self.document(d.text, ids[k], mentions=d.mentions))
+                docs.append(self.document(d, ids[k]))
                 slots.append(k)
             except HTTPException as exc:
                 results[k] = {
@@ -267,7 +290,7 @@ class _Routes:
     def agdistis_compat(self, text: str = Form(...), type: str = Form("agdistis")) -> list[dict]:
         if type != "agdistis":
             raise HTTPException(400, "only type=agdistis is supported")
-        return self.run(text)["entities"]
+        return self.run(DisambiguateIn(text=text))["entities"]
 
     def require_writable(self) -> None:
         if not self.writable:
@@ -333,7 +356,7 @@ def create_app(
     disambiguator=None,
     refresher=None,
     batch_engine=None,
-    limits: BatchEnv | None = None,
+    limits: AnnotationEnv | None = None,
 ) -> FastAPI:
     """``serialize=True`` restores one-request-at-a-time processing (baseline for load tests).
 
@@ -347,8 +370,10 @@ def create_app(
     _require_patch_hooks(kb, getattr(dis, "s", None), refresher)
     app = FastAPI(title="lince")
     dis.warm()  # load lazy resources before the thread pool serves requests concurrently
-    limits = limits or read(BatchEnv)
-    app.add_middleware(AnnotationBodyLimit, limit=limits.max_request_bytes)
+    limits = limits or read(AnnotationEnv)
+    app.add_middleware(
+        AnnotationBodyLimit, limit=limits.max_request_bytes, max_mentions=limits.max_mentions
+    )
     routes = _Routes(kb, dis, writable, serialize, refresher, batch_engine, limits)
     app.post("/disambiguate")(routes.disambiguate)
     app.post(
@@ -375,7 +400,7 @@ def project_batch_engine(
     kb: KnowledgeBase,
     profile: str | None,
     settings: Settings,
-    limits: BatchEnv | None = None,
+    limits: AnnotationEnv | None = None,
     model_dir: str | None = None,
 ):
     """The project or standalone model's Rust engine, built on the first batch, or None (Python
@@ -386,7 +411,7 @@ def project_batch_engine(
     from lince.engines.rust import VersionedEngine
     from lince.project.project import ProjectError
 
-    limits = limits or read(BatchEnv)
+    limits = limits or read(AnnotationEnv)
     if limits.batch_engine == "python":
         return None
     if profile == "quality":
