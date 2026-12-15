@@ -59,11 +59,10 @@ class Document:
         *,
         max_mentions: int | None = None,
     ) -> Document:
-        """Use positions in the plain text, with exclusive end offsets."""
+        """Use positions in the plain text, with exclusive end offsets. ``<entity>`` in the text
+        is literal (HTML or XML sources): offsets mode never parses tags."""
         if max_mentions is not None and len(offsets) > max_mentions:
             raise MentionLimitError(f"document exceeds the limit of {max_mentions} mentions")
-        if "<entity>" in text or "</entity>" in text:
-            raise ValueError("mention offsets require plain text without <entity> tags")
         mentions = []
         previous_end = 0
         for start, end in sorted(offsets):

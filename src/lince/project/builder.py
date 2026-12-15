@@ -290,6 +290,12 @@ class Builder:
         return "built", json.dumps(counts)
 
     def _fine_types(self, kb, fp, force) -> StepResult:
+        from lince.artefacts.refresh import script_types_kept
+        from lince.artefacts.types import built_by_script
+
+        if built_by_script(self.path("types")):
+            kept = script_types_kept(self.path("types"), kb)
+            return "skipped", f"{kept['status']} ({kept['stale']} entities touched since)"
         params = self.cfg.fine_types.model_dump(mode="json")
         if not force and self._fresh("fine_types", params, fp):
             return "skipped", ""

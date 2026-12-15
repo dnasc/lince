@@ -117,7 +117,7 @@ def serve(root: Path, mmap: bool) -> dict:
     from bench.batch_throughput import annotate
     from fastapi.testclient import TestClient
 
-    from lince.core.env import BatchEnv
+    from lince.core.env import AnnotationEnv
     from lince.corpus.format import read_corpus
     from lince.project.project import Project
     from lince.serving.api import create_app, prewarm_mapped, project_batch_engine
@@ -130,7 +130,7 @@ def serve(root: Path, mmap: bool) -> dict:
         dis = project.disambiguator(kb, "fast")
         if mmap:
             prewarm_mapped(kb, dis.s)
-        limits = BatchEnv(batch_engine="rust", batch_threads=1)
+        limits = AnnotationEnv(batch_engine="rust", batch_threads=1)
         engine = project_batch_engine(project, kb, "fast", dis.s, limits=limits)
         app = create_app(kb, disambiguator=dis, writable=False, batch_engine=engine, limits=limits)
         with TestClient(app) as client:

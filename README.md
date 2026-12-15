@@ -93,7 +93,7 @@ docker run -p 127.0.0.1:8080:8080 -v "$PWD/build/kg:/project:ro" -e LINCE_WORKER
 | `LINCE_PROFILE` | `fast` | `classic`, `fast` or `quality` |
 | `LINCE_HOST`, `LINCE_PORT` | `0.0.0.0`, `8080` | bind address inside the container |
 | `LINCE_WORKERS` | `1` | server processes |
-| `LINCE_BATCH_MAX_DOCS`, `LINCE_BATCH_MAX_CHARS` | see [docs/own-kg.md](docs/own-kg.md) | bounds of `POST /disambiguate/batch` |
+| `LINCE_BATCH_MAX_DOCS`, `LINCE_BATCH_MAX_CHARS` | see [docs/own-kg.md](docs/own-kg.md) | bounds of the annotation routes: documents per batch, characters per request |
 
 Arguments after the image name are appended to `lince serve`; `--writable` needs a read-write
 mount. The image leaves out the `dense` extra (torch): the `quality` profile's cross-encoder and
