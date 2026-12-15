@@ -122,6 +122,9 @@ class TrainConfig(StrictModel):
     learning_rate: Number = 0.05
     tag_dropout: Number = 0.3
     dense_k: Int = 0
+    # above 1 the gate never closes: lince prior's alias term gives p = 1 to any key one entity
+    # carries, and with config D's 0.9 testa fell from 82.19 to 70.82 on that prior (#175)
+    dense_gate: Number = 1.01
     use: tuple[Literal["dense", "kge"], ...] = ("dense", "kge")
     prior_folds: Int = 3
     threads: Int = 4
@@ -265,6 +268,8 @@ def config_hash(cfg: ProjectConfig) -> str:
         del c["train"]["prune_min"], c["train"]["prune_max"]
     if not cfg.artefacts.team:
         del c["artefacts"]["team"]
+    if c["train"]["dense_gate"] == TrainConfig.model_fields["dense_gate"].default:
+        del c["train"]["dense_gate"]
     if not cfg.kb.alt_labels_from_redirects:
         del c["kb"]["alt_labels_from_redirects"]
     return hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()

@@ -187,6 +187,7 @@ fastrp: {dim: 128, weights: [1, 1, 0.5], seed: 0}
 prior: {alias_weight: 0.1}
 train: {iterations: 500, prior_k: 30, max_out_degree: 200, prune_k: 10, prune: auto,
         loss: YetiRank, depth: 6, learning_rate: 0.05, tag_dropout: 0.3, dense_k: 0,
+        dense_gate: 1.01,
         use: [dense, kge], prior_folds: 3, threads: 4, seed: 0}
 profiles:
   quality: {cross_encoder: null, threshold: 0.0, weight: 1.0, k: 5, window: 300}
@@ -204,6 +205,11 @@ Notes:
   mixed text use `minishlab/potion-multilingual-128M` (model2vec, no GPU). Any sentence-transformers
   model name also works (`pip install sentence-transformers`). `hash:256` is an offline hashing
   encoder with no download, used by the toy example and the tests: lexical overlap only.
+* `train.dense_gate: 1.01` means no gate: since p(e|m) <= 1, dense retrieval runs for every mention.
+  The alias prior of `lince prior` gives p = 1 to a name only one entity carries, and with 0.9 the
+  gate skipped retrieval on exactly those names (decisions.md, 2026-12-15, #175). With the default
+  `dense_k: 0` there is no dense retrieval and the gate does nothing. Projects trained before that
+  decision used 0.9. Retraining one moves it to 1.01 unless its config sets `dense_gate: 0.9`.
 * `train.use` lists the optional artefacts the ranker trains with. Whatever the model card records at
   training time is what serving uses (section 5).
 
