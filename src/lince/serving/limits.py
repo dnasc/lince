@@ -37,9 +37,9 @@ class AnnotationBodyLimit:
         self.nif_limit = nif_limit
 
     def _limit(self, path: str) -> tuple[int, str]:
-        if path == "/disambiguate/nif" and self.nif_limit is not None:
-            if self.nif_limit < self.limit:
-                return self.nif_limit, "LINCE_NIF_MAX_BYTES"
+        nif = self.nif_limit if path == "/disambiguate/nif" else None
+        if nif is not None and nif < self.limit:
+            return nif, "LINCE_NIF_MAX_BYTES"
         return self.limit, "LINCE_MAX_REQUEST_BYTES"
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

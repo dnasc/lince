@@ -32,7 +32,7 @@ read and before rdflib sees it; then the caps of the other annotation routes app
 (`LINCE_MAX_MENTIONS`), after the graph is parsed. Parsing is what the post-parse caps cannot
 avoid: with only the 16 MiB body cap, a 14.2 MB request with 60,000 phrases (scratch script, two
 runs) took 3.53 s and grew the peak RSS by 414 MiB before its `413`, against 0.1 s and 148 MiB for a
-16.6 MB JSON request (entry below). At the 2 MiB cap the worst request the script builds, 2.09 MB
+16.6 MB JSON request ("Annotation limits are checked before the costly parsing"). At the 2 MiB cap the worst request the script builds, 2.09 MB
 with 9,401 phrases in one context, took 0.56 to 0.58 s and +55 MiB (three runs). The same writer
 puts a 5,000-character document with 160 phrases (the mention cap) in 38.6 KB. rdflib's Turtle parser fetches nothing
 and has no entity expansion; nesting past the recursion limit is a `400`.
