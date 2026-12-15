@@ -47,8 +47,9 @@ done, null-to-negative, not adopted. Date 2026-12-14.
   means (1 per dictionary pair), then normalises per surface form. The BLINK rows are Wikipedia
   links too, from another dump, so each anchor row's own link is probably counted in its prior.
   Not checked row by row. Whether AIDA's news mentions are counted was unverified when this was
-  written; #159 measured it: 2.1-2.8% of AIDA's annotated (mention, gold) pairs are absent from
-  `pem`, so the CoNLL annotations were not added (`docs/decisions.md`, 2026-12-15).
+  written. #159 could not settle it: the AIDA-means file is no longer downloadable, and `pem`
+  keeps only the top 30 candidates per key. On uncapped keys every AIDA gold is a candidate,
+  which fits either answer (`docs/decisions.md`, 2026-12-15).
 - Protocol and selection rule posted on the issue before the run
   (https://github.com/dnasc/lince/issues/4#issuecomment-7717512549): a variant replaces the base
   only if its mean testa is at least 0.30 points above the base's; testb, KORE50 and Reuters-128
