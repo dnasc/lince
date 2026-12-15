@@ -117,7 +117,7 @@ def refresh(kb_path: Path, root: Path, descriptions: Path, entity: str) -> dict:
     delta.write_text(
         f'<{entity}> <http://www.w3.org/2004/02/skos/core#altLabel> "Lince benchmark alias zz95673"@en .\n'
     )
-    # Fine types stay out: the refresh empties the touched rows of the script-built index (#144).
+    # Fine types stay out: the refresh keeps a script-built index as is (#144), nothing to measure.
     target = RefreshTarget(
         root / "dense",
         root / "kge",

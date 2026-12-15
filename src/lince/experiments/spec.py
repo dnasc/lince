@@ -111,7 +111,6 @@ def _parse_variant(item: VariantSpec, base, artefacts) -> Variant:
         if item.settings:
             s = dataclasses.replace(s, **{k: _tuple(v) for k, v in item.settings.items()})
         s = apply_ops(s, ops, artefacts)
-        s.validate_pruning_coref()
     except ValueError as exc:
         raise ExperimentError(f"variant {name!r}: {exc}") from exc
     if item.prune_oof and not s.prune_model_path:
@@ -151,7 +150,6 @@ def parse_experiment(raw: dict, path: str | Path = "<memory>") -> Experiment:
         raise ExperimentError(describe(exc, str(path))) from exc
     try:
         base = base_settings(cfg.base, cfg.project)
-        base.validate_pruning_coref()
     except ValueError as exc:
         raise ExperimentError(f"{path}: base: {exc}") from exc
     variants = [
