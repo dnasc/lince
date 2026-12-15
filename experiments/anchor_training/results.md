@@ -13,6 +13,8 @@ CatBoost {"iterations": 1500, "depth": 6, "learning_rate": 0.05, "loss": "YetiRa
 | anchors_18k | 52 | 91.51 ± 0.14 (-0.55) | 89.75 ± 0.19 (-0.36) | 60.28 ± 1.00 (+2.48) | 79.24 ± 0.57 (-0.73) | 75.72 ± 0.28 (-0.13) |
 | anchors_180k | 52 | 91.55 ± 0.08 (-0.51) | 89.79 ± 0.02 (-0.33) | 62.06 ± 0.50 (+4.26) | 79.97 ± 0.46 (+0.00) | 76.64 ± 0.47 (+0.79) |
 
+AIDA numbers here use the KB's prior `pem`; on the shared Wikidata5M KB that is ReFinED's, whose "AIDA means" source could not be checked for the CoNLL annotations, so a leak of testa/testb gold into the prior is neither shown nor ruled out ([decisions.md, 2026-12-15](../../docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown)).
+
 Columns removed relative to base:
 - anchors_18k: -0
 - anchors_180k: -0

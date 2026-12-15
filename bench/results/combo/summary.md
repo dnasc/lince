@@ -2,6 +2,8 @@
 
 All rankers: YetiRank, depth 6, lr 0.05, trained on AIDA train, early-stopped on testa (tag dropout 0.3), CatBoost seeds 0,1,2, prune model data/kb/prune_potion.cbm. Features for all six configs come from one cached build (gnn+types+doc+all graph groups) with the unused columns dropped (`bench/train_ranker.py --all-groups --use ... --seeds 0,1,2`). Accuracy = in-KB accuracy of the full pipeline (`bench/combo_eval.py acc`, raw per-run numbers in `eval.json`). Cells: mean ± sample sd over 3 seeds, in points. Config A seed 0 reproduces team_yeti exactly (0.9188 / 0.5461 / 0.7706), so the shared-cache path is faithful.
 
+AIDA numbers use ReFinED's `pem` prior, whose "AIDA means" source could not be checked for the CoNLL annotations, so a leak of testa/testb gold into the prior is neither shown nor ruled out ([decisions.md, 2026-12-15](../../../docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown)).
+
 ## Selection rule (fixed before reading testb)
 
 Primary: mean testa. Among configs within 0.3 pt of the best testa mean, pick the best mean out-of-domain accuracy (KORE50 + Reuters128 pooled by mentions: 141 + 619), then fewer features. testb was kept out of the console log until the choice was written down.
