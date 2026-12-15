@@ -59,6 +59,50 @@ Reopen if: a project prior is calibrated (a large annotated corpus that outweigh
 term), dense retrieval dominates a project's latency, or a customer KG with an annotated corpus
 gives a different ordering.
 
+## 2026-12-15: Tests that load the real KB take the KB lock, never wait, and fail in the merge gate
+
+Status: active
+
+Decision (#178): the `real_kb_db` / `real_kb` fixtures in `tests/conftest.py` load the main
+checkout's `data/kb/wd5m.duckdb`, and only while holding its `.tmp/kb.lock` (`tests/kb_lock.py`).
+That is the lock the benches and agents take. Both paths come from `git rev-parse
+--git-common-dir`, so a gate run from a worktree tests the same KB under the same lock.
+`LINCE_DATA_ROOT` (the directory holding `data/`) and `LINCE_KB_LOCK` override them. Tests that
+read `data/...` run with the data root as working directory (fixture `main_data`), so relative
+paths inside ranker cards and `read_aida` resolve there too.
+
+The fixtures never wait. A wrapper that holds the lock around `make check` (agents and ci-local
+do) is an ancestor of the test process, and `flock` is not reentrant across processes, so
+waiting would deadlock the gate on its own wrapper. The fixture instead tries a non-blocking
+`flock`. When that fails, it asks `lsof` which processes have the file open and proceeds when one
+of them is an ancestor. Any other holder, memory pressure above normal
+(`kern.memorystatus_vm_pressure_level` is not 1), or a missing KB, corpus or artefact refuses the
+test:
+
+- by default the test skips, and a terminal-summary line says why;
+- with `LINCE_REQUIRE_KB=1` it fails. The merge gate sets it, because a green gate with the
+  parity tests skipped proves nothing about the "Python and Rust predict the same thing"
+  invariant.
+
+Accepted limits:
+
+- An ancestor holder admits every KB loader under that wrapper. Two loaders started by one
+  wrapper (two pytest runs, or a bench next to a test run) both pass, so a wrapper must run one
+  KB job.
+- Without `lsof` no holder can be identified: the fixture refuses with "another process (lsof
+  names none)", even when the holder is the wrapper, so strict mode fails there.
+- Off macOS there is no memory check.
+- With no git, or outside a checkout, the paths cannot be found: the tests are refused with a
+  message asking for `LINCE_KB_LOCK` and `LINCE_DATA_ROOT`, not a collection error.
+
+Evidence: `tests/test_kb_lock.py`. It shows that a foreign holder is refused, that a wrapper
+holder counts as ours, that the lock is exclusive, and that a missing KB skips by default and
+fails under `LINCE_REQUIRE_KB=1` (end to end through pytest). Each was seen failing with its check
+removed.
+
+Reopen if: a CI runner with the KB replaces the local gate, a platform without `lsof` runs the KB
+tests, or a wrapper must run several KB jobs at once.
+
 ## 2026-12-15: Without ReFinED's prior, config D loses 7 to 11 testb points
 
 Status: active

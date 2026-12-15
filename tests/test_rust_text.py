@@ -49,19 +49,10 @@ CASES = [
 ]
 
 
-def _db():
-    p = Path("data/kb/wd5m.duckdb")
-    if not p.exists():
-        return None
+def _labels(db: Path, n=3000):
     try:
-        return duckdb.connect(str(p), read_only=True)
+        con = duckdb.connect(str(db), read_only=True)
     except duckdb.Error:
-        return None
-
-
-def _labels(n=3000):
-    con = _db()
-    if con is None:
         return []
     ascii_ = [
         r[0]
@@ -79,8 +70,13 @@ def _labels(n=3000):
 
 
 @pytest.fixture(scope="module")
-def strings():
-    return CASES + _labels()
+def strings(request):
+    """The fixed cases, plus KB labels when the real KB is present and its lock is ours."""
+    try:
+        db = request.getfixturevalue("real_kb_db")
+    except pytest.skip.Exception:
+        return CASES
+    return CASES + _labels(db)
 
 
 def test_text_functions_match_python(strings):

@@ -73,6 +73,12 @@ A new gate (test, hook, CI step) is seen failing on the defect it exists for bef
   the development machine has 16 GB. Two KB-loading jobs (or a training job next to a test
   run) pushed swap to 28 of 30 GB on 2026-12-08. Extract features once to the feature cache
   and train from it; keep any other process under 4 GB; check `memory_pressure` first.
+  Tests that load the real KB use the `real_kb` fixture: it reads the main checkout's `data/`
+  (also from a worktree), holds its `.tmp/kb.lock` and never waits. When another process holds
+  the lock, memory pressure is not normal, or the KB or an artefact is missing, those tests skip
+  and the summary says why. Run `make check` under the lock like any KB job: the wrapper counts as
+  the holder. **The merge gate runs `LINCE_REQUIRE_KB=1 make check` under the lock**, which
+  turns those skips into failures, so parity cannot pass unrun (decisions.md, 2026-12-15).
 - **Python and Rust predict the same thing.** The Rust engine is a port of the Python
   `Disambiguator`, which stays the reference. A feature or setting lands in both, or the Rust
   engine refuses that configuration and the caller falls back to Python. The parity tests in
