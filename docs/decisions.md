@@ -29,7 +29,8 @@ testa(`+cbd`) − mean testa(base) ≥ 0.5 points over seeds 0–2, and the wors
 best base seed.
 
 Run `experiments/cbd_context.yaml` (results in `experiments/cbd_context/`). Base is config D,
-retrained on AIDA train. Testa decides; in-KB accuracy is the mean over 3 seeds.
+retrained on AIDA train. Testa decides; in-KB accuracy is the mean over 3 seeds. testb and the
+OOD corpora were scored once per variant in this single run, and none of them was used to choose.
 
 | variant | testa | testb (report) | OOD pooled (report) |
 |---|---|---|---|
