@@ -8,6 +8,7 @@ import typing
 __all__ = [
     "Engine",
     "Gbdt",
+    "NtReader",
     "bfs_subgraph",
     "clean_corporation_affix",
     "counters",
@@ -88,6 +89,23 @@ class Gbdt:
     def predict_raw_block(self, x: numpy.typing.NDArray[numpy.float64]) -> numpy.typing.NDArray[numpy.float64]:
         r"""
         Same scores through the block evaluator (for tests: must equal `predict_raw` exactly).
+        """
+
+@typing.final
+class NtReader:
+    r"""
+    Iterator over chunks of (s, p, o, is_lit[, lang]) parsed from N-Triples files (plain or .gz).
+    Each string column is (int64 offsets, utf-8 bytes); parsing runs on a background thread.
+    """
+    def __new__(cls, paths: typing.Sequence[builtins.str], chunk_rows: builtins.int = ..., with_lang: builtins.bool = ..., _panic_after_chunks: typing.Optional[builtins.int] = None) -> NtReader:
+        r"""
+        ``_panic_after_chunks`` is a test hook: the reader thread panics after that many chunks.
+        """
+    def __iter__(self) -> NtReader: ...
+    def __next__(self) -> tuple[tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], numpy.typing.NDArray[numpy.uint8], tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.uint8]], numpy.typing.NDArray[numpy.uint8]]:
+        r"""
+        (s, p, o, is_lit, lang, lang_valid), flags as 0/1 bytes; lang and lang_valid are empty
+        without with_lang.
         """
 
 def bfs_subgraph(indptr: numpy.typing.NDArray[numpy.int32], indices: numpy.typing.NDArray[numpy.int32], seeds: numpy.typing.NDArray[numpy.int64], max_depth: builtins.int, max_out_degree: typing.Optional[builtins.int] = None) -> tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.int8], numpy.typing.NDArray[numpy.int32], numpy.typing.NDArray[numpy.int32]]:

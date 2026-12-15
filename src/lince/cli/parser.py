@@ -180,6 +180,12 @@ def _add_kb_parsers(sub: _Sub) -> None:
     p.set_defaults(func=cmd.ingest)
     p.add_argument("files", nargs="*")
     p.add_argument("--wd5m", help="Wikidata5M folder with alias/ and triples/")
+    p.add_argument(
+        "--nt-parser",
+        choices=("duckdb", "rust"),
+        default="duckdb",
+        help="N-Triples parser; rust stages the triples to Parquet first (same KB)",
+    )
 
     p = sub.add_parser("disambiguate", help="text with <entity>…</entity> marks (or - for stdin)")
     p.set_defaults(func=cmd.disambiguate)

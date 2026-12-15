@@ -24,6 +24,8 @@ Accuracy on AIDA testb in any file here is superseded by config D, 90.11 ± 0.35
 | file | question | date (commit) | written up |
 |---|---|---|---|
 | `ood_gerbil_wd5m_D.json` | config D (seeds 0-2): in-KB accuracy and GERBIL D2KB micro-F1 on KORE50, Reuters-128, MSNBC, AQUAINT, ACE2004, RSS-500 (`bench/combo_eval.py acc`) | 2026-12-14 | [GERBIL micro-F1 OOD](../../docs/spikes/2026-12-14-gerbil-micro-f1-ood.md) |
+| `nt_ingest_dbpedia_slice2m_t4.json` | first 2 M lines of each DBpedia file: DuckDB vs Rust N-Triples reader on the merged head, KB fingerprint with `kb_meta` and `versions` (`bench/nt_ingest.py`) | 2026-12-14 (`7488b95`) | [Streaming N-Triples reader](../../docs/spikes/2026-12-14-streaming-nt-parser.md) |
+| `nt_ingest_dbpedia_full_t4.json`, `nt_ingest_dbpedia_full_t10.json` | full DBpedia 2016-10 N-Triples: parse-to-Parquet and KB ingest, DuckDB `PARSE_NT` against the Rust reader, peak RSS, seconds and output fingerprints at 4 and 10 threads under a 5 GB cap (`bench/nt_ingest.py`) | 2026-12-14 (`7e17255`) | [Streaming N-Triples reader](../../docs/spikes/2026-12-14-streaming-nt-parser.md) |
 | `rust_ablated_groups_nograph.json` | Rust engine, `-graph` card: unlisted groups skipped vs computed on AIDA testb, parity and docs/s (`bench/rust_perf.py --skip-ab`) | 2026-12-14 (#27) | [Rust ablated groups](../../docs/spikes/2026-12-14-rust-ablated-groups.md) |
 | `rust_ablated_groups_config_d.json` | same A/B on config D, where every gated group is listed (control) | 2026-12-14 (#27) | same |
 | `rust_ablated_groups_parity_nograph.json`, `rust_ablated_groups_parity_config_d.json` | the skip parity alone (`--skip-ab --parity-only`) on the PR's final code, with commit and KB fingerprint | 2026-12-14 (#27) | same |

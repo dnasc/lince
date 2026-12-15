@@ -15,7 +15,10 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import glob
 import json
+import shutil
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
@@ -24,7 +27,7 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
-from lince.core.text import sql_list
+from lince.core.text import sql_list, sql_str
 from lince.graph.csr import GraphVersion
 from lince.index.memindex import MemIndex
 from lince.kb import ingest, sql_lookup, versions
@@ -176,9 +179,33 @@ class KnowledgeBase:
     def index(self) -> MemIndex | None:
         return self._index
 
-    def ingest(self, files: Sequence[str | Path], note: str = "initial load") -> dict:
-        """Bulk-load N-Triples files (gzip ok) into an empty KB and build the CSR."""
-        return self.ingest_query(PARSE_NT.format(src=sql_list(files)), note)
+    def ingest(
+        self, files: Sequence[str | Path], note: str = "initial load", parser: str = "duckdb"
+    ) -> dict:
+        """Bulk-load N-Triples files (gzip ok) into an empty KB and build the CSR.
+
+        ``parser="rust"`` stages the triples to Parquet with ``nt_stream`` first; the KB is the same.
+        """
+        if parser == "duckdb":
+            return self.ingest_query(PARSE_NT.format(src=sql_list(files)), note)
+        if parser != "rust":
+            raise ValueError(f"parser must be 'duckdb' or 'rust', not {parser!r}")
+        from lince.kb.nt_stream import write_parquet
+
+        where, prefix = None, ".nt-stage-"
+        if self.path != ":memory:":
+            where, prefix = Path(self.path).parent, f".{Path(self.path).name}.nt-stage-"
+            # Left by a killed ingest of this KB (several GB for a full dump); DuckDB's write
+            # lock on the KB file means no live ingest owns them.
+            for stale in where.glob(glob.escape(prefix) + "*"):
+                shutil.rmtree(stale, ignore_errors=True)
+        with tempfile.TemporaryDirectory(dir=where, prefix=prefix) as tmp:
+            staged = Path(tmp) / "triples.parquet"
+            write_parquet(files, staged)
+            return self.ingest_query(
+                f"SELECT s, p, o, is_lit FROM read_parquet({sql_str(staged.as_posix())})",  # noqa: S608 (sql_str literal)
+                note,
+            )
 
     def ingest_query(self, select_sql: str, note: str = "initial load") -> dict:
         """Bulk-load from any SQL returning (s, p, o, is_lit): the adapter seam.

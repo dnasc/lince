@@ -241,7 +241,7 @@ def ingest(args) -> None:
             )
         )
     else:
-        out = kb.ingest(args.files)
+        out = kb.ingest(args.files, parser=args.nt_parser)
     print(json.dumps(out, indent=1))
 
 

@@ -13,6 +13,7 @@ mod groups;
 mod matmul;
 mod mention;
 mod npsum;
+mod ntparse;
 mod perf;
 mod stage1;
 mod text;
@@ -250,5 +251,6 @@ fn lince_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     engine::register(m)?;
     text::register(m)?;
     gbdt::register(m)?;
+    ntparse::register(m)?;
     Ok(())
 }
