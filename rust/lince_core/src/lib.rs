@@ -154,7 +154,9 @@ fn postings_and<'py>(
 }
 
 /// Top-k of dot(vectors[id], q) + bonus, descending, stable on ties.
-// pyo3-stub-gen's NumPy mapping does not include half::f16.
+// pyo3-stub-gen's NumPy mapping does not include half::f16. A per-argument override would need
+// pyo3-stub-gen-derive outside the `stubs` feature (cfg_attr is not expanded inside the macro),
+// so tests/test_rust_stubs.py checks this text against the signature below.
 #[cfg_attr(
     feature = "stubs",
     pyo3_stub_gen::derive::gen_stub_pyfunction(python = r#"
