@@ -45,6 +45,13 @@ def test_toy_project_single_routes_on_rust_equal_python(toy, tmp_path):  # noqa:
             (tmp_path / "delta.nt").write_text(DELTA, encoding="utf-8")
             store.apply_delta([tmp_path / "delta.nt"], refresher=proj.refresher())
     assert rust is not None and rust.versioned._state is not None  # the single routes built it
+    assert apps["rust"].get("/health").json() == {
+        "kb_version": 1,
+        "profile": "fast",
+        "engine": "rust",
+        "engine_fallback": None,
+    }
+    assert apps["python"].get("/health").json()["engine"] == "python"
     store.close()
 
 
@@ -80,3 +87,25 @@ def test_single_routes_fall_back_like_the_batch_route(kb, caplog):  # noqa: F811
     )
     r = TestClient(forced).post("/disambiguate", json={"text": TEXTS[0]})
     assert r.status_code == 500 and "cannot be built: no artefacts" in r.json()["detail"]
+
+
+def test_health_reports_the_engine_and_flips_when_a_build_fails_under_auto(kb):  # noqa: F811
+    fake = FakeRust(build_error="artefact gone")
+    client = TestClient(create_app(kb, writable=False, batch_engine=fake))
+    before = client.get("/health")
+    assert before.status_code == 200
+    assert before.json() == {
+        "kb_version": 0,
+        "profile": None,
+        "engine": "rust",
+        "engine_fallback": None,
+    }
+    assert fake.calls == []  # the probe neither builds the engine nor annotates
+    client.post("/disambiguate", json={"text": TEXTS[0]})
+    after = client.get("/health").json()
+    assert (after["engine"], after["engine_fallback"]) == ("python", "artefact gone")
+
+
+def test_health_without_an_engine_is_python(kb):  # noqa: F811
+    body = TestClient(create_app(kb, writable=False)).get("/health").json()
+    assert (body["engine"], body["engine_fallback"]) == ("python", None)

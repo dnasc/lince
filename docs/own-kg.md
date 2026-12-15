@@ -57,6 +57,7 @@ through the Python API. Supply the mentions from a NER model, a dictionary spott
 | `POST /disambiguate/batch` | `{"documents": [{"id": "a1", "text": "..."}, ...]}` (`id` optional, echoed as given, duplicates allowed; default the position) | `200 {"kb_version", "results": [...]}`, positional (the k-th result is the k-th document): per document `{"id", "kb_version", "entities"}`, or `{"id", "error": {"status", "detail"}}` with the status `/disambiguate` would have answered |
 | `POST /AGDISTIS` | form `text=...&type=agdistis` (the original API) | the `entities` list |
 | `POST /disambiguate/nif` | NIF 2.0 Turtle (`Content-Type: application/x-turtle` or `text/turtle`): `nif:Context` with `nif:isString`, `nif:Phrase` mentions with `nif:referenceContext`, `nif:beginIndex`, `nif:endIndex` | the request graph with one `itsrdf:taIdentRef` per phrase, in the request's content type; `X-Lince-KB-Version` header; `400` malformed Turtle or spans, `415` another content type |
+| `GET /health` | | `200 {"kb_version", "profile", "engine", "engine_fallback"}` for the worker that answers, without a KB query |
 
 Both JSON routes also accept plain text with a `mentions` array on each document.
 For example, `{"text":"Santos venceu.","mentions":[{"start":0,"end":6}]}`.
@@ -101,6 +102,15 @@ into a `422`. The document and character limits apply after JSON decoding:
 | `LINCE_BATCH_MAX_CHARS` | 1000000 | characters per request: the one text of `/disambiguate` or `/AGDISTIS`, all texts of a batch together; more answers `413` |
 | `LINCE_BATCH_THREADS` | 0: all cores; with `--workers N`, `--threads-per-worker` (default 1) unless set | documents linked in parallel, shared by concurrent batches |
 | `LINCE_BATCH_ENGINE` | `auto` | the engine of every annotation route (`/disambiguate`, `/AGDISTIS`, NIF, batch); `python` keeps them on the Python disambiguator; `rust` makes a profile or setting the engine refuses (or a missing `--model-dir`) a startup error |
+
+`GET /health` is the probe of the Docker `HEALTHCHECK` and `docker/smoke.sh`. It reads only what
+the worker holds in memory: `kb_version` is the version that worker serves now (it adopts newer
+ones on its next annotation request; the health route does not refresh), `profile` is the project
+profile (`null` with `--kb`), and `engine` is `rust` or `python`. Under `LINCE_BATCH_ENGINE=auto`
+an engine build that fails, such as a ranker card's types artefact gone after a refresh, moves
+that worker to Python until it restarts, and `engine_fallback` gives the reason. With
+`--workers N` each worker falls back on its own, so successive probes may disagree. An engine
+refused at startup reports `python` with no reason; the startup log names it.
 
 ### Generate a synthetic project
 
