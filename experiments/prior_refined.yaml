@@ -1,0 +1,24 @@
+name: prior_refined
+description: >
+  Issue #8: config D without ReFinED's prior. Control: the shared KB with ReFinED's pem, as in ablation_d.
+  Variants: base = config D's settings and prune model (data/kb/prune_potion.cbm, fitted with
+  ReFinED's prior); noprune = no stage-1 cut; gate_off = noprune plus dense retrieval for every
+  mention (added after the first runs; their testb had been computed but not read, which
+  cannot be audited; issue #8 comment 7734627697). The rule chosen before the run: per scenario, the
+  variant with the higher mean testa; testb and the OOD corpora are reported for that one only.
+kb: data/kb/wd5m.duckdb
+wikidata: true
+base:
+  card: data/kb/ranker_combo_D_s0.cbm
+variants:
+  - name: noprune
+    settings: {prune_model_path: null}
+  - name: gate_off
+    settings: {dense_gate: 1.01, prune_model_path: null}
+seeds: [0, 1]
+splits:
+  train: train
+  select: testa
+  report: [testb, kore50, reuters128]
+catboost: {iterations: 1500, depth: 6, learning_rate: 0.05, loss: YetiRank, od_wait: 100, threads: 8}
+tag_dropout: 0.3

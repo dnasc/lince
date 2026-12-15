@@ -5,6 +5,25 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-15: Without ReFinED's prior, config D loses 7 to 11 testb points
+
+Status: active
+
+Finding (#8), a measurement: only the KB's `pem` table changes, config D's ranker is retrained
+on AIDA train, the variant is chosen on testa by the rule posted before the runs
+(https://github.com/dnasc/lince/issues/8#issuecomment-7733736821), seeds 0 and 1. testb:
+ReFinED's prior 90.11 ± 0.35; no prior 78.86 ± 0.05 (-11.26); the alias-only prior of
+`lince prior` with dense retrieval for every mention 83.01 ± 0.03 (-7.10); the alias prior plus
+AIDA train's links, not cross-fitted, 80.90 ± 0.03 (-9.21). Neither alias prior closes half of the
+no-prior gap (the rule's threshold). OOD pooled: 75.86, 70.99, 75.46, 67.11. With config D's
+`dense_gate` 0.9 the alias prior is worse than none (testa 70.88 against 78.31; recall 72.1%
+against 83.9%), follow-up #175. The no-prior and alias-only numbers cannot hold AIDA test gold
+through the prior, the open question of the entry below. Commands and recall per split:
+`docs/spikes/2026-12-15-no-prior.md`, `experiments/prior_*/results.md`.
+
+Reopen if: `lince experiment` can cross-fit a corpus prior, a prune model is refitted per prior,
+or a customer KG with its own annotated corpus is available to measure on.
+
 ## 2026-12-15: MAG's acronym-first lookup and stem fallback stay off in `classic`
 
 Status: active
