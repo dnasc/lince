@@ -87,11 +87,14 @@ def config_json(config: Config) -> str:
 
 def config_from_json(text: str) -> Config:
     d = json.loads(text)
-    m = d.pop("predicates")
-    tuples = {k: tuple(v) if isinstance(v, list) else v for k, v in d.items()}
-    pm = (
-        None
-        if m is None
-        else PredicateMap(**{k: tuple(v) if isinstance(v, list) else v for k, v in m.items()})
+    m = d["predicates"]
+    pm = None
+    if m is not None:
+        uris = {k: tuple(v) for k, v in m.items() if k != "language"}
+        pm = PredicateMap(**uris, language=m["language"])
+    return Config(
+        node_type=d["node_type"],
+        edge_type=d["edge_type"],
+        description_predicates=tuple(d["description_predicates"]),
+        predicates=pm,
     )
-    return Config(**tuples, predicates=pm)
