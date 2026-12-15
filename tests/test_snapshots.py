@@ -505,7 +505,7 @@ def test_subcommand_help(cmd, capsys, monkeypatch):
         == snapshot(
             {
                 "build": """\
-usage: lince build [-h] [--out OUT] [--force] [--only ONLY] config
+usage: lince build [-h] [--out OUT] [--force] [--only ONLY] [--json] config
 
 positional arguments:
   config
@@ -516,9 +516,10 @@ options:
   --force      rebuild even when inputs are unchanged
   --only ONLY  comma-separated artefacts: descriptions, dense, coarse_types, fine_types, fastrp,
                graph_aux, team
+  --json       print the full build report as JSON
 """,
                 "prior": """\
-usage: lince prior [-h] [--alias-weight ALIAS_WEIGHT] project_dir [corpora ...]
+usage: lince prior [-h] [--alias-weight ALIAS_WEIGHT] [--json] project_dir [corpora ...]
 
 positional arguments:
   project_dir
@@ -527,6 +528,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --alias-weight ALIAS_WEIGHT
+  --json                print the full prior report as JSON
 """,
                 "train": """\
 usage: lince train [-h] [--dev DEV] [--iterations ITERATIONS]
@@ -849,6 +851,9 @@ def test_features_export(tmp_path, capsys):
             "type_coh_top",
             "stage1_score",
             "stage1_gap",
+            "cbd_bm25",
+            "cbd_rank",
+            "cbd_gap",
             "s1",
             "s1_gap",
             "p1",
@@ -901,6 +906,7 @@ def test_features_export(tmp_path, capsys):
             "ppr",
             "tc",
             "stage1",
+            "cbd",
             "second_pass",
         ]
     )
@@ -920,6 +926,7 @@ def test_features_export(tmp_path, capsys):
                 "types",
                 "doc_context",
                 "gnn_sim",
+                "cbd",
             ],
         }
     )
@@ -1139,6 +1146,15 @@ def test_features_export(tmp_path, capsys):
                 "needs": [],
                 "doc": "stage-1 (prune model) score and gap to the mention's best (needs prune_model_path)",
             },
+            "cbd": {
+                "columns": ["cbd_bm25", "cbd_rank", "cbd_gap"],
+                "stage": "full",
+                "setting": "cbd_path",
+                "graph_extra_key": None,
+                "artefact": "cbd_path",
+                "needs": [],
+                "doc": "BM25 of the other mentions against description + out-neighbour labels (cbd_path)",
+            },
         }
     )
 
@@ -1210,6 +1226,7 @@ def test_model_card_accepts_a_matching_card(tmp_path):
             "acronym",
             "algorithm",
             "beta",
+            "cbd_path",
             "common_entities",
             "context_chars",
             "coref",

@@ -243,6 +243,12 @@ base: 52 features, extraction group 4970f6ceac
 +second_pass: 52 features, extraction group 4970f6ceac
 +second_cheap: 52 features, extraction group 4970f6ceac
 """,
+    "cbd_context": """\
+base: 52 features, extraction group 4970f6ceac
++cbd: 55 features, extraction group 4970f6ceac
+-dense: 47 features, extraction group 4970f6ceac
+-dense +cbd: 50 features, extraction group 4970f6ceac
+""",
     "prune_width": """\
 base: 52 features, extraction group 4970f6ceac
 prune_k=20: 52 features, extraction group 5986246795
@@ -323,6 +329,8 @@ def test_default_settings_are_pinned():
     assert (settings.pop("prune_min"), settings.pop("prune_max")) == (5, None)
     # left out of the feature-cache key while off (features.cache.extraction_settings)
     assert (settings.pop("acronym"), settings.pop("stem_fallback")) == (False, False)
+    # a sliceable group: not in the feature-cache key at all (features.cache.SLICE_FIELDS)
+    assert settings.pop("cbd_path") is None
     blob = json.dumps(settings, sort_keys=True).encode()
     assert hashlib.sha256(blob).hexdigest()[:16] == "d40ebb10270ceed9"
 

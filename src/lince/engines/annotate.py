@@ -113,6 +113,8 @@ def rust_blockers(settings) -> list[str]:
         why.append(
             f"partial_names_k {s.partial_names_k} (partial-name candidates run in Python only)"
         )
+    if s.cbd_path:
+        why.append("cbd_path (the cbd context group runs in Python only)")
     other = sorted(set(s.graph_extra) - {"pr", "ppr"})
     if other:
         why.append(f"graph_extra {other} (the engine computes pr and ppr only)")

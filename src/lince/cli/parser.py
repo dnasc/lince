@@ -52,6 +52,7 @@ def _add_build_parsers(sub: _Sub) -> None:
     p.add_argument(
         "--only", default=None, help="comma-separated artefacts: " + ", ".join(ARTEFACTS)
     )
+    p.add_argument("--json", action="store_true", help="print the full build report as JSON")
 
     p = sub.add_parser(
         "prior",
@@ -61,6 +62,7 @@ def _add_build_parsers(sub: _Sub) -> None:
     p.add_argument("project_dir")
     p.add_argument("corpora", nargs="*", help="JSONL / Parquet corpora (none: aliases only)")
     p.add_argument("--alias-weight", type=float, default=None)
+    p.add_argument("--json", action="store_true", help="print the full prior report as JSON")
 
 
 def _add_train_parsers(sub: _Sub) -> None:
