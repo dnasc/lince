@@ -5,7 +5,7 @@ company's KG in Portuguese) to a running disambiguation service, without reading
 scripts. Everything below runs on the synthetic example in `examples/toy_kg/`:
 
 ```bash
-make -C examples/toy_kg all LINCE="uv run lince"   # build, prior, train, evaluate, serve smoke test
+make -C examples/toy_kg all   # build, prior, train, evaluate, serve smoke test
 ```
 
 On the held-out toy test split this takes about 10 s and reports roughly 0.76 in-KB accuracy

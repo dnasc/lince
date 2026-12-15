@@ -245,6 +245,8 @@ def resolve_config(raw: dict | None, source: str = "<config>") -> ProjectConfig:
 def load_config(path: str | Path) -> tuple[ProjectConfig, Path]:
     """Read a YAML (or JSON) config; returns (resolved config, directory it lives in)."""
     path = Path(path)
+    if not path.is_file():
+        raise ConfigError(f"{path}: no such file")
     text = path.read_text(encoding="utf-8")
     if path.suffix == ".json":
         raw = json.loads(text)

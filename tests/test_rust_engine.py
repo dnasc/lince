@@ -17,9 +17,9 @@ if not hasattr(rc, "Engine"):
 from lince.core.document import Document, Mention
 from lince.engines import rust as rust_glue
 from lince.engines.rust import make_engine, model_json
-from lince.kb.adapters import WIKIDATA
-from lince.kb.store import LABEL, KnowledgeBase
+from lince.kb.store import LABEL
 from lince.ranking.disambiguate import Disambiguator, Settings
+from tests.kb_lock import refuse
 from tests.test_memindex import WORDS, make_kb
 from tests.tolerances import D_TOL, FLOAT_TOL
 
@@ -35,7 +35,6 @@ SETTINGS = Settings(
     partial_names_k=0,
     dense_path=None,
 )
-DB = Path("data/kb/wd5m.duckdb")
 
 
 def py_meta(d):
@@ -118,13 +117,10 @@ def test_synthetic_edge_cases(tmp_path):
     assert WORDS
 
 
-@pytest.fixture(scope="module")
-def real_kb():
-    if not DB.exists():
-        pytest.skip("data/kb/wd5m.duckdb missing")
-    kb = KnowledgeBase(str(DB), WIKIDATA, read_only=True)
-    kb.load_index()
-    return kb
+@pytest.fixture(autouse=True)
+def _real_data(request):
+    if "real_kb" in request.fixturenames:
+        request.getfixturevalue("main_data")
 
 
 def test_aida_testb_parity(real_kb):
@@ -133,7 +129,7 @@ def test_aida_testb_parity(real_kb):
     try:
         docs = read_aida("testb")
     except (OSError, ValueError) as e:  # corpus not available
-        pytest.skip(f"AIDA testb unavailable: {e}")
+        refuse(f"AIDA testb unavailable: {e}")
     d = Disambiguator(real_kb, SETTINGS)
     eng = make_engine(real_kb, prior_k=30)
     n = 0
@@ -164,11 +160,11 @@ def test_aida_testb_dense_parity(real_kb):
     from lince.corpus.aida import read_aida
 
     if not (MODEL_DIR / "model.safetensors").exists() or not Path(DENSE.dense_path).exists():
-        pytest.skip("dense index or local model2vec model missing")
+        refuse("dense index or local model2vec model missing")
     try:
         docs = read_aida("testb")
     except (OSError, ValueError) as e:
-        pytest.skip(f"AIDA testb unavailable: {e}")
+        refuse(f"AIDA testb unavailable: {e}")
     d = Disambiguator(real_kb, DENSE)
     eng = make_engine(
         real_kb,
@@ -221,11 +217,11 @@ def test_aida_testb_annotate_parity(real_kb, name):
         Path(KGE),
     ] + ([Path(TEAM) / "flags.npy"] if team else [])
     if not all(p.exists() for p in needed):
-        pytest.skip("ranker, prune model, KGE, team flags, dense index or model2vec model missing")
+        refuse("ranker, prune model, KGE, team flags, dense index or model2vec model missing")
     try:
         docs = read_aida("testb")
     except (OSError, ValueError) as e:
-        pytest.skip(f"AIDA testb unavailable: {e}")
+        refuse(f"AIDA testb unavailable: {e}")
     s = dataclasses.replace(
         DENSE,
         model_path=ranker,
@@ -318,11 +314,11 @@ def combo_d_parity(real_kb, model: str = COMBO_D) -> tuple[dict, dict, int]:
     cs = card.get("settings", {})
     paths = ["gnn_path", "type_path", "team_path", "graph_dir", "dense_path", "kge_path"]
     if not card or not all(Path(cs[k]).exists() for k in paths) or not MODEL_DIR.exists():
-        pytest.skip("config D model or artefacts missing")
+        refuse("config D model or artefacts missing")
     try:
         docs = read_aida("testb")
     except (OSError, ValueError) as e:
-        pytest.skip(f"AIDA testb unavailable: {e}")
+        refuse(f"AIDA testb unavailable: {e}")
     fields = {f.name for f in dataclasses.fields(Settings)}
     kw: dict[str, Any] = {k: tuple(v) if isinstance(v, list) else v for k, v in cs.items()}
     s = Settings(**{k: v for k, v in kw.items() if k in fields})
@@ -380,7 +376,7 @@ def test_aida_testb_stage1_parity(real_kb, tmp_path, prune_k):
     from lince.features.registry import STAGE1_COLUMNS
 
     if not Path(COMBO_D + ".json").exists():
-        pytest.skip("config D model missing")
+        refuse("config D model missing")
     card = json.loads(Path(COMBO_D + ".json").read_text())
     feats = [*card["features"], *STAGE1_COLUMNS]
     rng = np.random.default_rng(0)
@@ -397,7 +393,7 @@ def test_aida_testb_stage1_parity(real_kb, tmp_path, prune_k):
 
 def test_engine_refuses_unknown_features(real_kb, tmp_path):
     if not all(Path(p).exists() for p in (RANKER, PRUNE, KGE, MODEL_DIR / "model.safetensors")):
-        pytest.skip("model files missing")
+        refuse("model files missing")
     card = json.loads(Path(RANKER + ".json").read_text())
     card["features"][0] = "no_such_feature"
     model = tmp_path / "m.cbm"
@@ -466,10 +462,10 @@ def test_model_export_for_read_only_weights(tmp_path, monkeypatch, stale):
         assert not sidecar.exists()
 
 
-def test_gbdt_block_matches_rows():
+def test_gbdt_block_matches_rows(main_data):
     p = Path("data/kb/prune_potion.model.json")
     if not p.exists():
-        pytest.skip("prune model json missing")
+        refuse("prune model json missing")
     g = rc.Gbdt.from_json(str(p))
     rng = np.random.default_rng(0)
     nf = g.n_features_
@@ -499,11 +495,11 @@ def test_fast_paths_identical(real_kb):
         Path(TEAM) / "flags.npy",
     ]
     if not all(p.exists() for p in needed):
-        pytest.skip("models or indexes missing")
+        refuse("models or indexes missing")
     try:
         docs = read_aida("testb")[:80]
     except (OSError, ValueError) as e:
-        pytest.skip(f"AIDA testb unavailable: {e}")
+        refuse(f"AIDA testb unavailable: {e}")
     eng = make_engine(
         real_kb,
         dense_path=DENSE.dense_path,

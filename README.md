@@ -30,9 +30,14 @@ Needs Python 3.12+, [uv](https://docs.astral.sh/uv/) and a Rust toolchain (`uv s
 Rust extension `lince_core`).
 
 ```bash
-make sync hooks                  # once per clone
+uv sync --extra api              # once per clone: lince, its Rust engine and the HTTP server
 make -C examples/toy_kg all      # build, prior, train, evaluate and serve a toy KG (~10 s)
 ```
+
+No activated venv is needed: the toy Makefile runs `uv run lince`. `--extra dense` adds
+sentence-transformers and torch for transformer encoders and the `quality` cross-encoder; the
+default encoder (model2vec) needs neither. Contributors run `make sync hooks` instead, which
+installs every extra (`uv sync --all-extras`) and the git hooks that `make check` requires.
 
 On your own graph:
 

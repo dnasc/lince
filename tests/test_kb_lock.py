@@ -1,0 +1,150 @@
+"""The KB lock fixture's rules, on a lock file in tmp_path (never the real one)."""
+
+import fcntl
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tests import kb_lock
+
+ROOT = Path(__file__).resolve().parents[1]
+HOLD = """
+import fcntl, sys
+f = open(sys.argv[1], "a")
+fcntl.flock(f, fcntl.LOCK_EX)
+print("held", flush=True)
+sys.stdin.read()
+"""
+WRAP = """
+import fcntl, subprocess, sys
+f = open(sys.argv[1], "a")
+fcntl.flock(f, fcntl.LOCK_EX)
+child = "from pathlib import Path; from tests import kb_lock; f, why = kb_lock.acquire(Path(%r)); print(f is None, why)"
+sys.exit(subprocess.run([sys.executable, "-c", child % sys.argv[1]]).returncode)
+"""
+
+
+def test_a_free_lock_is_taken_exclusively(tmp_path):
+    lock = tmp_path / "kb.lock"
+    held, why = kb_lock.acquire(lock)
+    assert held is not None and why is None
+    with lock.open("a") as other, pytest.raises(BlockingIOError):
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    held.close()
+
+
+def test_another_process_holding_the_lock_is_refused(tmp_path):
+    lock = tmp_path / "kb.lock"
+    with subprocess.Popen(
+        [sys.executable, "-c", HOLD, str(lock)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as holder:
+        assert holder.stdout is not None and holder.stdout.readline() == "held\n"
+        held, why = kb_lock.acquire(lock)
+        assert held is None
+        assert why is not None and str(holder.pid) in why
+        holder.communicate("")
+
+
+def test_a_wrapper_holding_the_lock_counts_as_ours(tmp_path):
+    """make check run under the lock by a wrapper must not skip or wait on its own lock."""
+    lock = tmp_path / "kb.lock"
+    out = subprocess.run(
+        [sys.executable, "-c", WRAP, str(lock)], cwd=ROOT, capture_output=True, text=True
+    )
+    assert out.stdout.split() == ["True", "None"], out.stderr
+
+
+def test_the_lock_is_the_main_checkouts(monkeypatch):
+    monkeypatch.delenv("LINCE_KB_LOCK", raising=False)
+    common = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],  # noqa: S607 (PATH tool, no shell)
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert kb_lock.lock_path() == Path(common).parent / ".tmp" / "kb.lock"
+    assert ".worktrees" not in kb_lock.lock_path().parts
+    monkeypatch.setenv("LINCE_KB_LOCK", "/elsewhere/kb.lock")
+    assert kb_lock.lock_path() == Path("/elsewhere/kb.lock")
+
+
+@pytest.mark.parametrize(("level", "refused"), [("1\n", False), ("2\n", True), ("4\n", True)])
+def test_memory_pressure_above_normal_refuses(monkeypatch, level, refused):
+    monkeypatch.setattr(kb_lock.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        kb_lock.subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=level),
+    )
+    assert (kb_lock.memory_refusal() is not None) == refused
+
+
+def test_refusal_skips_by_default_and_fails_when_required(monkeypatch):
+    monkeypatch.setattr(kb_lock, "REFUSALS", [])
+    monkeypatch.delenv(kb_lock.STRICT, raising=False)
+    with pytest.raises(pytest.skip.Exception):
+        kb_lock.refuse("no KB")
+    monkeypatch.setenv(kb_lock.STRICT, "1")
+    with pytest.raises(pytest.fail.Exception, match=r"no KB \(LINCE_REQUIRE_KB=1\)"):
+        kb_lock.refuse("no KB")
+    assert kb_lock.REFUSALS == ["no KB", "no KB"]
+
+
+def test_without_git_the_paths_ask_for_overrides(monkeypatch):
+    def no_git(*a, **k):
+        raise subprocess.CalledProcessError(128, "git")
+
+    monkeypatch.delenv("LINCE_KB_LOCK", raising=False)
+    monkeypatch.delenv("LINCE_DATA_ROOT", raising=False)
+    monkeypatch.setattr(kb_lock.subprocess, "run", no_git)
+    for resolve in (kb_lock.lock_path, kb_lock.data_root):
+        with pytest.raises(LookupError, match="set LINCE_KB_LOCK and LINCE_DATA_ROOT"):
+            resolve()
+    monkeypatch.setenv("LINCE_DATA_ROOT", "/elsewhere")
+    assert kb_lock.data_root() == Path("/elsewhere")
+
+
+def test_a_holder_lsof_cannot_name_is_still_refused(tmp_path, monkeypatch):
+    lock = tmp_path / "kb.lock"
+    monkeypatch.setattr(kb_lock, "openers", lambda path: [])
+    with subprocess.Popen(
+        [sys.executable, "-c", HOLD, str(lock)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as holder:
+        assert holder.stdout is not None and holder.stdout.readline() == "held\n"
+        held, why = kb_lock.acquire(lock)
+        holder.communicate("")
+    assert held is None and why is not None and "another process (lsof names none)" in why
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_the_gate_fails_on_a_missing_kb_only_when_required(tmp_path, strict):
+    """End to end: test_rust_text's KB sample with a data root that has no data/kb."""
+    env = {k: v for k, v in os.environ.items() if k != kb_lock.STRICT}
+    env |= {"LINCE_DATA_ROOT": str(tmp_path), "LINCE_KB_LOCK": str(tmp_path / "kb.lock")}
+    if strict:
+        env[kb_lock.STRICT] = "1"
+    out = subprocess.run(
+        [sys.executable, "-m", "pytest", "tests/test_rust_text.py", "-k", "duck_matches"]
+        + ["-p", "no:randomly", "-p", "no:cacheprovider", "--no-cov"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    missing = f"{tmp_path}/data/kb/wd5m.duckdb missing"
+    if strict:
+        assert out.returncode == 1, out.stdout
+        assert f"{missing} (LINCE_REQUIRE_KB=1)" in out.stdout
+    else:
+        assert out.returncode == 0, out.stdout
+        assert f"real-KB tests not run (1x): {missing}" in out.stdout
