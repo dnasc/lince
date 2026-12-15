@@ -485,3 +485,25 @@ def test_delta_applies_the_ingest_predicate_mapping(tmp_path):
     assert wkb.apply_delta([p31])["added_edges"] == 0
     assert _rows(wkb, "SELECT type FROM types") == {(wd + "Q5",)}
     wkb.close()
+
+
+def test_a_kb_opened_with_the_default_config_reads_the_ingested_one(tmp_path):
+    from lince.kb.adapters import WIKIDATA
+    from lince.kb.schema import Config
+
+    wd = WIKIDATA.node_type
+    f = tmp_path / "wd.nt"
+    f.write_text(f'<{wd}Q1> <{LABEL}> "one" .\n', encoding="utf-8")
+    kb = KnowledgeBase(tmp_path / "wd.duckdb", WIKIDATA)
+    kb.ingest([f])
+    kb.close()
+    kb = KnowledgeBase(tmp_path / "wd.duckdb", read_only=True)
+    assert kb.config == WIKIDATA
+    kb.close()
+    kb = make_kb(tmp_path, index=False)
+    assert kb.config == Config()
+    kb.con.execute("DROP TABLE kb_meta")  # a KB ingested before the table existed
+    kb.close()
+    kb = KnowledgeBase(tmp_path / "kb.duckdb", read_only=True)
+    assert kb.config == Config()
+    kb.close()

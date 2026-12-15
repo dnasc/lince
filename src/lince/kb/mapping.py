@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
+import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 
 from lince.core.text import sql_str
-from lince.kb.schema import DISAMB, RDF_TYPE, RDFS_LABEL, REDIRECT, SKOS_ALT
+from lince.kb.schema import DISAMB, RDF_TYPE, RDFS_LABEL, REDIRECT, SKOS_ALT, Config
 
 Uris = tuple[str, ...]
 
@@ -66,3 +68,30 @@ def canonical_sql(m: PredicateMap, rel: str, keep_descriptions: bool = False) ->
           AND NOT (is_lit AND p NOT IN ({q(textual)}))   -- other literals (dates, numbers) are not used
           AND NOT (NOT is_lit AND p IN ({q(m.label + m.alias)}))
     """  # noqa: S608 (constants and sql_str literals)
+
+
+def removal_sql(m: PredicateMap, rel: str) -> str:
+    """Removed triples: renamed like ``canonical_sql``. Text in another language is dropped
+    because labels match without a language: removing ``"Madrid"@en`` would delete the stored
+    ``"Madrid"@pt``."""
+    textual = m.label + m.alias + m.description
+    return f"""
+        SELECT s, {rename_sql(m)} AS p, o, is_lit FROM {rel}
+        WHERE NOT is_lit OR p NOT IN ({sql_values(textual)}) OR {lang_ok(m.language)}
+    """  # noqa: S608 (constants and sql_str literals)
+
+
+def config_json(config: Config) -> str:
+    return json.dumps(dataclasses.asdict(config), sort_keys=True)
+
+
+def config_from_json(text: str) -> Config:
+    d = json.loads(text)
+    m = d.pop("predicates")
+    tuples = {k: tuple(v) if isinstance(v, list) else v for k, v in d.items()}
+    pm = (
+        None
+        if m is None
+        else PredicateMap(**{k: tuple(v) if isinstance(v, list) else v for k, v in m.items()})
+    )
+    return Config(**tuples, predicates=pm)

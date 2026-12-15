@@ -23,7 +23,7 @@ import duckdb
 from lince.core.text import sql_list, sql_str, truncate_description
 from lince.kb import sql_lookup
 from lince.kb.ingest import load_from_raw
-from lince.kb.mapping import canonical_sql, rename_sql
+from lince.kb.mapping import canonical_sql, removal_sql
 from lince.kb.schema import (
     ALT,
     DISAMB,
@@ -298,17 +298,14 @@ def _deleted_entity_rows(c: duckdb.DuckDBPyConnection, entities: Sequence[str]) 
 
 
 def parse_delta(config: Config, files: list[str | Path], added: bool) -> str:
-    """A delta file as the (s, p, o, is_lit) the KB stores, through the ingest mapping.
-
-    Removals are only renamed, not filtered: deleting a row that is absent changes nothing, and
-    rows a filter would drop may predate the mapping (deltas before #147 stored them as is)."""
+    """A delta file as the (s, p, o, is_lit) the KB stores, through the ingest mapping."""
     m = config.predicates
     if m is None:
         return PARSE_NT.format(src=sql_list(files))
     rel = f"({PARSE_NT_LANG.format(src=sql_list(files))})"
     if added:
         return canonical_sql(m, rel, keep_descriptions=True)
-    return f"SELECT s, {rename_sql(m)} AS p, o, is_lit FROM {rel}"  # noqa: S608 (constants and sql_str literals)
+    return removal_sql(m, rel)
 
 
 def remove(

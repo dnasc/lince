@@ -478,17 +478,45 @@ def test_a_subclass_delta_is_stored_as_a_type_fact_like_ingest(work):
     assert all(org not in after[e] and pessoa in after[e] for e in clubs)
 
 
-def test_a_delta_keeps_only_labels_in_the_project_language(work):
-    apply(work, f'<{SANTOS}> <{LABEL}> "Santos FC"@en .\n<{SANTOS}> <{ALT}> "Alvinegro"@pt-BR .\n')
-    kb = work.kb(load_index=False)
+def _labels(proj, uri):
+    kb = proj.kb(load_index=False)
     try:
-        labels = {
+        return {
             r[0]
             for r in kb.con.execute(
                 "SELECT l.label FROM labels l JOIN entities e ON e.id = l.entity WHERE e.uri = ?",
-                [SANTOS],
+                [uri],
             ).fetchall()
         }
     finally:
         kb.close()
+
+
+def test_a_delta_keeps_only_labels_in_the_project_language(work):
+    apply(work, f'<{SANTOS}> <{LABEL}> "Santos FC"@en .\n<{SANTOS}> <{ALT}> "Alvinegro"@pt-BR .\n')
+    labels = _labels(work, SANTOS)
     assert "Alvinegro" in labels and "Santos FC" not in labels
+
+
+def test_removing_a_label_in_another_language_keeps_the_stored_one(work):
+    gone = work.root / "gone.nt"
+    gone.write_text(f'<{SANTOS}> <{LABEL}> "Santos Futebol Clube"@en .\n')
+    kb = work.kb(read_only=False, load_index=False)
+    kb.apply_delta(removed=[gone])
+    kb.close()
+    assert "Santos Futebol Clube" in _labels(work, SANTOS)
+    gone.write_text(f'<{SANTOS}> <{LABEL}> "Santos Futebol Clube"@pt .\n')
+    kb = work.kb(read_only=False, load_index=False)
+    kb.apply_delta(removed=[gone])
+    kb.close()
+    assert "Santos Futebol Clube" not in _labels(work, SANTOS)
+
+
+def test_a_bare_kb_path_gets_the_mapping_the_kb_was_built_with(work, capsys):
+    from lince.cli.main import main
+
+    add = work.root / "sub.nt"
+    add.write_text(f"<{C}Clube> <{SUBCLASS}> <{C}Pessoa> .\n")
+    main(["--kb", str(work.kb_path), "delta", "--add", str(add)])
+    assert json.loads(capsys.readouterr().out)["added_triples"] == 1
+    assert _types_table(work, C + "Clube") == {C + "Organizacao", C + "Pessoa"}

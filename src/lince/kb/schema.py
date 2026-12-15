@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS versions (
   refreshed VARCHAR);
 CREATE TABLE IF NOT EXISTS delta_touched (version INTEGER, entity INTEGER);
 CREATE TABLE IF NOT EXISTS descriptions (entity INTEGER, version INTEGER, text VARCHAR);
+CREATE TABLE IF NOT EXISTS kb_meta (key VARCHAR PRIMARY KEY, value VARCHAR);
 """
 # Files created before the batch_id column existed: added on the first read-write open.
 MIGRATIONS = (

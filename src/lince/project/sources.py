@@ -8,6 +8,7 @@ from pathlib import Path
 
 from lince.core.text import sql_str
 from lince.kb.mapping import PredicateMap, canonical_sql, lang_ok, sql_values
+from lince.kb.schema import Config
 from lince.project.config import ConfigError, KbSource, ProjectConfig
 
 RDF_SYNTAXES = {
@@ -111,6 +112,16 @@ def _copy_sql_source(con, src: KbSource, triples: Path) -> None:
 def mapping_sql(cfg: ProjectConfig, triples: Path) -> str:
     """Source triples -> the (s, p, o, is_lit) relation the KB ingests (``kb.mapping``)."""
     return canonical_sql(predicate_map(cfg), f"read_parquet({sql_str(triples.as_posix())})")
+
+
+def kb_config(cfg: ProjectConfig) -> Config:
+    """The KB config of a project; ingest stores it in the KB (``kb_meta``)."""
+    return Config(
+        node_type=cfg.kb.entity_namespace,
+        edge_type=cfg.kb.relation_namespace,
+        description_predicates=cfg.predicates.description,
+        predicates=predicate_map(cfg),
+    )
 
 
 def predicate_map(cfg: ProjectConfig) -> PredicateMap:

@@ -28,6 +28,7 @@ from lince.project.sources import (
     description_literals,
     expand_files,
     file_id,
+    kb_config,
     mapping_sql,
     stage_triples,
 )
@@ -135,7 +136,7 @@ class Builder:
         self.manifest["refresh"] = {"version": at, "mode": "build", "full_version": at}
 
     def _kb_config(self) -> Config:
-        return Config(self.cfg.kb.entity_namespace, self.cfg.kb.relation_namespace)
+        return kb_config(self.cfg)
 
     def _kb(self, force: bool) -> KnowledgeBase:
         cfg, src = self.cfg, self.cfg.kb
