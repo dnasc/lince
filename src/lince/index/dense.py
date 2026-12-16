@@ -69,8 +69,8 @@ class Encoder:
             return np.zeros((0, self.dim), dtype=np.float32)
         if self._dim:
             v = _hash_encode(texts, self._dim)
-        elif self._m2v is not None:
-            v = np.asarray(self._m2v.encode(texts, batch_size=batch_size), dtype=np.float32)
+        elif self._m2v is not None:  # model2vec 0.12 ignores batch_size and warns
+            v = np.asarray(self._m2v.encode(texts), dtype=np.float32)
         else:
             v = self._st.encode(
                 texts, batch_size=batch_size, convert_to_numpy=True, normalize_embeddings=False

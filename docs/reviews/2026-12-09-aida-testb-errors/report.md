@@ -1,5 +1,9 @@
 # Error analysis: AIDA-CoNLL testb (ranker_p10_fast, Rust engine)
 
+Superseded for config D by [2026-12-16-config-d-errors](../2026-12-16-config-d-errors/report.md),
+which recomputes the categories and the confidence tables with committed code, on testa, KORE50
+and Reuters-128.
+
 Question: which errors does the two-stage ranker make on AIDA testb, and how many points would
 fixing each kind buy? Answer: place-vs-team metonymy (43.5% of errors, up to +5.7 pt) and popular
 wrong readings (19%) dominate; missing or pruned candidates are 16%. Status: done; the model it

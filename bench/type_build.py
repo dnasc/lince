@@ -17,7 +17,6 @@ byte-identical.
 from __future__ import annotations
 
 import argparse
-import fcntl
 import hashlib
 import json
 import resource
@@ -30,7 +29,7 @@ from pathlib import Path
 
 from worker_scale import memory_free
 
-from kb_lock import lock_path
+from kb_lock import hold, lock_path
 
 FILES = ("vocab.json", "indptr.npy", "indices.npy")
 
@@ -197,8 +196,7 @@ def main() -> None:
         "max_rss_gib": args.max_rss_gib,
         "runs": [],
     }
-    with args.lock.open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with hold(args.lock):
         for rows in map(int, args.rows.split(",")):
             work = args.work / str(rows)
             shutil.rmtree(work, ignore_errors=True)

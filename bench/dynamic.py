@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from kb_lock import hold, lock_path
 from lince.corpus.nif import read_nif
 from lince.graph.csr import global_pagerank
 from lince.kb.adapters import WD, WDT, WIKIDATA
@@ -45,14 +46,23 @@ def bfs_ms(dis, docs, graph):
     return round(float(np.percentile(out, 50)), 2)
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--lock", type=Path, default=lock_path(), help="KB lock, held for the run")
     ap.add_argument("kb")
     ap.add_argument("--n", type=int, default=10_000)
     ap.add_argument("--corpus", default="data/corpus/reuters128.ttl")
     ap.add_argument("--out", default="bench/results/dynamic_wd5m.json")
-    args = ap.parse_args()
+    return ap
 
+
+def main() -> None:
+    args = build_parser().parse_args()
+    with hold(args.lock):
+        measure(args)
+
+
+def measure(args) -> None:
     work = Path(".tmp/dyn")
     work.mkdir(parents=True, exist_ok=True)
     db = work / "kb.duckdb"
