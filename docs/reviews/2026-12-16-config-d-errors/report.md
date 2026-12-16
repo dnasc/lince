@@ -58,8 +58,7 @@ LINCE_DATA_ROOT=<main checkout> uv run python bench/error_split.py report .tmp/w
 Checks `collect` asserts: both models' argmax equals `Disambiguator.run` on every mention
 (mismatches [0, 0]), and the correct counts equal `bench/results/combo/eval.json` for D@0 and
 D@1 (testa 4313 / 4332, KORE50 83 / 80, Reuters-128 493 / 497). The collect run took under 10
-minutes under the KB lock. The script takes that lock itself (`--lock`); a wrapper holding it
-too would wait forever.
+minutes under the KB lock. The script takes that lock itself (`--lock`), so it needs no wrapper.
 
 ## Category definitions
 
