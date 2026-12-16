@@ -5,7 +5,7 @@
 
 No KB is needed: for each size a DuckDB file under ``--work`` gets a 4-ary class tree of
 ``--classes`` classes (each class typed by its parent, as a subclass table) and instances typed
-with a class and all its ancestors (DBpedia's ``instance_types_transitive``), about 5 rows per
+with a class and all its ancestors (DBpedia's ``instance_types_transitive``), about 5.7 rows per
 instance. One child per (size, build) runs ``old`` (the tuple-based build, kept
 here) or ``new`` (``build_type_index``) with DuckDB limited to ``--duckdb-memory``. The parent
 holds the KB lock, checks ``memory_pressure`` before each child and kills a child whose RSS

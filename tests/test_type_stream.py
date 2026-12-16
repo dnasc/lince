@@ -89,3 +89,16 @@ def test_toy_index_is_byte_identical(tmp_path):
         kb.close()
     assert_same_bytes(tmp_path / "old", tmp_path / "new")
     assert card["vocab"] > 3 and card["entities_with_types"] > 100
+
+
+def test_a_null_type_does_not_empty_the_vocabulary(tmp_path):
+    kb = synthetic_kb(tmp_path / "kb.duckdb")
+    try:
+        clean = build_type_index(kb, tmp_path / "clean")
+        kb.con.execute("INSERT INTO types VALUES (1, NULL)")
+        with_null = build_type_index(kb, tmp_path / "null")
+    finally:
+        kb.close()
+    assert clean["vocab"] > 0
+    assert_same_bytes(tmp_path / "clean", tmp_path / "null")
+    assert with_null["classes"] == clean["classes"]

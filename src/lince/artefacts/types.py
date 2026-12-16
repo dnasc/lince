@@ -85,12 +85,15 @@ class InstanceTypes:
 
         self.cur = kb.con.cursor()
         self.classes = [
-            r[0] for r in self.cur.execute("SELECT DISTINCT type FROM types").fetchall()
+            r[0]
+            for r in self.cur.execute(
+                "SELECT DISTINCT type FROM types WHERE type IS NOT NULL"
+            ).fetchall()
         ]
         parents: dict[str, list[str]] = {}
         for uri, typ in self.cur.execute(
             "SELECT e.uri, t.type FROM types t JOIN entities e ON e.id = t.entity "
-            "WHERE e.uri IN (SELECT DISTINCT type FROM types)"
+            "WHERE t.type IS NOT NULL AND e.uri IN (SELECT DISTINCT type FROM types)"
         ).fetchall():
             parents.setdefault(uri, []).append(typ)
         closure = ancestor_closure(parents, self.classes, hops)
