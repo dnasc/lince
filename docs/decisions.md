@@ -50,6 +50,31 @@ existed, had loads of 16 to 26 and walls from 53 to 275 s for one mode
 Reopen if: mapped runs need to match heap under memory pressure (a prewarm with `MADV_WILLNEED`, as
 `serve --mmap` does, was not measured here), or the default should follow free memory.
 
+## 2026-12-16: Under `LINCE_BATCH_ENGINE=auto` any failure to build the Rust engine falls back to Python
+
+Status: active
+
+Decision (#203): fallback, not refusal. `make_rust_engine` turns every exception from the engine
+build into the `ValueError` its callers already treat as "cannot be built": under `auto` the
+server (`Linker._snapshot`) and `lince annotate` (`open_engine`) switch to the Python
+`Disambiguator` and log why; under `rust` the server still answers 500 with the cause, and
+`annotate --engine rust` still refuses. `GET /health` reports `engine: "python"` and the cause in
+`engine_fallback`, prefixed with the exception type. Before, only `RuntimeError`, `OSError` and
+`KeyError` were converted.
+
+Evidence: with `models/ranker.cbm` deleted after the toy project's Python disambiguator had
+loaded it, the lazy build raised `_catboost.CatBoostError: Model file doesn't exist`, which no
+caller caught: every `POST /disambiguate` answered 500 and retried the build, while Python could
+have answered. `tests/test_single_rust.py::test_a_ranker_missing_at_the_lazy_build_falls_back_under_auto`
+fails on that traceback before the change; after it, the request answers 200 on Python and
+`/health` names `CatBoostError` and `ranker.cbm`. Refusal was rejected: `auto` already means
+"Rust when possible", the existing artefact checks fall back the same way, and a programming
+error in the build now shows in the log and in `/health` rather than as a 500 on every request.
+
+Reopen if: a build failure must not be masked under `auto` (e.g. an operator wants Rust or
+nothing; that is `LINCE_BATCH_ENGINE=rust`), or the fallback hides a defect that a test of the
+Rust build would otherwise catch.
+
 ## 2026-12-15: `lince annotate` stays as it is: on config D the engine takes 95% of the loop, table and Parquet 3%
 
 Status: active
