@@ -31,9 +31,9 @@ from lince.kb.schema import KEY_SQL
 from lince.kb.store import KnowledgeBase
 
 
-def write_aliases(b: Bounded, kb: KnowledgeBase, weight: float, path: str | Path) -> int:
+def write_aliases(b: Bounded, weight: float, path: str | Path) -> int:
     """Parquet (key, surface, uri, n): every label / alias of the KB with its pseudo-count."""
-    deg = kb.in_degree()
+    deg = b.kb.in_degree()
     w = weight * (1.0 + np.log1p(deg.astype(np.float64)))
     b.con.register("prior_deg", pa.table({"entity": np.arange(len(w), dtype=np.int32), "n": w}))
     b.stream("labels", "SELECT key, label, entity FROM labels")
@@ -94,18 +94,13 @@ def write_prior(b: Bounded, aliases: str | Path, corpus: Counter, path: str | Pa
 
 
 def _load(
-    b: Bounded,
-    kb: KnowledgeBase,
-    docs: Iterable[Document],
-    path: Path,
-    alias_weight: float,
-    aliases: Path,
+    b: Bounded, docs: Iterable[Document], path: Path, alias_weight: float, aliases: Path
 ) -> dict:
     cc = corpus_counts(docs)
     n = write_prior(b, aliases, cc, path)
     b.stream("entities", "SELECT id, uri FROM entities")
     rows = b.con.sql(pem_query(b.con, path, 0, "")).to_arrow_reader(BATCH)
-    cur = kb.con.cursor()
+    cur = b.kb.con.cursor()
     try:
         out = store_pem(cur, rows)
     finally:
@@ -130,8 +125,8 @@ def load_prior(
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with bounded(kb, memory_limit, path.parent) as b:
-        write_aliases(b, kb, alias_weight, b.root / "aliases.parquet")
-        return _load(b, kb, docs, path, alias_weight, b.root / "aliases.parquet")
+        write_aliases(b, alias_weight, b.root / "aliases.parquet")
+        return _load(b, docs, path, alias_weight, b.root / "aliases.parquet")
 
 
 def fold_priors(
@@ -141,8 +136,8 @@ def fold_priors(
     with bounded(kb, tmp_dir=path.parent) as b:
         aliases = path.with_name(f".{path.stem}_aliases.parquet")
         try:
-            write_aliases(b, kb, alias_weight, aliases)
+            write_aliases(b, alias_weight, aliases)
             for docs in doc_sets:
-                yield _load(b, kb, docs, path, alias_weight, aliases)
+                yield _load(b, docs, path, alias_weight, aliases)
         finally:
             aliases.unlink(missing_ok=True)

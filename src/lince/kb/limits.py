@@ -33,7 +33,7 @@ class Bounded:
     def __init__(
         self, kb: KnowledgeBase, memory_limit: str = MEMORY_LIMIT, tmp_dir: str | Path | None = None
     ):
-        self._kb = kb
+        self.kb = kb
         self._tmp = tempfile.TemporaryDirectory(dir=tmp_dir, prefix=".bounded")
         self.root = Path(self._tmp.name)
         self._cursors: list[duckdb.DuckDBPyConnection] = []
@@ -52,7 +52,7 @@ class Bounded:
 
     def stream(self, name: str, sql: str) -> None:
         """``name`` on this instance: one pass over ``sql`` run on the KB connection."""
-        cur = self._kb.con.cursor()
+        cur = self.kb.con.cursor()
         self._cursors.append(cur)
         self.con.register(name, cur.sql(sql).to_arrow_reader(BATCH))
 
