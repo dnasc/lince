@@ -189,6 +189,7 @@ def test_the_gate_fails_on_a_missing_kb_only_when_required(tmp_path, strict):
         "rust_deltas",
         "synth_accuracy",
         "synth_scale",
+        "type_build",
         "worker_scale",
     ],
 )

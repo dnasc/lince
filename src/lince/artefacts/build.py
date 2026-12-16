@@ -464,15 +464,16 @@ def build_type_index(
     Superclasses come from the same table (a class is an entity whose own types are its parents).
     The index feeds ``Settings.graph_extra=("tc",)`` (``tcoh_path``) and ``artefacts.types.TypeIndex``.
     """
-    from lince.artefacts.types import ancestor_closure, build_vocab, instance_types
+    from lince.artefacts.types import InstanceTypes, choose_vocab
 
     t0 = time.time()
     n, fp = kb.n_entities(), kb.fingerprint()
-    rows, parents, class_uris = instance_types(kb)
-    closure = ancestor_closure(parents, class_uris, hops)
-    vocab, indptr, indices = build_vocab(
-        rows, closure, n, size, min_count, max_frac, generic=frozenset()
-    )
+    inst = InstanceTypes(kb, hops)
+    try:
+        vocab = choose_vocab(*inst.counts(), size, min_count, max_frac)
+        indptr, indices = inst.csr(vocab, n)
+    finally:
+        inst.close()
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "vocab.json").write_text(json.dumps(vocab))
@@ -488,7 +489,7 @@ def build_type_index(
         "hops": hops,
         "min_count": min_count,
         "max_frac": max_frac,
-        "classes": len(class_uris),
+        "classes": len(inst.classes),
         "kb": {"path": kb.path, "fingerprint": fp},
         "seconds": round(time.time() - t0, 1),
         "created": _now(),
