@@ -27,6 +27,8 @@ from lince.kb.schema import (
 )
 
 if TYPE_CHECKING:
+    import pyarrow as pa
+
     from lince.kb.store import KnowledgeBase
 
 # What ingest stores for a given input. Bump it when that changes: the feature cache keys on it,
@@ -186,11 +188,10 @@ def build_graph(kb: KnowledgeBase, version: int, use_cache: bool = True) -> Grap
     return g
 
 
-def load_pem(
+def pem_query(
     c: duckdb.DuckDBPyConnection, parquet: str | Path, min_count: float, prefix: str
-) -> dict:
-    """Anchor statistics (mention, qid, count[, p]) as table ``pem``: see ``KnowledgeBase.load_pem``."""
-    t0 = time.time()
+) -> str:
+    """The rows of table ``pem`` from anchor statistics (mention, qid, count[, p]) and ``entities``."""
     cols = {
         r[0]
         for r in c.execute(
@@ -198,8 +199,7 @@ def load_pem(
         ).fetchall()
     }
     weight = "count" if "count" in cols else "p"
-    c.execute(f"""
-        CREATE OR REPLACE TABLE pem AS
+    return f"""
         WITH raw AS (
           SELECT mention, {KEY_SQL.format(col="mention")} AS key, {sql_str(prefix)} || qid AS uri,
                  CAST({weight} AS DOUBLE) AS w
@@ -215,7 +215,30 @@ def load_pem(
         )
         SELECT key, entity, count, count / sum(count) OVER (PARTITION BY key) AS p
         FROM agg ORDER BY key, p DESC
-    """)  # noqa: S608 (constants and sql_str literals)
+    """  # noqa: S608 (constants and sql_str literals)
+
+
+def load_pem(
+    c: duckdb.DuckDBPyConnection, parquet: str | Path, min_count: float, prefix: str
+) -> dict:
+    """Anchor statistics (mention, qid, count[, p]) as table ``pem``: see ``KnowledgeBase.load_pem``."""
+    t0 = time.time()
+    c.execute(f"CREATE OR REPLACE TABLE pem AS {pem_query(c, parquet, min_count, prefix)}")
+    return _index_pem(c, t0)
+
+
+def store_pem(c: duckdb.DuckDBPyConnection, rows: pa.RecordBatchReader) -> dict:
+    """Table ``pem`` from rows ``pem_query`` gave elsewhere, in their order."""
+    t0 = time.time()
+    c.register("_pem_rows", rows)
+    try:
+        c.execute("CREATE OR REPLACE TABLE pem AS SELECT * FROM _pem_rows")
+    finally:
+        c.unregister("_pem_rows")
+    return _index_pem(c, t0)
+
+
+def _index_pem(c: duckdb.DuckDBPyConnection, t0: float) -> dict:
     c.execute("CREATE INDEX IF NOT EXISTS idx_pem_key ON pem(key)")
     n, k = c.execute("SELECT count(*), count(DISTINCT key) FROM pem").fetchone()
     return {"pairs": n, "keys": k, "seconds": round(time.time() - t0, 1)}

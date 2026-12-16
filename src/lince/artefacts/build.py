@@ -469,15 +469,15 @@ def build_type_index(
 
     t0 = time.time()
     n, fp = kb.n_entities(), kb.fingerprint()
-    with bounded(kb):
-        inst = InstanceTypes(kb, hops)
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    with bounded(kb, tmp_dir=out) as b:
+        inst = InstanceTypes(b, hops)
         try:
             vocab = choose_vocab(*inst.counts(), size, min_count, max_frac)
             indptr, indices = inst.csr(vocab, n)
         finally:
             inst.close()
-    out = Path(out)
-    out.mkdir(parents=True, exist_ok=True)
     (out / "vocab.json").write_text(json.dumps(vocab))
     np.save(out / "indptr.npy", indptr)
     np.save(out / "indices.npy", indices)

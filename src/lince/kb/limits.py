@@ -1,10 +1,14 @@
-"""DuckDB memory and thread bounds for heavy steps on a shared KB connection."""
+"""DuckDB memory and thread bounds for heavy steps next to a live KB connection."""
 
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
+
+import duckdb
 
 if TYPE_CHECKING:
     from lince.kb.store import KnowledgeBase
@@ -13,26 +17,66 @@ if TYPE_CHECKING:
 # to a loaded KB; at 5M labels RSS ran up to 1.4 GiB over a 5GB limit (synth_scale.md, Prior).
 MEMORY_LIMIT = "4GB"
 THREADS = 2
+BATCH = 1 << 20
 
 
-def _midpoint(shown: str) -> str:
-    """DuckDB shows the limit truncated to one decimal ("2.7 GiB" for 3GB): restore the middle of
-    that step, so repeated save and restore does not shrink it."""
-    num, unit = shown.split()
-    return f"{float(num) + 0.05:.2f}{unit}" if unit != "bytes" else num
+class Bounded:
+    """A DuckDB instance of its own, with ``memory_limit``, ``THREADS`` and a spill directory, for
+    the joins, sorts and aggregates of a heavy step.
+
+    DuckDB keeps these settings per instance, not per connection: set on the KB connection they
+    throttled every serving connection during a refresh, and two overlapping steps restored each
+    other's values (#231). The KB file cannot be attached twice in one process, so KB tables reach
+    this instance as Arrow streams of plain scans, run on the KB connection.
+    """
+
+    def __init__(
+        self, kb: KnowledgeBase, memory_limit: str = MEMORY_LIMIT, tmp_dir: str | Path | None = None
+    ):
+        self._kb = kb
+        self._tmp = tempfile.TemporaryDirectory(dir=tmp_dir, prefix=".bounded")
+        self.root = Path(self._tmp.name)
+        self._cursors: list[duckdb.DuckDBPyConnection] = []
+        try:
+            self.con = duckdb.connect(
+                str(self.root / "work.duckdb"),
+                config={
+                    "memory_limit": memory_limit,
+                    "threads": THREADS,
+                    "temp_directory": str(self.root / "spill"),
+                },
+            )
+        except BaseException:
+            self._tmp.cleanup()
+            raise
+
+    def stream(self, name: str, sql: str) -> None:
+        """``name`` on this instance: one pass over ``sql`` run on the KB connection."""
+        cur = self._kb.con.cursor()
+        self._cursors.append(cur)
+        self.con.register(name, cur.sql(sql).to_arrow_reader(BATCH))
+
+    def copy(self, name: str, sql: str) -> None:
+        """Table ``name`` on this instance, filled from ``sql`` on the KB, for steps that read it
+        more than once."""
+        self.stream("_bounded_source", sql)
+        self.con.execute(f"CREATE TABLE {name} AS SELECT * FROM _bounded_source")  # noqa: S608 (constant names)
+        self.con.unregister("_bounded_source")
+
+    def close(self) -> None:
+        for c in self._cursors:
+            c.close()
+        self.con.close()
+        self._tmp.cleanup()
 
 
 @contextmanager
-def bounded(kb: KnowledgeBase, memory_limit: str = MEMORY_LIMIT) -> Iterator[None]:
-    """Run with ``memory_limit`` and ``THREADS`` set on the KB connection, then restore both."""
-    con = kb.con
-    old = con.execute(
-        "SELECT current_setting('memory_limit'), current_setting('threads')"
-    ).fetchall()[0]
-    con.execute("SET memory_limit = ?", [memory_limit])
-    con.execute(f"SET threads = {THREADS}")
+def bounded(
+    kb: KnowledgeBase, memory_limit: str = MEMORY_LIMIT, tmp_dir: str | Path | None = None
+) -> Iterator[Bounded]:
+    """A ``Bounded`` instance next to ``kb``, closed and removed on exit."""
+    b = Bounded(kb, memory_limit, tmp_dir)
     try:
-        yield
+        yield b
     finally:
-        con.execute("SET memory_limit = ?", [_midpoint(old[0])])
-        con.execute(f"SET threads = {int(old[1])}")
+        b.close()

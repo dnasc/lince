@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, ClassVar
 import numpy as np
 
 if TYPE_CHECKING:
-    from lince.kb.store import KnowledgeBase
+    from lince.kb.limits import Bounded
 
 # classes that say nothing about what a mention is (entity, abstract object, ...)
 GENERIC = frozenset(
@@ -67,7 +67,8 @@ def ancestor_closure(
 
 
 class InstanceTypes:
-    """The (instance, class or ancestor) pairs of the KB ``types`` table, joined in DuckDB.
+    """The (instance, class or ancestor) pairs of the KB ``types`` table, joined in DuckDB on the
+    ``Bounded`` instance ``b``, into which ``types`` and ``entities`` are copied.
 
     Only the classes and their parents come into Python (for ``ancestor_closure``); the instance
     rows (36M on DBpedia, over 7 GB as tuples) stay in DuckDB and the CSR arrives in Arrow batches.
@@ -80,10 +81,12 @@ class InstanceTypes:
         JOIN type_closure c ON c.type = t.type
         WHERE e.uri NOT IN (SELECT type FROM type_closure)"""
 
-    def __init__(self, kb: KnowledgeBase, hops: int = 4):
+    def __init__(self, b: Bounded, hops: int = 4):
         import pyarrow as pa
 
-        self.cur = kb.con.cursor()
+        b.copy("types", "SELECT entity, type FROM types")
+        b.copy("entities", "SELECT id, uri FROM entities")
+        self.cur = b.con.cursor()
         self.classes = [
             r[0]
             for r in self.cur.execute(

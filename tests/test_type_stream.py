@@ -104,7 +104,7 @@ def test_a_null_type_does_not_empty_the_vocabulary(tmp_path):
     assert with_null["classes"] == clean["classes"]
 
 
-def test_the_build_runs_bounded_and_restores_the_settings(tmp_path, monkeypatch):
+def test_the_build_runs_on_its_own_bounded_instance(tmp_path, monkeypatch):
     from lince.artefacts import types
 
     settings = "SELECT current_setting('memory_limit'), current_setting('threads')"
@@ -112,7 +112,9 @@ def test_the_build_runs_bounded_and_restores_the_settings(tmp_path, monkeypatch)
     counts = types.InstanceTypes.counts
 
     def spy(self):
-        seen.append(self.cur.execute(settings).fetchall()[0])
+        seen.append(
+            (self.cur.execute(settings).fetchall()[0], kb.con.execute(settings).fetchall()[0])
+        )
         return counts(self)
 
     monkeypatch.setattr(types.InstanceTypes, "counts", spy)
@@ -125,4 +127,5 @@ def test_the_build_runs_bounded_and_restores_the_settings(tmp_path, monkeypatch)
         after = kb.con.execute(settings).fetchall()[0]
     finally:
         kb.close()
-    assert seen == [("3.7 GiB", 2)] and after == before == ("5.5 GiB", 3)
+    assert seen == [(("3.7 GiB", 2), ("5.5 GiB", 3))] and after == before == ("5.5 GiB", 3)
+    assert not list((tmp_path / "out").glob(".bounded*"))
