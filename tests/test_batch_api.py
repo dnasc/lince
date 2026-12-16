@@ -147,7 +147,7 @@ def test_batch_equals_single_requests_with_errors_in_place(kb):
         "error": {"status": 400, "detail": "unclosed <entity> tag"},
     }
     want = singles(client, [t for k, t in enumerate(texts) if k != 2])
-    assert [{"kb_version": x["kb_version"], "entities": x["entities"]} for x in ok] == want
+    assert [{k: v for k, v in x.items() if k != "id"} for x in ok] == want
     assert ok[0]["entities"][1]["disambiguatedURL"] == R + "Berlin"
     named = batch(client, TEXTS[:1], ids=["a/1"]).json()["results"]
     assert named[0]["id"] == "a/1"

@@ -99,6 +99,17 @@ class BatchOut(BaseModel):
     results: list[DocOut | DocError]  # in input order
 
 
+BATCH_OPENAPI: dict[str, Any] = {
+    "response_model": BatchOut,
+    "response_model_exclude_unset": True,  # "warnings" only on the documents that have one
+    "responses": {
+        413: {
+            "description": "over LINCE_BATCH_MAX_DOCS, LINCE_BATCH_MAX_CHARS or LINCE_MAX_REQUEST_BYTES"
+        }
+    },
+}
+
+
 def _delta_spec(
     raw: bytes, ctype: str, batch_id: str | None, note: str, mode: str, refresh: bool
 ) -> tuple[DeltaSpec, bool]:
@@ -352,16 +363,7 @@ def create_app(
     )
     routes = _Routes(kb, dis, writable, serialize, refresher, batch_engine, limits)
     app.post("/disambiguate")(routes.disambiguate)
-    app.post(
-        "/disambiguate/batch",
-        response_model=BatchOut,
-        response_model_exclude_unset=True,
-        responses={
-            413: {
-                "description": "over LINCE_BATCH_MAX_DOCS, LINCE_BATCH_MAX_CHARS or LINCE_MAX_REQUEST_BYTES"
-            }
-        },
-    )(routes.disambiguate_batch)
+    app.post("/disambiguate/batch", **BATCH_OPENAPI)(routes.disambiguate_batch)
     app.post("/disambiguate/nif", response_class=Response, **NIF_OPENAPI)(routes.nif)
     app.post("/AGDISTIS")(routes.agdistis_compat)
     app.post("/kb/delta")(routes.delta)
