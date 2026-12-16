@@ -83,8 +83,9 @@ does not rank heap against mapped throughput. Mapped mode left startup peak RSS 
 linked mentions, so the alias part dominates). "Merge" stops when `load_prior` returns, before
 `build_prior` reloads the index. "Before" is `prior.py` as on main before #187 (a Python dict per
 alias). "After" is the DuckDB merge. 5M runs used `--duckdb-threads 2` and the DuckDB memory limit
-shown. 1M runs used DuckDB defaults. All runs had the 8 GiB RSS guard. Raw JSON is in
-[synth_scale_prior.json](synth_scale_prior.json).
+shown, except "4GB bound": no `--duckdb-*` flag, so the merge ran under the limit `load_prior`
+now sets itself (4GB, 2 threads). The other runs predate that bound; 1M runs used DuckDB defaults.
+All runs had the 8 GiB RSS guard. Raw JSON is in [synth_scale_prior.json](synth_scale_prior.json).
 
 | Workload | DuckDB limit | Code | Phase s | Peak RSS GiB | Merge s | Merge peak GiB |
 |---|---|---|---:|---:|---:|---:|
@@ -94,11 +95,13 @@ shown. 1M runs used DuckDB defaults. All runs had the 8 GiB RSS guard. Raw JSON 
 | 5M base | 5GB | after | 30.6, 20.0 | 6.43, 5.87 | 18.9 | 5.87 |
 | 5M base | 2GB | before | 128.6 | 4.80 | 124.9 | 4.80 |
 | 5M base | 2GB | after | 32.2 | 3.98 | 31.5 | 3.08 |
+| 5M base | 4GB bound (no flags) | after | 38.8 | 3.65 | 37.6 | 3.65 |
 
 The old merge varied a lot between identical runs at 5M: 60 and 256 s to completion, and a
 third run passed the 8 GiB guard after 9.9 s. Its peak is set by the Python dicts and does not
 follow the DuckDB limit. The DuckDB merge took 19 to 32 s and stays within the memory limit it
-is given: 3.08 GiB at a 2 GB limit, and 5.87 GiB at 5 GB, when DuckDB uses the budget. At 1M it
+is given: 3.08 GiB at a 2 GB limit, 3.65 GiB under the default 4GB bound, and 5.87 GiB at 5 GB,
+when DuckDB uses the budget. At 1M it
 took 1.5 to 2.3 s against 8.7 to 9.0 s, at 1.86 to 1.89 GiB against 2.98 to 2.99 GiB. Outputs
 match: `bench/prior_parity.py` found the same 2,500,795 (1M) and 12,501,055 (5M) prior rows and
 pem rows, no unmatched (key, URI) pair, no count or p beyond a relative 1e-12 (largest p

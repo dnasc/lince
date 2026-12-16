@@ -12,28 +12,37 @@ Status: active
 Question (#187): must the alias prior be built in Python dicts? Decided: no. `load_prior` writes
 the alias part (one row per label and entity, `labels.key` as the key) to Parquet with DuckDB.
 One query then merges it with the corpus counts and writes `prior.parquet`. Cross-fitting
-writes the alias file once and reuses it for every fold (`fold_priors`). Keys are `KEY_SQL`, which
-`label_key` must agree with (`core/text.py`). Ties for the representative surface of a key go to
-the smallest string instead of the first row fetched. `load_pem` keys by the same `KEY_SQL`, so a
-tie never changes the `pem` table.
+writes the alias file once and reuses it for every fold (`fold_priors`). Keys are `KEY_SQL`, the
+key `load_pem` stores and queries compute (`sql_key`). The dict merge keyed by `label_key`, which
+applies NFKD and so also folds compatibility characters: "ﬁsh" to "fish", "m²" to "m2", "Ⅻ" to
+"xii", fullwidth forms to ASCII, "™" to "tm". For labels and surfaces with those characters the
+new prior differs from the old one: they keep their own key, and a "™"-only surface is dropped.
+`KEY_SQL` is the right key, because lookup matches on it; under `label_key` such a group got one
+mention, which `load_pem` then re-keyed, so the other surfaces found no prior at all. Ties for
+the representative surface of a key go to the smallest string, compared on the summed count
+rounded to 1e-9 so a parallel sum cannot break a tie. `load_pem` keys by the same `KEY_SQL`, so a
+tie never changes the `pem` table. The merge runs under a DuckDB limit of 4GB and 2 threads
+(`lince prior --memory-limit`, also on the build and cross-fitting paths), then restores the
+connection's settings; DuckDB's default is 80% of RAM and every core.
 
-Evidence: `tests/test_prior.py` compares the output with the dict merge it replaced (kept in
-the test) on the toy KG with accents, punctuation-only surfaces, a URI outside the KB and alias
-weight 0. Counts agree to a relative 1e-12, the mention is one of the tied top surfaces, and
-`pem` sums to 1 per key. Mutants that flip the tie order, change the `log1p` weight or drop the
-empty-key filter fail it. On synthetic 1M and 5M KBs, `bench/prior_parity.py` finds the same
-prior and pem rows (largest p difference 5.7e-16) and the same mention for every key.
+Evidence: `tests/test_prior.py` compares the output with a dict merge keyed by `sql_key` (kept
+in the test) on the toy KG with accents, punctuation-only surfaces, a URI outside the KB, an exact
+tie, compatibility characters ("ﬁsh", "™") and alias weight 0. Counts agree to a relative 1e-12,
+the mention is the smallest of the tied top surfaces, and `pem` sums to 1 per key. Mutants that
+flip the tie order, change the `log1p` weight or drop the empty-key filter fail it. On synthetic
+1M and 5M KBs (ASCII labels, where both keys agree), `bench/prior_parity.py` finds the same prior
+and pem rows as the old code (largest p difference 5.7e-16) and the same mention for every key.
 `synth_scale.py prior` (bench/results/synth_scale.md, "Prior"):
 - 1M: 1.9 to 2.3 s and 1.86 to 1.89 GiB peak, against 8.8 to 9.0 s and 2.98 to 2.99 GiB.
 - 5M, DuckDB limit 2 GB: merge 31.5 s at 3.08 GiB, against 124.9 s at 4.80 GiB.
 - 5M, DuckDB limit 5 GB: 20 to 31 s, against 60 to 256 s for the old merge, with one old run
   stopped at the 8 GiB guard.
+- 5M with no flags (the 4GB, 2-thread default): merge 37.6 s, phase 38.8 s, 3.65 GiB peak.
 With a 5 GB limit the new merge peaked at 5.9 to 6.4 GiB. DuckDB fills the budget it is given,
-so the memory win holds only when the KB connection has a limit.
+which is why the merge sets its own. Wikidata5M (24M labels) under the default is unmeasured.
 
-Reopen if: `label_key` and `KEY_SQL` are found to disagree on a surface that matters. Also reopen
-if `lince prior` has to fit under a memory bound with no DuckDB limit on the KB connection
-(`lince prior` sets none; only `lince ingest --memory-limit` does).
+Reopen if: a 24M merge under the 4GB default passes about 6 GiB RSS or spills too slowly, or
+lookup stops keying by `KEY_SQL`.
 
 ## 2026-12-16: `lince annotate --mmap` maps the KB on request; the heap load stays the default
 

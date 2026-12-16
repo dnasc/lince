@@ -1,6 +1,6 @@
 {
  "code_before": "prior.py and training.py as on main: run 1 and the 1M and stopped 5M before runs of run 2 used a branch at 9b37f73, the 5M 2GB/5GB before runs main at 5317199",
- "code_after": "this branch",
+ "code_after": "this branch; 5000000-prior-after-default.json ran with the default bound of load_prior (4GB, 2 threads) and no --duckdb-* flag, the other after runs before that bound existed",
  "runs": [
   {
    "run": "run 1",
@@ -343,6 +343,56 @@
    "minimum_free_disk_bytes": 41768980480,
    "elapsed_s": 32.23955304099945,
    "peak_rss_bytes": 4278616064
+  },
+  {
+   "run": "run 2",
+   "file": "5000000-prior-after-default.json",
+   "prior": "12501055 pairs / 6500211 keys from 455 linked mentions + aliases (weight 0.1)",
+   "stats": {
+    "pairs": 12501055,
+    "keys": 6500211,
+    "seconds": 17.6,
+    "rows": 12501055,
+    "corpus_mentions": 455,
+    "alias_weight": 0.1
+   },
+   "merge_s": 37.63729295798112,
+   "merge_peak_rss_bytes": 3918741504,
+   "phase": "prior",
+   "params": {
+    "seed": 17,
+    "entities": 5000000,
+    "topics": 2048,
+    "alias_sizes": [
+     5
+    ],
+    "alias_overlap": 0.5,
+    "bare_rate": 0.7,
+    "popularity": 1.0,
+    "degree_correlation": 0.5,
+    "relations": [
+     [
+      "related",
+      2.1
+     ]
+    ],
+    "max_degree": 64,
+    "coherence": 0.7,
+    "nil_rate": 0.05,
+    "rare_rate": 0.2,
+    "docs_per_split": 120,
+    "mentions": 4
+   },
+   "variant": "base",
+   "duckdb_memory": null,
+   "duckdb_threads": null,
+   "duckdb_temp": null,
+   "max_rss_gib": 8.0,
+   "min_free_gib": 20.0,
+   "initial_free_disk_bytes": 50096283648,
+   "minimum_free_disk_bytes": 48713314304,
+   "elapsed_s": 38.76236066600541,
+   "peak_rss_bytes": 3918741504
   },
   {
    "run": "run 2",

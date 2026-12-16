@@ -1,4 +1,4 @@
-"""The DuckDB prior equals the dict merge it replaced (``reference_prior``), on the toy KG."""
+"""The DuckDB prior against a dict merge keyed like lookup (``reference_prior``), on the toy KG."""
 
 import math
 import shutil
@@ -9,8 +9,9 @@ import pyarrow.parquet as pq
 import pytest
 
 from lince.core.document import Document, Mention
-from lince.core.text import label_key
+from lince.core.text import label_key, sql_key
 from lince.corpus.format import read_corpus
+from lince.project import prior as prior_mod
 from lince.project.builder import build_project
 from lince.project.prior import corpus_counts, fold_priors, load_prior
 from lince.project.project import Project
@@ -21,7 +22,7 @@ EX = "http://example.org/kg/resource/"
 
 
 def reference_prior(kb, docs, weight: float) -> dict[str, tuple[set[str], dict[str, float]]]:
-    """key -> (surfaces with the largest summed count, {uri: count}): the merge before #187."""
+    """key -> (surfaces with the largest summed count, {uri: count}), keyed like lookup."""
     deg = kb.in_degree()
     rows = (
         kb.con.cursor()
@@ -35,7 +36,7 @@ def reference_prior(kb, docs, weight: float) -> dict[str, tuple[set[str], dict[s
     tot: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     for part in (aliases if weight > 0 else {}, dict(corpus_counts(docs))):
         for (surface, uri), n in part.items():
-            k = label_key(surface)
+            k = sql_key(surface)
             if k:
                 tot[k][uri] += n
                 freq[k][surface] += n
@@ -49,7 +50,7 @@ def reference_prior(kb, docs, weight: float) -> dict[str, tuple[set[str], dict[s
 def written(path) -> dict[str, tuple[str, dict[str, float]]]:
     out: dict[str, tuple[str, dict[str, float]]] = {}
     for r in pq.read_table(path).to_pylist():
-        k = label_key(r["mention"])
+        k = sql_key(r["mention"])
         mention, counts = out.setdefault(k, (r["mention"], {}))
         assert mention == r["mention"], f"two mentions for key {k!r}"
         counts[r["qid"]] = r["count"]
@@ -60,7 +61,7 @@ def assert_same(got, ref) -> None:
     assert got.keys() == ref.keys()
     for k, (mention, counts) in got.items():
         tops, want = ref[k]
-        assert mention in tops, (k, mention, tops)
+        assert mention == min(tops), (k, mention, tops)
         assert counts.keys() == want.keys(), k
         for uri, n in counts.items():
             assert n == pytest.approx(want[uri], rel=1e-12), (k, uri)
@@ -74,8 +75,9 @@ def project(tmp_path_factory) -> Project:
 
 
 def tricky_docs() -> list[Document]:
-    """Accents, punctuation-only surfaces, a URI outside the KB and case variants of one key."""
-    text = "São Paulo, sao paulo, SÃO-PAULO e ... e Atlântida."
+    """Accents, punctuation-only surfaces, a URI outside the KB, case variants of one key, an exact
+    tie between two surfaces and compatibility characters that ``label_key`` would fold."""
+    text = "São Paulo, sao paulo, SÃO-PAULO e ... e Atlântida. tie break, Tie-Break, ﬁsh, fish, ™."
     ms = [
         Mention(0, 9, "São Paulo", EX + "estado_sao_paulo"),
         Mention(11, 21, "sao paulo", EX + "estado_sao_paulo"),
@@ -83,6 +85,11 @@ def tricky_docs() -> list[Document]:
         Mention(35, 38, "...", EX + "estado_sao_paulo"),
         Mention(41, 50, "Atlântida", EX + "nao_existe"),
         Mention(41, 50, "Atlântida", None),
+        Mention(52, 61, "tie break", EX + "cidade_sao_paulo"),
+        Mention(63, 72, "Tie-Break", EX + "estado_sao_paulo"),
+        Mention(74, 78, "ﬁsh", EX + "estado_sao_paulo"),
+        Mention(80, 84, "fish", EX + "cidade_sao_paulo"),
+        Mention(86, 87, "™", EX + "estado_sao_paulo"),
     ]
     return [Document("t", text, ms)]
 
@@ -99,6 +106,11 @@ def test_prior_equals_the_dict_merge(project, tmp_path, weight):
         kb.close()
     got = written(tmp_path / "prior.parquet")
     assert_same(got, ref)
+    assert got["tiebreak"][0] == "Tie-Break" == min(ref["tiebreak"][0])
+    # label_key folds these into "fish" and "tm"; lookup (sql_key) keeps "ﬁsh" and drops "™".
+    assert label_key("ﬁsh") == "fish" and label_key("™") == "tm"
+    assert got["ﬁsh"][1].keys() == {EX + "estado_sao_paulo"}
+    assert got["fish"][1].keys() == {EX + "cidade_sao_paulo"} and "tm" not in got
     assert out["rows"] == sum(len(c) for _, c in got.values())
     assert out["corpus_mentions"] == sum(1 for d in docs for m in d.mentions if m.gold)
     assert len({k for k, *_ in pem}) == out["keys"] and len(pem) == out["pairs"]
@@ -133,3 +145,28 @@ def test_build_prior_gives_the_same_summary_twice(project, tmp_path):
     first = build_prior(proj, [train])
     again = build_prior(Project.open(root), [train])
     assert first["summary"] == again["summary"] and "linked mentions" in first["summary"]
+
+
+def test_the_merge_runs_bounded_and_restores_the_settings(project, tmp_path, monkeypatch):
+    seen = []
+    write_prior = prior_mod.write_prior
+
+    def spy(kb, *args):
+        seen.append(kb.con.execute(SETTINGS).fetchall()[0])
+        return write_prior(kb, *args)
+
+    monkeypatch.setattr(prior_mod, "write_prior", spy)
+    kb = project.kb(read_only=False, load_index=False)
+    try:
+        kb.con.execute("SET memory_limit = '3GB'")
+        kb.con.execute("SET threads = 3")
+        before = kb.con.execute(SETTINGS).fetchall()[0]
+        load_prior(kb, [], tmp_path / "prior.parquet", 0.1, "1GB")
+        load_prior(kb, [], tmp_path / "prior.parquet", 0.1, "1GB")
+        after = kb.con.execute(SETTINGS).fetchall()[0]
+    finally:
+        kb.close()
+    assert seen == [("953.6 MiB", 2)] * 2 and after == before == ("2.7 GiB", 3)
+
+
+SETTINGS = "SELECT current_setting('memory_limit'), current_setting('threads')"

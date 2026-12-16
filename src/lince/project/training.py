@@ -31,13 +31,16 @@ from lince.corpus.format import stats as corpus_stats
 from lince.kb.store import ALT, KnowledgeBase
 from lince.project.config import TrainConfig
 from lince.project.manifest import now
-from lince.project.prior import fold_priors, load_prior
+from lince.project.prior import MEMORY_LIMIT, fold_priors, load_prior
 from lince.project.project import Project, ProjectError, core_fingerprint
 from lince.ranking.disambiguate import Disambiguator, Settings, model_card_path
 
 
 def build_prior(
-    project: Project, corpora: list[str | Path], alias_weight: float | None = None
+    project: Project,
+    corpora: list[str | Path],
+    alias_weight: float | None = None,
+    memory_limit: str = MEMORY_LIMIT,
 ) -> dict:
     """Merge alias counts with the linked mentions of ``corpora`` into the project's ``pem`` table."""
     docs: list[Document] = []
@@ -51,7 +54,7 @@ def build_prior(
     aw = project.config.prior.alias_weight if alias_weight is None else alias_weight
     kb = project.kb(read_only=False, load_index=False)
     try:
-        out = load_prior(kb, docs, project.path("prior") / "prior.parquet", aw)
+        out = load_prior(kb, docs, project.path("prior") / "prior.parquet", aw, memory_limit)
         kb.load_index()  # writes the serving cache for the new fingerprint
         prior = project.manifest.record_prior(
             sources,
@@ -248,10 +251,8 @@ class _Trainer:
         if self.corpora.crossfit:
             tr = self._crossfit_rows(make, train_aug, stage)
         else:
-            x, y, g, _ = collect(make(), self.kb, train_aug, stage)
-            tr = (x, y, g)
-        xv, yv, gv, _ = collect(make(), self.kb, self.corpora.dev, stage)
-        return tr, (xv, yv, gv)
+            tr = collect(make(), self.kb, train_aug, stage)[:3]
+        return tr, collect(make(), self.kb, self.corpora.dev, stage)[:3]
 
     def _crossfit_rows(self, make, docs_train: list[Document], stage: str) -> Rows:
         project, kb, folds = self.project, self.kb, self.cfg.prior_folds
@@ -292,11 +293,10 @@ class _Trainer:
         rows = self.features(base, "cheap")
         _, ytr, gtr = rows[0]
         sizes = np.bincount(np.unique(gtr, return_inverse=True)[1]) if len(gtr) else np.zeros(1)
-        biggest = int(sizes.max(initial=0))
         want = (
             cfg.prune_max is not None
             or cfg.prune is True
-            or (cfg.prune == "auto" and biggest > cfg.prune_k)
+            or (cfg.prune == "auto" and int(sizes.max(initial=0)) > cfg.prune_k)
         )
         if not (want and ytr.sum() > 0):
             manifest.drop_model("prune")

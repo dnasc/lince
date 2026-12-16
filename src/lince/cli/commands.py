@@ -125,7 +125,7 @@ def prior(args) -> None:
     from lince.project.training import build_prior
 
     proj = Project.open(args.project_dir)
-    out = build_prior(proj, args.corpora, args.alias_weight)
+    out = build_prior(proj, args.corpora, args.alias_weight, args.memory_limit)
     report(out, f"prior in {proj.path('prior')}: {out['summary']}", args.json)
 
 
