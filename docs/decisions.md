@@ -5,6 +5,36 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-16: The alias prior is merged in DuckDB, keyed by `labels.key`
+
+Status: active
+
+Question (#187): must the alias prior be built in Python dicts? Decided: no. `load_prior` writes
+the alias part (one row per label and entity, `labels.key` as the key) to Parquet with DuckDB.
+One query then merges it with the corpus counts and writes `prior.parquet`. Cross-fitting
+writes the alias file once and reuses it for every fold (`fold_priors`). Keys are `KEY_SQL`, which
+`label_key` must agree with (`core/text.py`). Ties for the representative surface of a key go to
+the smallest string instead of the first row fetched. `load_pem` keys by the same `KEY_SQL`, so a
+tie never changes the `pem` table.
+
+Evidence: `tests/test_prior.py` compares the output with the dict merge it replaced (kept in
+the test) on the toy KG with accents, punctuation-only surfaces, a URI outside the KB and alias
+weight 0. Counts agree to a relative 1e-12, the mention is one of the tied top surfaces, and
+`pem` sums to 1 per key. Mutants that flip the tie order, change the `log1p` weight or drop the
+empty-key filter fail it. On synthetic 1M and 5M KBs, `bench/prior_parity.py` finds the same
+prior and pem rows (largest p difference 5.7e-16) and the same mention for every key.
+`synth_scale.py prior` (bench/results/synth_scale.md, "Prior"):
+- 1M: 1.9 to 2.3 s and 1.86 to 1.89 GiB peak, against 8.8 to 9.0 s and 2.98 to 2.99 GiB.
+- 5M, DuckDB limit 2 GB: merge 31.5 s at 3.08 GiB, against 124.9 s at 4.80 GiB.
+- 5M, DuckDB limit 5 GB: 20 to 31 s, against 60 to 256 s for the old merge, with one old run
+  stopped at the 8 GiB guard.
+With a 5 GB limit the new merge peaked at 5.9 to 6.4 GiB. DuckDB fills the budget it is given,
+so the memory win holds only when the KB connection has a limit.
+
+Reopen if: `label_key` and `KEY_SQL` are found to disagree on a surface that matters. Also reopen
+if `lince prior` has to fit under a memory bound with no DuckDB limit on the KB connection
+(`lince prior` sets none; only `lince ingest --memory-limit` does).
+
 ## 2026-12-16: `lince annotate --mmap` maps the KB on request; the heap load stays the default
 
 Status: active

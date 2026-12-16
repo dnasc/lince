@@ -8,8 +8,8 @@
 ``lince prior`` (``lince.project.prior``): every label and alias of an entity gets
 ``0.1 * (1 + log1p(in_degree))``, summed per normalised key. ``alias+train`` adds one count per
 linked mention of AIDA train, as ``lince prior DIR train.jsonl`` would. The prior is computed in
-DuckDB instead of ``prior.alias_counts`` (a Python dict over 24M labels would not fit next to the
-KB); the representative surface per key follows ``prior.merge``.
+DuckDB (a Python dict over 24M labels, as ``lince prior`` built before #187, would not fit next to the
+KB); the representative surface per key is the one with the largest summed count.
 
 The first call copies the KB and its graph CSR (whose fingerprint leaves the prior out); later
 calls reuse the copy and replace the prior. The in-memory index is rebuilt on the next load.

@@ -77,6 +77,33 @@ mapped 17,733 and 21,101. The heap-minus-mapped gap changes sign (+2,708, +224, 
 is smaller than the spread between two processes of one mode (up to 4,604 docs/s), so the table
 does not rank heap against mapped throughput. Mapped mode left startup peak RSS close to heap mode. A fresh process can still see files in the operating system's cache. Repeats within a process measure warm variability. All documents have four mentions, so they do not measure the many-mention per-document memory behavior in [#80](https://github.com/dnasc/lince/issues/80).
 
+### Prior (#187)
+
+`synth_scale.py prior` runs `lince prior` on the built project with the train split (455 to 460
+linked mentions, so the alias part dominates). "Merge" stops when `load_prior` returns, before
+`build_prior` reloads the index. "Before" is `prior.py` as on main before #187 (a Python dict per
+alias). "After" is the DuckDB merge. 5M runs used `--duckdb-threads 2` and the DuckDB memory limit
+shown. 1M runs used DuckDB defaults. All runs had the 8 GiB RSS guard. Raw JSON is in
+[synth_scale_prior.json](synth_scale_prior.json).
+
+| Workload | DuckDB limit | Code | Phase s | Peak RSS GiB | Merge s | Merge peak GiB |
+|---|---|---|---:|---:|---:|---:|
+| 1M base (2.50M alias pairs) | default | before | 8.75, 9.03 | 2.98, 2.99 | 8.72 | 2.99 |
+| 1M base | default | after | 2.29, 1.89 | 1.89, 1.86 | 1.51 | 1.86 |
+| 5M base (12.5M alias pairs) | 5GB | before | 60.4, 255.7, stopped | 6.59, 5.41, 8.01 at stop | 254.9 | 5.37 |
+| 5M base | 5GB | after | 30.6, 20.0 | 6.43, 5.87 | 18.9 | 5.87 |
+| 5M base | 2GB | before | 128.6 | 4.80 | 124.9 | 4.80 |
+| 5M base | 2GB | after | 32.2 | 3.98 | 31.5 | 3.08 |
+
+The old merge varied a lot between identical runs at 5M: 60 and 256 s to completion, and a
+third run passed the 8 GiB guard after 9.9 s. Its peak is set by the Python dicts and does not
+follow the DuckDB limit. The DuckDB merge took 19 to 32 s and stays within the memory limit it
+is given: 3.08 GiB at a 2 GB limit, and 5.87 GiB at 5 GB, when DuckDB uses the budget. At 1M it
+took 1.5 to 2.3 s against 8.7 to 9.0 s, at 1.86 to 1.89 GiB against 2.98 to 2.99 GiB. Outputs
+match: `bench/prior_parity.py` found the same 2,500,795 (1M) and 12,501,055 (5M) prior rows and
+pem rows, no unmatched (key, URI) pair, no count or p beyond a relative 1e-12 (largest p
+difference 5.7e-16), and the same representative mention for every key.
+
 ## Configured limits at 20M and 50M
 
 The 20M generator produced 19.69 GiB of N-Triples in 344.6 s at 0.06 GiB peak RSS. Its build used two DuckDB threads, a 5 GB DuckDB memory limit and a 30 GB spill cap (`--duckdb-temp 30GB`). The phase watchdog reserves 10 GiB of free space and stops at 8 GiB process peak RSS. These are bounds chosen for the run, not measured limits of this 16 GiB host.
