@@ -35,6 +35,11 @@ lince --project build/kg annotate docs.parquet out/   # batch: link pre-marked m
 lince serve --project build/kg --profile fast    # POST /disambiguate, /disambiguate/batch, /disambiguate/nif
 lince disambiguate --project build/kg --profile classic "<entity>Santos</entity> venceu."
 lince info build/kg                              # manifest summary + which profiles are ready
+
+# later: new triples without a rebuild (section 7; the toy runs it as make -C examples/toy_kg delta)
+lince --project build/kg delta --add new.nt --note "..."   # a new KB version, applied once
+lince refresh build/kg                           # extend dense, FastRP, types... to the new ids
+lince serve --project build/kg --profile fast    # (re)start: serve refuses until refresh ran
 ```
 
 `build` is incremental: each artefact records its parameters and the KB fingerprint in the
@@ -412,6 +417,36 @@ team-description rule. Trained project rankers use the flags when this artefact 
 refresh rechecks only the touched entities and publishes the new flags with the delta version.
 
 ## 7. Deltas, new entities and refreshing
+
+### Walkthrough: delta, refresh, serve
+
+On the toy project (`make -C examples/toy_kg all`, then `make -C examples/toy_kg delta`, which runs
+the first, fourth and a `disambiguate` of the two new entities):
+
+```bash
+lince --project build/toy delta --add kg/delta.nt --note "novo clube"
+#   {"version": 1, "batch_id": null, "duplicate": false, "added_triples": 6, "added_edges": 1, ...}
+lince serve --project build/toy --profile fast
+#   error: the KB has 288 entities but the dense vectors cover 287: run `lince refresh /.../build/toy` after a delta
+lince info build/toy
+#   "derived": {"kb_version": 1, "artefacts_version": 0, "current": false, ...}
+lince refresh build/toy          # incremental: only the touched entities
+lince serve --project build/toy --profile fast   # serves version 1, new entities included
+```
+
+A server that was already running keeps answering from its own artefacts: restart it after the
+refresh, or apply the delta through `POST /kb/delta` with `refresh=true` (below) instead.
+
+**Apply a delta once.** `lince delta` takes no batch id, so running it again with the same file
+applies it again as a new version: on the toy, a second `delta --add kg/delta.nt` made version 2
+with `"duplicate": false`. A delta is one transaction, either committed or not, so before retrying
+one whose outcome you did not see, compare `version` in `lince --project DIR stats` (or
+`derived.kb_version` in `lince info DIR`) with the version before the first attempt: if it moved,
+the delta is in. When retries are automatic, send the delta through `POST /kb/delta?batch_id=B`
+instead: a `batch_id` already in the version log is not applied again, and the retry answers
+`"duplicate": true` with the original version.
+
+### Reference
 
 * `lince --project DIR delta --add new.nt --remove old.nt` creates a new KB version in one
   transaction. New labels, types and edges are immediately visible to the `classic` profile and to the lookup
