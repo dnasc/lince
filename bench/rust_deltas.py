@@ -7,7 +7,6 @@ reads, at Wikidata5M size. Run: uv run python bench/rust_deltas.py [--entities 2
 """
 
 import argparse
-import fcntl
 import sys
 import tempfile
 import time
@@ -16,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
-from bench.kb_lock import lock_path  # noqa: E402
+from bench.kb_lock import hold, lock_path  # noqa: E402
 
 
 def t(fn, *a, n=1):
@@ -125,8 +124,7 @@ if __name__ == "__main__":
     a = build_parser().parse_args()
     scratch = ROOT / ".tmp"
     scratch.mkdir(exist_ok=True)
-    with a.lock.open("a") as lock, tempfile.TemporaryDirectory(dir=scratch) as d:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with hold(a.lock), tempfile.TemporaryDirectory(dir=scratch) as d:
         if not a.skip_toy:
             toy(Path(d))
         synthetic(Path(d), a.entities)

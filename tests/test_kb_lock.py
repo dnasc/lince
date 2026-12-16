@@ -210,7 +210,9 @@ def load_bench(name: str, monkeypatch):
 def test_every_kb_bench_holds_the_main_checkouts_lock(bench, monkeypatch, tmp_path):
     """Every bench with a ``__main__`` is a KB bench unless KB_FREE says why not."""
     source = (BENCH / f"{bench}.py").read_text()
-    assert re.search(r"hold\(\w+\.lock\)|flock\(lock, fcntl\.LOCK_EX\)", source)
+    # A bare flock opens a new file description and waits forever under an outer holder.
+    assert re.search(r"\bhold\(\w+\.lock\)", source)
+    assert "flock(" not in source
     module = load_bench(bench, monkeypatch)
     monkeypatch.delenv("LINCE_KB_LOCK", raising=False)
     (lock,) = [a for a in module.build_parser()._actions if a.dest == "lock"]

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
 import hashlib
 import json
 import os
@@ -31,7 +30,7 @@ from worker_scale import (
     worker_memory,
 )
 
-from kb_lock import lock_path
+from kb_lock import hold, lock_path
 from lince.artefacts.refresh import RefreshTarget, refresh_rows
 from lince.corpus.aida import read_aida
 from lince.kb.adapters import WIKIDATA
@@ -333,8 +332,7 @@ def main() -> None:
         raise RuntimeError("the benchmark needs AIDA testb documents")
     rows = []
     reference = None
-    with args.lock.open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with hold(args.lock):
         for workers in args.workers:
             row = {"workers": workers}
             rows.append(row)
