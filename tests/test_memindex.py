@@ -3,6 +3,9 @@
 import itertools
 import random
 
+import pytest
+
+from lince.index import memindex
 from lince.kb.store import ALT, LABEL, KnowledgeBase
 from tests.test_kb import ALT as ALT_P
 from tests.test_kb import BASE, TYPE, O, R, nt
@@ -193,3 +196,57 @@ def test_mmap_matches_ram(tmp_path):
     ids_ = np.arange(0, n, 3)
     assert np.array_equal(a.similarity(q, ids_), b.similarity(q, ids_))
     assert b.prewarm() >= 0
+
+
+TOKEN_QUERIES = [
+    "Paris",
+    "New York",
+    "saint louis",
+    "Lake City",
+    "City City",
+    "Nowhere",
+    "Nowhere Paris",
+    "???",
+]
+
+
+def lookups(index, monkeypatch, rust) -> dict:
+    monkeypatch.setattr(memindex, "_RUST", rust)
+    return {
+        (q, k): sorted(index.entities_with_tokens(q, k).tolist())
+        for q in TOKEN_QUERIES
+        for k in (LABEL, ALT, None)
+    }
+
+
+@pytest.mark.parametrize("delta", ["none", "added", "removed"])
+def test_python_token_lookup_matches_rust(tmp_path, monkeypatch, delta):
+    """The no-Rust path (no lince_core, or LINCE_NO_RUST=1) against the Rust kernel.
+
+    The kernel only runs without an overlay, so with a delta it reads the overlay folded in."""
+    import lince_core
+
+    kb, triples, rng = make_kb(tmp_path)
+    kb.load_index(cache=None)
+    labels = [t for t in triples if t[1] in (LABEL_P, ALT_P)]
+    if delta == "added":
+        add = [(R + f"N{i}", LABEL_P, "@" + " ".join(rng.sample(WORDS, 2))) for i in range(40)]
+        add += [(t[0], ALT_P, "@Lake City") for t in rng.sample(labels, 20)]
+        (tmp_path / "add.nt").write_text(nt(add), encoding="utf-8")
+        kb.apply_delta(added=[tmp_path / "add.nt"])
+    elif delta == "removed":
+        (tmp_path / "rem.nt").write_text(nt(rng.sample(labels, 60)), encoding="utf-8")
+        kb.apply_delta(added=[], removed=[tmp_path / "rem.nt"])
+    index = kb.index
+    assert index is not None
+    assert bool(index.overlay.labels) == (delta == "added")
+    assert bool(index.overlay.removed) == (delta == "removed")
+    python = lookups(index, monkeypatch, None)
+    rust = lookups(index.merged(), monkeypatch, lince_core)
+    assert python == rust
+    for (q, kind), got in python.items():
+        ref = set()
+        for k in [kind] if kind is not None else [LABEL, ALT]:
+            ref |= {e for e, _ in kb._sql_search_tokens([q], k, limit=10**6)[0]}
+        assert set(got) == ref, (q, kind)
+    assert sum(map(len, python.values())) > 100
