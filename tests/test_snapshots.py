@@ -564,7 +564,7 @@ options:
                 "annotate": """\
 usage: lince annotate [-h] [--batch-size BATCH_SIZE] [--threads THREADS]
                       [--partition-rows PARTITION_ROWS] [--resume] [--engine {auto,rust,python}]
-                      [--model-dir MODEL_DIR] [--no-text]
+                      [--model-dir MODEL_DIR] [--no-text] [--mmap]
                       input output_dir
 
 positional arguments:
@@ -585,6 +585,8 @@ options:
   --model-dir MODEL_DIR
                         local model2vec directory (Rust engine with a dense stage)
   --no-text             leave the document text out of the output
+  --mmap                memory-map index, graph and dense files instead of loading them (same
+                        predictions, a fraction of the memory; use it next to a served KB)
 """,
                 "refresh": """\
 usage: lince refresh [-h] [--compact] [--full] [--full-threshold FULL_THRESHOLD] project_dir
