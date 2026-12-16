@@ -175,7 +175,7 @@ def mapped_kbs(monkeypatch) -> list[bool]:
 
     def kb(self, *a, **kw):
         k = real_kb(self, *a, **kw)
-        modes.append(k.mmap and isinstance(k.index.key_hash, np.memmap))
+        modes.append(k.mmap and isinstance(getattr(k.index, "key_hash", None), np.memmap))
         return k
 
     monkeypatch.setattr(Project, "kb", kb)
