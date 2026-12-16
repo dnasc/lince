@@ -31,7 +31,7 @@ from lince.corpus.format import stats as corpus_stats
 from lince.kb.store import ALT, KnowledgeBase
 from lince.project.config import TrainConfig
 from lince.project.manifest import now
-from lince.project.prior import load_prior
+from lince.project.prior import fold_priors, load_prior
 from lince.project.project import Project, ProjectError, core_fingerprint
 from lince.ranking.disambiguate import Disambiguator, Settings, model_card_path
 
@@ -263,11 +263,11 @@ class _Trainer:
         for s in project.manifest.prior_sources():
             if s["sha256"] != self.corpora.train_sha:
                 others += read_corpus(s["path"])
-        parts = []
-        for f in range(folds):
-            held = {d.id for d in self.corpora.train[f::folds]}
-            rest = [d for d in self.corpora.train if d.id not in held]
-            load_prior(kb, others + rest, project.path("prior") / "fold.parquet", aw)
+        parts, train = [], self.corpora.train
+        helds = [{d.id for d in train[f::folds]} for f in range(folds)]
+        fold_docs = (others + [d for d in train if d.id not in h] for h in helds)
+        fold_path = project.path("prior") / "fold.parquet"
+        for held, _ in zip(helds, fold_priors(kb, fold_docs, fold_path, aw), strict=True):
             kb.load_index(cache=None)
             parts.append(collect(make(), kb, [d for d in docs_train if d.id in held], stage))
         kb.load_pem(project.path("prior") / "prior.parquet", prefix="")  # full prior for dev
