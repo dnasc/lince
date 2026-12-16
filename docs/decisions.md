@@ -22,7 +22,9 @@ threads). `mmap_ballast` is mapped with 4 900 MiB of random bytes held by helper
 heap-minus-mapped peak footprint of #207), so the system has as much free memory as in a heap
 run. Mode order is rotated between rounds. The URI digests are equal in all nine runs per
 corpus, and `tests/test_annotate.py` checks Python and Rust predictions with and without
-`--mmap`. Values are per round.
+`--mmap`. That test's Rust run has no dense stage (the toy project has no local model2vec
+encoder), so a mapped dense stage under Rust is covered only by the bench digests. Values are
+per round.
 
 | corpus | KB | lowest free memory | wall s | user CPU s | sys CPU s | major faults | peak footprint |
 |---|---|---|---|---|---|---|---|
@@ -36,9 +38,12 @@ corpus, and `tests/test_annotate.py` checks Python and Rust predictions with and
 Measured: the engine does the same work in every mode (user CPU within 2%). At equal free
 memory, about 32%, the mapped KB was slower in every pair: 12 and 10% on testb (rounds 0 and
 2) and 14 and 16% on the synthetic corpus (rounds 0 and 1). In the other round of each corpus,
-heap had 56 to 58% free and the gap was 28% and 64%. The
-cost shows as major page faults, 1.3 to 1.6 M against 55 to 69 k, and sys CPU, 40 to 47 against
-25 to 26 s: under pressure the OS drops mapped pages and reads them again. Without the
+heap had 56 to 58% free and the gap was 28% and 64%. The lowest free memory was matched in
+those pairs, but the mean ran 6 to 10 points lower with the ballast (35 to 41% against 42 to
+50%), which biases against mmap: 10 to 16% is an upper bound. The cost shows as major page
+faults and sys CPU: on the synthetic corpus 1.3 to 1.6 M faults against 55 to 69 k and 40 to 47
+s against 25 to 26 s, on testb 242 to 380 k faults against 12 to 21 k. Under pressure the OS
+drops mapped pages and reads them again. Without the
 ballast, the mapped run left 64 to 74% free and was as fast as heap or faster (synthetic 53 to
 56 s against heap's 72 to 78 s at 33% free, and 53 s at 56% free). Heap itself slowed by
 about 40% between 56% and 33% free. The host was shared: the mean one-minute load average was
