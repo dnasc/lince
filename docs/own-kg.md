@@ -453,18 +453,26 @@ lince serve --project build/toy --profile fast   # serves version 1, new entitie
 A server that was already running keeps answering from its own artefacts: restart it after the
 refresh, or apply the delta through `POST /kb/delta` with `refresh=true` (below) instead.
 
-**Apply a delta once.** `lince delta` takes no batch id, so running it again with the same file
-applies it again as a new version: on the toy, a second `delta --add kg/delta.nt` made version 2
-with `"duplicate": false`. A delta is one transaction, either committed or not, so before retrying
-one whose outcome you did not see, compare `version` in `lince --project DIR stats` (or
-`derived.kb_version` in `lince info DIR`) with the version before the first attempt: if it moved,
-the delta is in. When retries are automatic, send the delta through `POST /kb/delta?batch_id=B`
-instead: a `batch_id` already in the version log is not applied again, and the retry's job
+**Apply a delta once.** Give the delta a batch id and a retry is safe: the id is stored in the
+version log, and a batch already there is not applied again.
+
+```bash
+lince --project build/toy delta --add kg/delta.nt --note "novo clube" --batch-id club-1
+#   {"version": 1, "batch_id": "club-1", "duplicate": false, "added_triples": 6, ...}
+lince --project build/toy delta --add kg/delta.nt --note "novo clube" --batch-id club-1
+#   {"version": 1, "batch_id": "club-1", "duplicate": true}     no new version, nothing applied
+```
+
+Without `--batch-id`, running it again with the same file applies it again as a new version (on
+the toy, version 2 with `"duplicate": false`). A delta is one transaction, either committed or
+not, so without an id, before retrying one whose outcome you did not see, compare `version` in
+`lince --project DIR stats` with the version before the first attempt: if it moved, the delta is
+in. Over HTTP the same id goes in `POST /kb/delta?batch_id=B`, and the retry's job
 (`GET /kb/jobs/{id}`) finishes with `"duplicate": true` and the original version.
 
 ### Reference
 
-* `lince --project DIR delta --add new.nt --remove old.nt` creates a new KB version in one
+* `lince --project DIR delta --add new.nt --remove old.nt [--batch-id B]` creates a new KB version in one
   transaction. New labels, types and edges are immediately visible to the `classic` profile and to the lookup
   index (overlay on the snapshot); `compact` folds them into the CSR.
 * The `fast` profile also reads **static, per-entity-id artefacts** (dense vectors, FastRP, graph aux, the
