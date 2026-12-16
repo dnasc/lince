@@ -1,10 +1,12 @@
 """The KB lock fixture's rules, on a lock file in tmp_path (never the real one)."""
 
 import fcntl
-import importlib
+import importlib.util
 import os
+import re
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -179,22 +181,36 @@ def test_the_gate_fails_on_a_missing_kb_only_when_required(tmp_path, strict):
         assert f"real-KB tests not run (1x): {missing}" in out.stdout
 
 
-@pytest.mark.parametrize(
-    "bench",
-    [
-        "adaptive_prune",
-        "combo_eval",
-        "nt_ingest",
-        "refresh_worker_memory",
-        "rust_deltas",
-        "synth_accuracy",
-        "synth_scale",
-        "worker_scale",
-    ],
-)
-def test_every_kb_bench_defaults_its_lock_to_the_main_checkouts(bench, monkeypatch, tmp_path):
-    monkeypatch.syspath_prepend(str(ROOT / "bench"))
-    module = importlib.import_module(bench)
+BENCH = ROOT / "bench"
+KB_FREE = {
+    "load_test": "an HTTP client; the server it drives loads the KB and holds the lock",
+    "prune_width": "fits from the feature cache (.tmp/featcache) and reads model cards only",
+    "serving_limits": "the toy project, in a temporary directory",
+    "synth": "writes a synthetic graph and corpus",
+    "token_df_drift": "a 2400-triple synthetic KB in a temporary directory",
+}
+BENCHES = sorted(p.stem for p in BENCH.glob("*.py") if '__name__ == "__main__"' in p.read_text())
+
+
+def test_every_kb_free_bench_exists():
+    assert set(KB_FREE) <= set(BENCHES)
+
+
+def load_bench(name: str, monkeypatch):
+    monkeypatch.syspath_prepend(str(BENCH))
+    spec = importlib.util.spec_from_file_location(f"bench_under_test_{name}", BENCH / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("bench", [b for b in BENCHES if b not in KB_FREE])
+def test_every_kb_bench_holds_the_main_checkouts_lock(bench, monkeypatch, tmp_path):
+    """Every bench with a ``__main__`` is a KB bench unless KB_FREE says why not."""
+    source = (BENCH / f"{bench}.py").read_text()
+    assert re.search(r"hold\(\w+\.lock\)|flock\(lock, fcntl\.LOCK_EX\)", source)
+    module = load_bench(bench, monkeypatch)
     monkeypatch.delenv("LINCE_KB_LOCK", raising=False)
     (lock,) = [a for a in module.build_parser()._actions if a.dest == "lock"]
     assert lock.default == bench_lock.lock_path()
@@ -202,3 +218,52 @@ def test_every_kb_bench_defaults_its_lock_to_the_main_checkouts(bench, monkeypat
     monkeypatch.setenv("LINCE_KB_LOCK", str(tmp_path / "kb.lock"))
     (lock,) = [a for a in module.build_parser()._actions if a.dest == "lock"]
     assert lock.default == tmp_path / "kb.lock"
+
+
+def test_hold_takes_a_free_lock(tmp_path):
+    lock = tmp_path / "sub" / "kb.lock"
+    with bench_lock.hold(lock), lock.open("a") as other, pytest.raises(BlockingIOError):
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_hold_waits_for_another_holder(tmp_path):
+    lock = tmp_path / "kb.lock"
+    entered = threading.Event()
+
+    def bench() -> None:
+        with bench_lock.hold(lock):
+            entered.set()
+
+    with subprocess.Popen(
+        [sys.executable, "-c", HOLD, str(lock)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as holder:
+        assert holder.stdout is not None and holder.stdout.readline() == "held\n"
+        waiter = threading.Thread(target=bench)
+        waiter.start()
+        assert not entered.wait(1)
+        holder.communicate("")
+    waiter.join(10)
+    assert entered.is_set()
+
+
+HOLD_UNDER = """
+import fcntl, subprocess, sys
+f = open(sys.argv[1], "a")
+fcntl.flock(f, fcntl.LOCK_EX)
+child = "from pathlib import Path; from bench import kb_lock\\nwith kb_lock.hold(Path(%r)): print('in')"
+sys.exit(subprocess.run([sys.executable, "-c", child % sys.argv[1]], timeout=20).returncode)
+"""
+
+
+def test_hold_under_a_wrapper_holding_the_lock_does_not_wait(tmp_path):
+    out = subprocess.run(
+        [sys.executable, "-c", HOLD_UNDER, str(tmp_path / "kb.lock")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert out.stdout == "in\n", out.stderr
