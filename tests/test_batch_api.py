@@ -147,7 +147,7 @@ def test_batch_equals_single_requests_with_errors_in_place(kb):
         "error": {"status": 400, "detail": "unclosed <entity> tag"},
     }
     want = singles(client, [t for k, t in enumerate(texts) if k != 2])
-    assert [{"kb_version": x["kb_version"], "entities": x["entities"]} for x in ok] == want
+    assert [{k: v for k, v in x.items() if k != "id"} for x in ok] == want
     assert ok[0]["entities"][1]["disambiguatedURL"] == R + "Berlin"
     named = batch(client, TEXTS[:1], ids=["a/1"]).json()["results"]
     assert named[0]["id"] == "a/1"
@@ -474,3 +474,21 @@ def test_versioned_engine_builds_once_for_concurrent_callers(tmp_path):
         gate.set()
         got = {f.result()[1] for f in futs}
     assert len(builds) == 1 and len(got) == 1
+
+
+def test_a_document_without_marks_or_mentions_gets_a_warning(kb):
+    client = TestClient(create_app(kb, writable=False))
+    bare = client.post("/disambiguate", json={"text": "Berlin is big."}).json()
+    assert bare["entities"] == [] and "no <entity>…</entity> marks" in bare["warnings"][0]
+    empty = client.post("/disambiguate", json={"text": "Berlin is big.", "mentions": []}).json()
+    assert empty == {"kb_version": 0, "entities": []}
+    marked = client.post("/disambiguate", json={"text": "<entity>Berlin</entity>."}).json()
+    assert "warnings" not in marked
+    docs = [
+        {"text": "Berlin."},
+        {"text": "Berlin.", "mentions": []},
+        {"text": "<entity>Xyzzy Qwv</entity>"},
+    ]
+    results = client.post("/disambiguate/batch", json={"documents": docs}).json()["results"]
+    assert ["warnings" in r for r in results] == [True, False, False]
+    assert results[2]["entities"][0]["disambiguatedURL"] is None  # NIL stays in the answer
