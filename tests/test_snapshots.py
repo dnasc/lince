@@ -342,6 +342,10 @@ as result items. Schema errors return 422 for the request, and batch limits retu
                         "type": "array",
                         "title": "Entities",
                     },
+                    "warnings": {
+                        "anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}],
+                        "title": "Warnings",
+                    },
                 },
                 "type": "object",
                 "required": ["id", "kb_version", "entities"],
