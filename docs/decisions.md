@@ -1907,3 +1907,20 @@ threads under a 5 GB cap the DuckDB ingest runs out of memory and the Rust path 
 
 Reopen if: a KB built with `parser="rust"` differs from the DuckDB one, or the Rust path is to
 become the default (then `PARSE_NT`'s callers in deltas and `stage_triples` move too).
+
+## 2026-12-16: Config D's out-of-domain gap is recall on Reuters-128 and short documents on KORE50, not NER tags
+
+Status: active
+
+Finding (#216): on Reuters-128, 10.66 of the 20.03 error points are golds that never reach the
+ranker (testa: 1.11); with the gold scored, D ranks it wrong in 10.5% of mentions against 6.9% on
+testa. KORE50 loses 17.02 points to recall and ranks 30.3% wrong. The share of mean |SHAP| per
+feature group moves by at most 1.5 points except `gnn_coh` on KORE50 (+4.4), which alone decides
+28 of KORE50's 71 ranking errors (seeds summed) against 80 of testa's 641; KORE50's golds have
+1-2 sd less collective support (`ppr`, `gnn_coh_w`). Hiding every NER tag on testa costs 0.32
+points, so the tag-free OOD input is not the cause. Evidence:
+`docs/spikes/2026-12-16-config-d-ood-transfer.md`, `bench/results/ood_shift/report.md`
+(`bench/ood_shift.py`). Follow-ups #237 (short training windows) and #238 (company-suffix retry).
+
+Reopen if: a change to candidate generation or the prior moves Reuters-128's recall misses, or a
+model other than config D becomes the default.
