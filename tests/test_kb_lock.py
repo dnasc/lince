@@ -184,6 +184,7 @@ def test_the_gate_fails_on_a_missing_kb_only_when_required(tmp_path, strict):
 BENCH = ROOT / "bench"
 KB_FREE = {
     "load_test": "an HTTP client; the server it drives loads the KB and holds the lock",
+    "prior_parity": "compares two pairs of Parquet files written by synth_scale prior",
     "prune_width": "fits from the feature cache (.tmp/featcache) and reads model cards only",
     "serving_limits": "the toy project, in a temporary directory",
     "synth": "writes a synthetic graph and corpus",
