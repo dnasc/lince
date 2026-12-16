@@ -109,3 +109,34 @@ def test_health_reports_the_engine_and_flips_when_a_build_fails_under_auto(kb): 
 def test_health_without_an_engine_is_python(kb):  # noqa: F811
     body = TestClient(create_app(kb, writable=False)).get("/health").json()
     assert (body["engine"], body["engine_fallback"]) == ("python", None)
+
+
+def test_a_ranker_missing_at_the_lazy_build_falls_back_under_auto(toy, tmp_path):  # noqa: F811
+    pytest.importorskip("lince_core")
+    from lince.project.project import Project
+
+    root = tmp_path / "p"
+    shutil.copytree(toy.root, root)
+    proj = Project.open(root)
+    store = proj.kb()
+    dis = proj.disambiguator(store, "fast")
+    auto = project_batch_engine(proj, store, "fast", dis.s, AnnotationEnv(batch_engine="auto"))
+    rust = project_batch_engine(proj, store, "fast", dis.s, AnnotationEnv(batch_engine="rust"))
+    dis.warm()
+    (root / "models" / "ranker.cbm").unlink()  # Python holds the model; the Rust build reads it
+    client = TestClient(create_app(store, writable=False, disambiguator=dis, batch_engine=auto))
+    r = client.post("/disambiguate", json={"text": TEXTS[0]})
+    assert r.status_code == 200 and r.json()["entities"]
+    health = client.get("/health").json()
+    assert health["engine"] == "python"
+    assert "ranker.cbm" in health["engine_fallback"]
+    forced = create_app(
+        store,
+        writable=False,
+        disambiguator=dis,
+        batch_engine=rust,
+        limits=AnnotationEnv(batch_engine="rust"),
+    )
+    r = TestClient(forced).post("/disambiguate", json={"text": TEXTS[0]})
+    assert r.status_code == 500 and "ranker.cbm" in r.json()["detail"]
+    store.close()
