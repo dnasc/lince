@@ -10,23 +10,29 @@ Open work never lives here; it lives in issues.
 Status: active
 
 Question (#190): does `build_type_index` fit in 16 GB on the full DBpedia KB (36.4M `types`
-rows)? Decided: yes, now that it streams. `InstanceTypes` (`artefacts/types.py`) keeps only the
+rows)? Decided: yes on a synthetic table of that size; no real DBpedia build was measured.
+`InstanceTypes` (`artefacts/types.py`) keeps only the
 class hierarchy in Python (classes and their parents, a few thousand rows), registers the
 ancestor closure as a DuckDB table and joins it with `types` in SQL. Class counts come from one
 `GROUP BY`, and the CSR is filled from Arrow batches of (entity, vocabulary index) sorted by
 entity. The old build fetched every row as a tuple, then built a second list and a set.
-`choose_vocab` picks the vocabulary in both paths, so the rule is unchanged.
+`choose_vocab` picks the vocabulary in both paths, so the rule is unchanged. The step runs
+under `kb.limits.bounded` (moved there from `project/prior.py`): DuckDB 4GB and 2 threads on the
+KB connection, restored afterwards. A `NULL` in `types.type` is ignored; before, it made the
+instance filter's `NOT IN` match nothing and emptied the vocabulary.
 
 Evidence: `tests/test_type_stream.py` compares `vocab.json`, `indptr.npy` and `indices.npy` byte
 for byte with the tuple-based build (kept in the test) on the toy KB and on a synthetic KB with a
 cyclic class hierarchy, a class typed as an instance of another class, untyped entities and a type
 that is not an entity, under four vocabulary settings (size, min count, max fraction, hops).
 Mutants that widen the index dtype, drop the instance filter or reverse the index order fail it.
-`bench/type_build.py` (results in `bench/results/type_build.json`, branch head `14b064e`) builds
-a synthetic `types` table with no KB: 760 classes in a 4-ary tree, instances typed with a class
-and all its ancestors, about 5.7 rows per instance. DuckDB is limited to 3GB and each build runs
-in its own child, stopped at 6 GiB RSS or 15% free memory. Both builds wrote identical files at
-every size.
+Other tests check the bound during the build, the restored settings, and a `NULL` type.
+`bench/type_build.py` builds a synthetic `types` table with no KB: 760 classes in a 4-ary tree,
+instances typed with a class and all its ancestors, about 5.7 rows per instance. Each build runs
+in its own child, stopped at 6 GiB RSS or 15% free memory. The table below
+(`bench/results/type_build.json`) ran the code of PR #232 at `936291a`, before the bound, with
+every DuckDB connection capped at 3GB by the bench (`--duckdb-memory 3GB`). Both builds wrote
+identical files at every size.
 
 | `types` rows | instances | old s | old peak GiB | new s | new peak GiB |
 |---:|---:|---:|---:|---:|---:|
@@ -36,9 +42,12 @@ every size.
 
 The old build at 41.3M rows did not reach the guard (5.18 GiB) but took 511 s with free memory
 down to 29%. It used less memory there than at 11.5M, so it was probably paging. The new build's
-peak follows the DuckDB limit and the CSR arrays (7.2M entities, int16 indices).
+peak follows the DuckDB limit and the CSR arrays (7.2M entities, int16 indices). The shipped
+code at `f9591a2` (its own 4GB bound, no bench cap) at 41.3M rows: 14.7 s, 4.14 GiB peak, the same
+digest (`bench/results/type_build_bounded.json`).
 
-Reopen if: a real DBpedia build (`lince build` with types) passes 4 GiB on this step, or the
+Reopen if: a real DBpedia build (`lince build` with types; unmeasured, the numbers above are
+synthetic) passes about 5 GiB on this step, or the
 refresh path needs the full set of rows: `fine_type_rows` in `artefacts/build.py` still fetches
 tuples, and every row when a refreshed entity is itself a class (#230).
 
