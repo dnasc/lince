@@ -155,6 +155,10 @@ def annotate(args) -> None:
 
     if not args.project:
         raise SystemExit("error: annotate needs --project DIR")
+    if args.mmap:
+        from lince.index.dense import set_mmap
+
+        set_mmap(True)
     res = annotate_corpus(
         args.project,
         args.input,

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 import pytest
@@ -10,6 +11,7 @@ from lince.cli.main import main
 from lince.core.document import Document, Mention
 from lince.corpus.format import read_corpus, write_corpus, write_parquet
 from lince.engines.annotate import annotate_corpus, open_engine, output_schema
+from lince.index import dense
 from lince.project.builder import build_project
 from lince.project.project import Project, ProjectError
 from lince.project.training import build_prior, train_project
@@ -165,24 +167,54 @@ def test_unlabelled_input_and_cli(project, tmp_path, capsys):
     assert any(m["uri"] for r in rows for m in r["mentions"])
 
 
-def test_rust_engine_matches_python(tmp_path_factory):
+def mapped_kbs(monkeypatch) -> list[bool]:
+    """Turn the process-wide mmap default off (restored after the test); record each KB's mode."""
+    monkeypatch.setattr(dense, "_MMAP_DEFAULT", None)
+    modes: list[bool] = []
+    real_kb = Project.kb
+
+    def kb(self, *a, **kw):
+        k = real_kb(self, *a, **kw)
+        modes.append(k.mmap and isinstance(k.index.key_hash, np.memmap))
+        return k
+
+    monkeypatch.setattr(Project, "kb", kb)
+    return modes
+
+
+def test_mmap_cli_maps_the_kb_and_predicts_the_same(project, tmp_path, monkeypatch, capsys):
+    modes = mapped_kbs(monkeypatch)
+    args = ["--project", str(project.root), "annotate", str(TEST)]
+    main([*args, str(tmp_path / "heap"), "--threads", "2"])
+    main([*args, str(tmp_path / "mmap"), "--threads", "2", "--mmap"])
+    assert modes == [False, True] and dense.mmap_default()
+    assert "docs/s (python engine)" in capsys.readouterr().out
+    heap, mapped = predictions(tmp_path / "heap"), predictions(tmp_path / "mmap")
+    assert len(heap) == 50 and flat(heap) == flat(mapped)
+
+
+def test_rust_engine_matches_python(tmp_path_factory, monkeypatch):
     pytest.importorskip("lince_core")
     proj = toy_project(tmp_path_factory.mktemp("annot_nd"), no_dense=True)
+    modes = mapped_kbs(monkeypatch)
     out = {}
-    for engine in ("rust", "python"):
+    for engine, mapped in (("rust", False), ("python", False), ("rust_mmap", True)):
+        dense.set_mmap(mapped)
         res = annotate_corpus(
             proj,
             TEST,
             tmp_path_factory.mktemp(engine),
-            engine=engine,
+            engine=engine.removesuffix("_mmap"),
             batch_size=16,
             threads=2,
             log=quiet,
         )
-        assert res["engine"] == engine
+        assert res["engine"] == engine.removesuffix("_mmap")
         out[engine] = res["output"]
+    dense.set_mmap(False)
+    assert modes == [False, False, True]
     rust, py = predictions(out["rust"]), predictions(out["python"])
-    assert flat(rust) == flat(py)
+    assert flat(rust) == flat(py) == flat(predictions(out["rust_mmap"]))
     assert all(m["n_candidates"] is None for r in rust for m in r["mentions"])
     # the engine serves a KB with a delta: auto stays on Rust and matches Python on the new version
     kb = proj.kb(read_only=False)
