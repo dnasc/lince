@@ -5,6 +5,87 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-16: `lince annotate --mmap` maps the KB on request; the heap load stays the default
+
+Status: active
+
+Question (#208): should `lince annotate` memory-map the KB as `serve --mmap` does, and is it
+slower when it does? Decided: `--mmap` (or `LINCE_MMAP=1`) maps the index, CSR and dense vectors;
+the default stays the heap load. Use `--mmap` when the 6 GiB heap load would not fit beside
+other processes, such as a served KB, where AGENTS.md keeps a second process under 4 GiB. On an
+otherwise idle machine, use either one.
+
+Evidence: `bench/annotate_cost.py --modes heap,mmap_ballast,mmap --rounds 3` (results in
+`bench/results/annotate_mmap.json`), base `9b37f73` with this change uncommitted, KB
+`data/kb/wd5m.duckdb`, card `ranker_combo_D_s0`, Rust engine, `annotate` defaults (batch 256, 10
+threads). `mmap_ballast` is mapped with 4 900 MiB of random bytes held by helper processes (the
+heap-minus-mapped peak footprint of #207), so the system has as much free memory as in a heap
+run. Mode order is rotated between rounds. The URI digests are equal in all nine runs per
+corpus, and `tests/test_annotate.py` checks Python and Rust predictions with and without
+`--mmap`. That test's Rust run has no dense stage (the toy project has no local model2vec
+encoder), so a mapped dense stage under Rust is covered only by the bench digests. Values are
+per round.
+
+| corpus | KB | lowest free memory | wall s | user CPU s | sys CPU s | major faults | peak footprint |
+|---|---|---|---|---|---|---|---|
+| AIDA testb x100 (23 100 docs) | heap | 31, 58, 33% | 35.0, 30.0, 30.3 | 194, 197, 193 | 6.8, 4.2, 6.4 | 21k, 12k, 21k | 6.0 GiB |
+| same | mmap + ballast | 31, 32, 33% | 39.2, 38.5, 33.4 | 197, 197, 192 | 8.9, 8.8, 5.8 | 290k, 380k, 242k | 1.1 GiB |
+| same | mmap | 69, 66, 72% | 32.6, 31.8, 28.0 | 194, 194, 192 | 3.1, 3.1, 2.3 | 94k, 37k, 83k | 1.2 GiB |
+| synthetic, 200 000 short docs | heap | 33, 33, 56% | 77.9, 71.8, 53.1 | 388, 383, 381 | 26.4, 24.7, 8.1 | 69k, 55k, 61k | 5.8 GiB |
+| same | mmap + ballast | 32, 33, 32% | 89.1, 83.0, 87.0 | 388, 388, 383 | 40.4, 45.2, 46.7 | 1.64M, 1.27M, 1.59M | 1.0 GiB |
+| same | mmap | 70, 74, 64% | 55.8, 52.9, 54.9 | 386, 386, 385 | 5.3, 6.6, 6.9 | 108k, 339k, 243k | 1.0 GiB |
+
+Measured: the engine does the same work in every mode (user CPU within 2%). At equal free
+memory, about 32%, the mapped KB was slower in every pair: 12 and 10% on testb (rounds 0 and
+2) and 14 and 16% on the synthetic corpus (rounds 0 and 1). In the other round of each corpus,
+heap had 56 to 58% free and the gap was 28% and 64%. The lowest free memory was matched in
+those pairs, but the mean ran 6 to 10 points lower with the ballast (35 to 41% against 42 to
+50%), which biases against mmap: 10 to 16% is an upper bound. The cost shows as major page
+faults and sys CPU: on the synthetic corpus 1.3 to 1.6 M faults against 55 to 69 k and 40 to 47
+s against 25 to 26 s, on testb 242 to 380 k faults against 12 to 21 k. Under pressure the OS
+drops mapped pages and reads them again. Without the
+ballast, the mapped run left 64 to 74% free and was as fast as heap or faster (synthetic 53 to
+56 s against heap's 72 to 78 s at 33% free, and 53 s at 56% free). Heap itself slowed by
+about 40% between 56% and 33% free. The host was shared: the mean one-minute load average was
+14 to 23 on 10 cores (`mean_load_1m`), which is why wall times are compared within a round and
+next to CPU seconds. An earlier run of the same comparison, before the CPU and load columns
+existed, had loads of 16 to 26 and walls from 53 to 275 s for one mode
+(`bench/results/annotate_mmap_contended.json`). It is not used for the numbers above.
+
+Reopen if: mapped runs need to match heap under memory pressure (a prewarm with `MADV_WILLNEED`, as
+`serve --mmap` does, was not measured here), or the default should follow free memory.
+
+## 2026-12-16: The gated cross-encoder second stage is not adopted over config D
+
+Status: active
+
+Decision (#7): no gated cross-encoder on top of config D. The `quality` profile
+(`RerankingDisambiguator`, opt-in per project, default off) stays as it is, and no threshold or
+weight for config D is recorded for it.
+
+Evidence: the rule was posted before the run
+(https://github.com/dnasc/lince/issues/7#issuecomment-7768381321). Adopt only if the mean testa
+gain over D seeds 0 and 1 is at least +0.30 pt and the pooled KORE50 + Reuters-128 gain is not
+negative. The cross-encoder is `data/kb/rerank/minilm6b`, fine-tuned on AIDA train by the code
+of 2026-12-08 with no teacher; its exact command is not recorded (provenance in the results). The
+grid (gate share of testa mentions by top score x weight) chose share 10% and `w` 0.5, which
+fails both conditions:
+- testa: +0.22;
+- pooled OOD: -0.39 (KORE50 +2.83, Reuters-128 -1.13).
+
+testb, reported once: +0.19. Throughput on testb fell from 45.6 to 5.25 docs/s.
+`experiments/gated_rerank/results.md`, `bench/gated_rerank.py`. The headroom was there: #213
+counts +2.81 pt of rerankable testa errors under that cut
+(`docs/reviews/2026-12-16-config-d-errors/report.md`). This cross-encoder recovers under a tenth
+of it.
+
+An LLM reranker was out of scope (it sends text to an outside service and costs money). This
+result alone does not show that one would clear the rule; it would face the same testa bar.
+
+Reopen if: a cross-encoder trained on D's own candidates (not team_yeti's) or a larger local
+model clears +0.30 on testa without losing OOD, or the gated path's per-document description
+lookup is made cheap enough that a smaller gain is worth it.
+
 ## 2026-12-16: Under `LINCE_BATCH_ENGINE=auto` any failure to build the Rust engine falls back to Python
 
 Status: active

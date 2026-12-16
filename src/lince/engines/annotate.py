@@ -36,6 +36,7 @@ from lince.corpus.format import (
     corpus_fingerprint,
     iter_corpus,
 )
+from lince.index.dense import mmap_default
 from lince.project.project import Project, ProjectError
 
 PRED_MENTION = pa.struct(
@@ -295,7 +296,7 @@ def annotate_corpus(  # noqa: PLR0915
     (out / "_annotate.json").write_text(json.dumps(meta, indent=1))
 
     schema = output_schema(include_text)
-    kb = proj.kb(read_only=True, load_index=True)
+    kb = proj.kb(read_only=True, mmap=mmap_default())
     try:
         eng = open_engine(proj, kb, profile, threads, engine, model_dir, log)
     except BaseException:
