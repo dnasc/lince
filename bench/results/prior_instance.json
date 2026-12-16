@@ -1,0 +1,54 @@
+{
+ "workload": "synth_scale.py prior, 1M base (2.50M alias pairs), no --duckdb flags, 8 GiB guard",
+ "runs": {
+  "main": {
+   "code": "b0206b9 (bounded() on the KB connection)",
+   "merge_s": 2.9499866670230404,
+   "merge_peak_rss_bytes": 1971519488,
+   "elapsed_s": 3.4995852920110337,
+   "peak_rss_bytes": 2157740032,
+   "stats": {
+    "pairs": 2500795,
+    "keys": 1300159,
+    "seconds": 1.2,
+    "rows": 2500795,
+    "corpus_mentions": 460,
+    "alias_weight": 0.1
+   },
+   "prior": "2500795 pairs / 1300159 keys from 460 linked mentions + aliases (weight 0.1)"
+  },
+  "instance": {
+   "code": "514f15f (own DuckDB instance)",
+   "merge_s": 2.4481415419722907,
+   "merge_peak_rss_bytes": 2033238016,
+   "elapsed_s": 2.732986750022974,
+   "peak_rss_bytes": 2143961088,
+   "stats": {
+    "pairs": 2500795,
+    "keys": 1300159,
+    "seconds": 0.3,
+    "rows": 2500795,
+    "corpus_mentions": 460,
+    "alias_weight": 0.1
+   },
+   "prior": "2500795 pairs / 1300159 keys from 460 linked mentions + aliases (weight 0.1)"
+  }
+ },
+ "parity": {
+  "prior_rows": [
+   2500795,
+   2500795
+  ],
+  "pem_rows": [
+   2500795,
+   2500795
+  ],
+  "prior_unmatched": 0,
+  "prior_count_diff": 0,
+  "keys_with_other_mention": 0,
+  "pem_unmatched": 0,
+  "pem_diff": 0,
+  "pem_max_rel_diff_p": 5.136476529422906e-16,
+  "equal": true
+ }
+}

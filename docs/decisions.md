@@ -5,9 +5,47 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-16: Bounded DuckDB steps run on an instance of their own, not on the KB connection
+
+Status: active (amends the two entries below on where the 4GB, 2-thread bound applies)
+
+Question (#231): may the prior merge and the fine-type build bound DuckDB by setting
+`memory_limit` and `threads` on the KB connection and restoring them? Decided: no. DuckDB keeps
+both settings per instance, so during the step every connection to the KB, serving included,
+ran with 4GB and 2 threads; two overlapping steps restored each other's saved values; and the
+restore was approximate ("3GB" reads back as "2.7 GiB"). `kb.limits.Bounded` now opens a
+file-backed DuckDB instance in a temporary directory with its own limit, 2 threads and a spill
+directory, and the joins, sorts and aggregates run there. The KB file cannot be attached by a
+second instance in the same process (DuckDB refuses: "Unique file handle conflict"), so KB
+tables arrive as Arrow streams of plain scans run on the KB connection. Nothing is set on the KB
+connection, so there is nothing to restore. The prior's `pem` rows are computed on the bounded
+instance (`ingest.pem_query`) and streamed into the KB (`ingest.store_pem`).
+
+One step stays on the KB instance: `CREATE INDEX idx_pem_key`. An ART index build cannot spill: on
+3M keys under a 100MB limit DuckDB 2.0.1 fails with "failed to pin block", so a limit on it only
+turns a large index into an error. Measured outside the gate, it took 1.05 GiB over the process
+baseline for 12.5M synthetic string keys (the `pem` size of the 5M synthetic KB); Wikidata5M's 24M keys are unmeasured.
+
+Evidence: `tests/test_kb_limits.py` checks that the KB connection and a second cursor keep their
+own settings while a bounded instance runs, that an exception leaves no files and closes the
+instance, and that overlapping and concurrent instances keep their own limits.
+`tests/test_type_stream.py` and `tests/test_prior.py` read the settings inside the build from both
+sides: on the code before this change the KB connection saw `('3.7 GiB', 2)`, now its own
+`('5.5 GiB', 3)`. `tests/test_prior.py` also compares the `pem` table with `KnowledgeBase.load_pem`
+on the same Parquet (p to a relative 1e-12, a parallel sum). Benchmarks, each holding the KB lock:
+- `bench/type_build.py --rows 36000000 --builds new` (41.3M rows): 13.1 s, 4.24 GiB peak, the same
+  digest as before (`bench/results/type_build_instance.json`; 14.7 s, 4.14 GiB on the KB connection).
+- `synth_scale.py prior` at 1M (2.50M alias pairs): merge 2.45 s at 1.89 GiB against 2.95 s at
+  1.84 GiB on main; `bench/prior_parity.py` finds the same 2,500,795 prior and pem rows, largest p
+  difference 5.1e-16 (`bench/results/prior_instance.json`).
+
+Reopen if: DuckDB gains per-connection memory or thread limits, or allows a second instance to
+read the KB file, or the `pem` index build at 24M keys passes about 3 GiB.
+
 ## 2026-12-16: The fine-type index is built by streaming a DuckDB join, not from row tuples
 
-Status: active
+Status: active (the bound is amended by 2026-12-16 "Bounded DuckDB steps run on an instance of
+their own, not on the KB connection")
 
 Question (#190): does `build_type_index` fit in 16 GB on the full DBpedia KB (36.4M `types`
 rows)? Decided: yes on a synthetic table of that size; no real DBpedia build was measured.
@@ -53,7 +91,8 @@ tuples, and every row when a refreshed entity is itself a class (#230).
 
 ## 2026-12-16: The alias prior is merged in DuckDB, keyed by `labels.key`
 
-Status: active
+Status: active (the bound is amended by 2026-12-16 "Bounded DuckDB steps run on an instance of
+their own, not on the KB connection")
 
 Question (#187): must the alias prior be built in Python dicts? Decided: no. `load_prior` writes
 the alias part (one row per label and entity, `labels.key` as the key) to Parquet with DuckDB.
