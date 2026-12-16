@@ -16,7 +16,9 @@ them. It fails unless every model's argmax equals ``Disambiguator.run`` (and, wi
 unless the correct counts equal that file). ``report`` needs no KB and prints every table of
 docs/reviews/2026-12-09-kore50-errors/report.md. ``whatif`` scores candidate-setting variants with
 the unchanged models. ``collect`` and ``whatif`` hold the KB (about 5 GB): run one at a time.
-Paths are relative to the repository root, whatever the working directory.
+Paths are relative to the repository root (``LINCE_DATA_ROOT`` when set), whatever the working
+directory. ``report`` also prints the error categories (``category``) and the top-score decile and
+gate tables of docs/reviews/2026-12-16-config-d-errors/report.md.
 """
 
 from __future__ import annotations
@@ -106,6 +108,19 @@ def descriptions(qids: set[str], path: str = "data/kb/descriptions.parquet") -> 
 
 def words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2 and w not in STOP}
+
+
+def score_adjacent(doc, mi: int, gap: int = 12) -> bool:
+    """A neighbouring mention with only a short run holding a digit between them, as in a results
+    row ("Leeds 2 Chelsea 1"). AIDA texts carry no line breaks, so this stands in for "same line"."""
+    ms = sorted(doc.mentions, key=lambda m: m.start)
+    k = next(i for i, m in enumerate(ms) if m is doc.mentions[mi])
+    for a, b in ((k - 1, k), (k, k + 1)):
+        if a >= 0 and b < len(ms):
+            between = doc.text[ms[a].end : ms[b].start]
+            if len(between) <= gap and re.search(r"\d", between):
+                return True
+    return False
 
 
 def _private_labels(dis: Disambiguator, doc) -> dict[int, str]:
@@ -230,6 +245,9 @@ class Collector:
                 "pruned_by_s1": [qid(uris[e]) for e in by_s1 if e not in set(kept[mi])],
                 "pred": [t[mi] for t in tops],
                 "cands": cands,
+                "start": m.start,
+                "score_adj": score_adjacent(doc, mi),
+                "cand_coarse": {qid(uris[e]): kb.COARSE[int(self.coarse[e])] for e in kept[mi]},
             }
             if g >= 0 and g not in pool:
                 rec |= self.probe(labels[mi], m.surface, g)
@@ -326,6 +344,7 @@ def collect(args) -> None:
             r["gold_desc"] = desc.get(r["gold"] or "", "")[:160]
             r["pred_title"] = tmap.get(r["pred"][0] or "")
             r["pred_desc"] = desc.get(r["pred"][0] or "", "")[:160]
+            r["cand_desc"] = {c[0]: desc.get(c[0], "")[:160] for c in r["cands"]}
         with gzip.open(out / f"{name}.jsonl.gz", "wt", encoding="utf-8") as f:
             for r in rs:
                 f.write(json.dumps(r) + "\n")
@@ -481,6 +500,199 @@ def simulate(recs: list[dict], rule: str, p: float, m: int) -> tuple[int, int]:
     return fix, brk
 
 
+TEAM = re.compile(r"\b(team|club|squad|f\.c\.)\b", re.IGNORECASE)
+CATEGORIES = (
+    "no_candidate",
+    "pruned",
+    "coref",
+    "team_vs_team",
+    "metonymy",
+    "type_mismatch",
+    "popular",
+    "other",
+)
+# Config D's top scores sit around 0.5 to 8 (testa), unlike the 2026-12-09 model's -6 to 7, so the
+# top-score gate is cut at shares of the mentions; margins are differences and keep absolute cuts.
+SHARES = (0.05, 0.1, 0.15, 0.2, 0.3, 0.4)
+MARGINS = (0.25, 0.5, 1.0, 2.0, 3.0)
+
+
+def is_team(desc: str | None, coarse: str | None) -> bool:
+    """A sports team or club by its description; people ("football player") are excluded by type."""
+    return coarse != "PER" and bool(TEAM.search(desc or ""))
+
+
+def coref_fix(r: dict, doc_recs: list[dict], m: int) -> bool:
+    """An earlier mention whose tokens strictly contain this one's was linked to this gold."""
+    toks = set(norm(r["surface"]))
+    return any(
+        o["start"] < r["start"] and toks < set(norm(o["surface"])) and o["pred"][m] == r["gold"]
+        for o in doc_recs
+    )
+
+
+def category(r: dict, m: int, doc_recs: list[dict]) -> str | None:
+    """The error category under model ``m`` (None when right). First match wins, in the order of
+    ``CATEGORIES``; the rules follow docs/reviews/2026-12-09-aida-testb-errors, except metonymy,
+    which needs a team on one side and a place on the other, not any LOC vs ORG pair."""
+    b = bucket(r, m)
+    if b == "correct":
+        return None
+    if b == "recall_nocand":
+        return "no_candidate"
+    if b == "recall_pruned":
+        return "pruned"
+    if coref_fix(r, doc_recs, m):
+        return "coref"
+    pred = r["pred"][m]
+    gc, pc = r["gold_coarse"], r["cand_coarse"].get(pred)
+    gt, pt = is_team(r["gold_desc"], gc), is_team(r["cand_desc"].get(pred), pc)
+    if gt and pt:
+        return "team_vs_team"
+    if gt != pt and (pc if gt else gc) == "LOC":
+        return "metonymy"
+    if gc and pc and "NONE" not in (gc, pc) and gc != pc:
+        return "type_mismatch"
+    cs = {c[0]: c for c in r["cands"]}
+    g, p = cs[r["gold"]], cs[pred]
+    if field(p, "prior") >= 2 * max(field(g, "prior"), 1e-9) or (
+        field(p, "log_pagerank") >= field(g, "log_pagerank") + 1
+    ):
+        return "popular"
+    return "other"
+
+
+def top_score(r: dict, m: int) -> float:
+    """-inf with no scored candidate; the tables leave such mentions out."""
+    return max((float(c[1][m]) for c in r["cands"]), default=float("-inf"))
+
+
+def margin(r: dict, m: int) -> float:
+    """Top minus second score: infinite for a single candidate, -inf with none."""
+    s = sorted((float(c[1][m]) for c in r["cands"]), reverse=True)
+    return float("-inf") if not s else (s[0] - s[1] if len(s) > 1 else float("inf"))
+
+
+def by_doc(recs: list[dict]) -> dict[str, list[dict]]:
+    out = collections.defaultdict(list)
+    for r in recs:
+        out[r["doc"]].append(r)
+    return out
+
+
+def category_table(recs: list[dict]) -> str:
+    """Errors per category and model, the points fixing them would buy, and for model 0 how many
+    have a top-two margin below 1 (a gate of #7) and a results-row pattern (#214)."""
+    n, nmod = len(recs), len(recs[0]["pred"])
+    docs = by_doc(recs)
+    cats = [[category(r, m, docs[r["doc"]]) for r in recs] for m in range(nmod)]
+    errs = [sum(c is not None for c in cm) for cm in cats]
+    rows = []
+    for name in (*CATEGORIES, "total"):
+        k = [sum(c is not None and (name == "total" or c == name) for c in cm) for cm in cats]
+        mine = [r for r, c in zip(recs, cats[0], strict=True) if c and name in ("total", c)]
+        low = sum(margin(r, 0) < 1 for r in mine if r["cands"])
+        rows.append(
+            [
+                name,
+                *k,
+                f"{statistics.mean(100 * a / max(e, 1) for a, e in zip(k, errs, strict=True)):.1f}%",
+                f"+{statistics.mean(100 * a / n for a in k):.2f}",
+                low,
+                sum(r.get("score_adj", False) for r in mine),
+            ]
+        )
+    head = [
+        "category",
+        *(f"errors m{m}" for m in range(nmod)),
+        "% of errors (mean)",
+        "max gain pt (mean)",
+        "margin < 1 (m0)",
+        "results row (m0)",
+    ]
+    return table(rows, head)
+
+
+def decile_table(recs: list[dict], m: int = 0) -> str:
+    """Accuracy by decile of the top score; "rerankable" errors have the gold among the scored
+    candidates, the only ones a second stage over the same list can fix."""
+    scored = sorted((r for r in recs if r["cands"]), key=lambda r: top_score(r, m))
+    rows = []
+    for k, part in enumerate(np.array_split(np.arange(len(scored)), 10), 1):
+        rs = [scored[i] for i in part]
+        if not rs:
+            continue
+        ok = sum(r["pred"][m] == r["gold"] for r in rs)
+        rows.append(
+            [
+                k,
+                f"[{top_score(rs[0], m):.2f}, {top_score(rs[-1], m):.2f}]",
+                len(rs),
+                f"{ok / len(rs):.3f}",
+                len(rs) - ok,
+                sum(bucket(r, m) == "ranking" for r in rs),
+            ]
+        )
+    return table(rows, ["decile", "top score", "n", "accuracy", "errors", "rerankable"])
+
+
+def share_cuts(recs: list[dict], m: int, shares=SHARES) -> list[tuple[str, float]]:
+    """Top-score thresholds that put each share of the scored mentions below them."""
+    s = sorted(top_score(r, m) for r in recs if r["cands"])
+    return [(f"{q:.0%} (t {s[int(q * len(s))]:.2f})", s[int(q * len(s))]) for q in shares]
+
+
+def gate_table(recs: list[dict], m: int, conf, cuts: list[tuple[str, float]]) -> str:
+    """What a gate sending mentions with ``conf`` below each cut to a second stage would see."""
+    n = len(recs)
+    errs = sum(r["pred"][m] != r["gold"] for r in recs)
+    rows = []
+    for label, t in cuts:
+        below = [r for r in recs if r["cands"] and conf(r, m) < t]
+        rest = [r for r in recs if not (r["cands"] and conf(r, m) < t)]
+        bad = sum(r["pred"][m] != r["gold"] for r in below)
+        fix = sum(bucket(r, m) == "ranking" for r in below)
+        rows.append(
+            [
+                label,
+                f"{100 * len(below) / n:.1f}%",
+                f"{1 - bad / len(below):.3f}" if below else "-",
+                bad,
+                f"{100 * bad / max(errs, 1):.1f}%",
+                fix,
+                f"+{100 * fix / n:.2f}",
+                f"{sum(r['pred'][m] == r['gold'] for r in rest) / max(len(rest), 1):.3f}",
+            ]
+        )
+    head = [
+        "below",
+        "% mentions",
+        "acc of those",
+        "errors",
+        "% of errors",
+        "rerankable",
+        "max gain pt",
+        "acc of the rest",
+    ]
+    return table(rows, head)
+
+
+def confidence_report(recs: list[dict]) -> None:
+    nmod = len(recs[0]["pred"])
+    print(
+        "mentions with no scored candidate (wrong, outside the tables):",
+        sum(not r["cands"] for r in recs),
+        "\n",
+    )
+    print("### top-score deciles (model 0)\n")
+    print(decile_table(recs, 0))
+    for m in range(nmod):
+        print(f"### gate on top score < t, t at a share of the mentions (model {m})\n")
+        print(gate_table(recs, m, top_score, share_cuts(recs, m)))
+    print("### gate on margin (top - second) < t (model 0)\n")
+    print(gate_table(recs, 0, margin, [(str(t), t) for t in MARGINS]))
+
+
 def table(rows: list[list], head: list[str]) -> str:
     s = "| " + " | ".join(head) + " |\n|" + "---|" * len(head) + "\n"
     return s + "".join("| " + " | ".join(str(c) for c in r) + " |\n" for r in rows)
@@ -518,6 +730,10 @@ def report_corpus(name: str, recs: list[dict], meta: dict) -> None:  # noqa: PLR
         sum(all(p == r["gold"] for p in r["pred"]) for r in recs),
         "\n",
     )
+    if "cand_coarse" in recs[0]:
+        print("### error categories (heuristic, first match wins, in table order)\n")
+        print(category_table(recs))
+    confidence_report(recs)
 
     def gold_rank_all(r):
         order = [c[0] for c in ranked(r)] + r["pruned_by_s1"]
@@ -653,7 +869,7 @@ def report_corpus(name: str, recs: list[dict], meta: dict) -> None:  # noqa: PLR
                 "wrong→right (s0)",
                 "right→wrong (s0)",
                 "Δ pt (s0)",
-                "Δ pt mean ± sd (3 seeds)",
+                f"Δ pt mean ± sd ({nmod} seeds)",
             ],
         )
     )
@@ -789,7 +1005,9 @@ def main() -> None:
     w.add_argument("--kb", default="data/kb/wd5m.duckdb")
     w.add_argument("--out", default=".tmp/error_split/whatif.json")
     args = ap.parse_args()
-    os.chdir(ROOT)  # every relative path (arguments and model-card settings) is repo-relative
+    # Relative paths (arguments, model-card settings) resolve against the checkout holding data/;
+    # LINCE_DATA_ROOT points a worktree at the main checkout, as for the real-KB tests.
+    os.chdir(os.environ.get("LINCE_DATA_ROOT", ROOT))
     {"collect": collect, "report": report, "whatif": whatif}[args.cmd](args)
 
 
