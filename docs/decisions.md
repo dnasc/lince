@@ -22,7 +22,7 @@ rows, read from plain scans, and returns a dict as before. Unlike the old query,
 Evidence: `tests/test_type_stream.py` compares `fine_type_rows` with the tuple version (kept in
 the test) on the synthetic KB under three vocabulary settings and on the toy KB. Each run
 covers instance ids, no ids, untyped ids, a class among the ids, and all rows. Rows match, and
-the CSRs match byte for byte. `_changed_rows` is checked against a row-by-row comparison, including
+the CSRs match byte for byte. A `NULL` type leaves the rows as they were. `_changed_rows` is checked against a row-by-row comparison, including
 rows past the old end. The refresh tests in `tests/test_incremental_refresh.py` pass unchanged.
 `bench/type_build.py --builds rows-old,rows-new` (every row, root class touched, own lock, 6 GiB
 guard; `bench/results/type_rows.json`):

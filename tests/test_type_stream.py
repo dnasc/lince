@@ -236,3 +236,21 @@ def test_changed_rows_are_the_rows_that_differ():
     got = _changed_rows(*a, *b)
     want = {e: new[e] for e in range(70) if new[e] != old.get(e, [])}
     assert got == want and {2, 11, 61} <= set(got)
+
+
+def test_a_null_type_does_not_empty_the_refreshed_rows(tmp_path):
+    from lince.artefacts.build import fine_type_rows
+
+    kb = synthetic_kb(tmp_path / "kb.duckdb")
+    try:
+        build_type_index(kb, tmp_path / "idx")
+        vocab = json.loads((tmp_path / "idx" / "vocab.json").read_text())
+        clean = fine_type_rows(kb, vocab)
+        kb.con.execute("INSERT INTO types VALUES (1, NULL)")
+        with_null = fine_type_rows(kb, vocab)
+        rows = fine_type_rows(kb, vocab, ids=[1, 2])
+    finally:
+        kb.close()
+    assert clean.csr is not None and with_null.csr is not None
+    assert [a.tobytes() for a in clean.csr] == [a.tobytes() for a in with_null.csr]
+    assert rows.csr is None and rows.rows[1] and rows.rows[2]
