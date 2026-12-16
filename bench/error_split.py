@@ -733,6 +733,12 @@ def report_corpus(name: str, recs: list[dict], meta: dict) -> None:  # noqa: PLR
     if "cand_coarse" in recs[0]:
         print("### error categories (heuristic, first match wins, in table order)\n")
         print(category_table(recs))
+        row = [r for r in recs if r.get("score_adj")]
+        ok = sum(r["pred"][0] == r["gold"] for r in row)
+        print(
+            f"results-row mentions (model 0): {len(row)}, linked {ok / max(len(row), 1):.3f}",
+            f"(all mentions {sum(r['pred'][0] == r['gold'] for r in recs) / n:.3f})\n",
+        )
     confidence_report(recs)
 
     def gold_rank_all(r):

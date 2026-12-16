@@ -80,7 +80,8 @@ person. The 2026-12-09 report counted any LOC-vs-ORG pair as metonymy; here a te
 side, so place-vs-company errors land in type_mismatch. Pruned golds are often metonymy too (the
 Fed Cup teams of Germany, Spain, the Netherlands and Belgium); they count as pruned.
 
-Hand check of five random testa errors per category (seed 0, `random.Random(0)`): metonymy 5
+Hand check, `unverified` (a judgement on an ad hoc sample that no committed command prints):
+five random testa errors per category (seed 0, `random.Random(0)`): metonymy 5
 of 5 national teams predicted as the country; team_vs_team 5 of 5 same-name clubs;
 type_mismatch 5 of 5 (Wall Street for the NYSE, "Kurdish" for Kurdistan); popular 4 of 5 (the
 fifth is the Riverside Ground predicted as its town); coref 2 of 3 (two baseball teams named by
@@ -200,4 +201,5 @@ pursued here.
 - The results-row stand-in misses rows whose numbers are not next to a mention (standings
   tables, scorers between the team names); a line-aware reader could mark more than 798.
 - KORE50's popular and other errors fall mostly on first names (11 of 31 linked) and surnames
-  (20 of 38); a context signal, not a prior, would have to move them.
+  (20 of 38, both from the "by mention kind" table of `report`); a context signal, not a prior,
+  would have to move them.
