@@ -523,7 +523,8 @@ options:
   --json       print the full build report as JSON
 """,
                 "prior": """\
-usage: lince prior [-h] [--alias-weight ALIAS_WEIGHT] [--json] project_dir [corpora ...]
+usage: lince prior [-h] [--alias-weight ALIAS_WEIGHT] [--memory-limit MEMORY_LIMIT] [--json]
+                   project_dir [corpora ...]
 
 positional arguments:
   project_dir
@@ -532,6 +533,8 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --alias-weight ALIAS_WEIGHT
+  --memory-limit MEMORY_LIMIT
+                        DuckDB memory_limit for the merge
   --json                print the full prior report as JSON
 """,
                 "train": """\

@@ -93,6 +93,37 @@ def train(root: Path) -> dict:
     )
 
 
+def prior(root: Path, keep: Path | None) -> dict:
+    """``lince prior`` with the train split; ``keep`` receives prior.parquet and the pem table.
+
+    ``merge_s`` and ``merge_peak_rss_bytes`` stop at the end of ``load_prior``, before
+    ``build_prior`` reloads the index, so they measure the merge alone."""
+    from lince.project import training
+    from lince.project.project import Project
+
+    marks: dict = {}
+    load_prior = training.load_prior
+
+    def timed(*args, **kwargs):
+        t = time.perf_counter()
+        result = load_prior(*args, **kwargs)
+        marks.update(merge_s=time.perf_counter() - t, merge_peak_rss_bytes=rss_bytes())
+        return result
+
+    training.load_prior = timed
+    project = Project.open(root / "project")
+    out = training.build_prior(project, [root / "train.jsonl"])
+    if keep is not None:
+        keep.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(project.path("prior") / "prior.parquet", keep / "prior.parquet")
+        kb = project.kb(load_index=False)
+        try:
+            kb.con.execute(f"COPY pem TO '{(keep / 'pem.parquet').as_posix()}' (FORMAT parquet)")  # noqa: S608 (our path)
+        finally:
+            kb.close()
+    return {"prior": out["summary"], "stats": out["stats"], **marks}
+
+
 def batch_request(client, body) -> dict:
     reply = client.post("/disambiguate/batch", json=body).raise_for_status().json()
     if len(reply["results"]) != len(body["documents"]) or any(
@@ -294,7 +325,9 @@ def monitor_resources(path: Path, out: Path, metadata: dict, started: float, dis
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("generate", "build", "train", "heap", "mmap", "delta"))
+    parser.add_argument(
+        "phase", choices=("generate", "build", "prior", "train", "heap", "mmap", "delta")
+    )
     parser.add_argument("root", type=Path)
     parser.add_argument("--entities", required=True, type=int)
     parser.add_argument("--variant", choices=VARIANTS, default="base")
@@ -305,6 +338,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--duckdb-temp", default="15GB")
     parser.add_argument("--max-rss-gib", type=float, help="stop the phase if peak RSS reaches this")
     parser.add_argument("--min-free-gib", type=float, help="stop below this much free disk space")
+    parser.add_argument("--keep-prior", type=Path, help="prior phase: copy its outputs here")
     return parser
 
 
@@ -321,6 +355,7 @@ def main() -> None:
     actions = {
         "generate": lambda: emit(args.root, params),
         "build": lambda: build(args.root),
+        "prior": lambda: prior(args.root, args.keep_prior),
         "train": lambda: train(args.root),
         "heap": lambda: serve(args.root, False),
         "mmap": lambda: serve(args.root, True),
