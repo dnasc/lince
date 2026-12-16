@@ -5,6 +5,40 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-16: The refresh path streams `fine_type_rows` on the bounded instance
+
+Status: active
+
+Question (#230): does the refresh path's `fine_type_rows` fit in memory when a refreshed entity
+is a class and every row is needed? Decided: not as it was. It fetched every `types` row as a
+tuple and built a set per entity, and on 41.3M synthetic rows it passed the 6 GiB guard in 3.2 s.
+It now uses `InstanceTypes` on a `Bounded` instance. When a touched id is a class, every row
+comes back as a CSR from Arrow batches (`TypeRows.csr`), and the refresh finds the changed rows by
+comparing it with the stored CSR in numpy (`refresh._changed_rows`). When no touched id is a
+class, the bounded instance copies only the classes, their `types` rows and the touched ids'
+rows, read from plain scans, and returns a dict as before. Unlike the old query, a `NULL` in
+`types.type` no longer empties every row.
+
+Evidence: `tests/test_type_stream.py` compares `fine_type_rows` with the tuple version (kept in
+the test) on the synthetic KB under three vocabulary settings and on the toy KB. Each run
+covers instance ids, no ids, untyped ids, a class among the ids, and all rows. Rows match, and
+the CSRs match byte for byte. `_changed_rows` is checked against a row-by-row comparison, including
+rows past the old end. The refresh tests in `tests/test_incremental_refresh.py` pass unchanged.
+`bench/type_build.py --builds rows-old,rows-new` (every row, root class touched, own lock, 6 GiB
+guard; `bench/results/type_rows.json`):
+
+| `types` rows | old s | old peak GiB | new s | new peak GiB |
+|---:|---:|---:|---:|---:|
+| 11.5M | 7.68 | 3.69 | 1.70 | 1.42 |
+| 41.3M | stopped at 6.57 GiB after 3.2 s | | 6.13 | 4.04 |
+
+At 11.5M rows both wrote the same digest. The old path with every DuckDB connection capped at
+3GB passed the guard just as fast (7.0 GiB, `type_rows_capped.json`), so the Python tuples set
+its peak.
+
+Reopen if: a refresh that touches a class on the real DBpedia KB passes about 5 GiB, or a
+touched class changes so many rows that the published patch itself no longer fits.
+
 ## 2026-12-16: Bounded DuckDB steps run on an instance of their own, not on the KB connection
 
 Status: active (amends the two entries below on where the 4GB, 2-thread bound applies)
