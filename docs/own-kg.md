@@ -64,9 +64,17 @@ For example, `{"text":"Santos venceu.","mentions":[{"start":0,"end":6}]}`.
 Positions are zero-based Unicode character offsets with exclusive ends. Spans must be nonempty,
 within the text and disjoint. Responses order mentions by position. A document can use inline
 tags or offsets; with offsets the text is literal, so `<entity>` in it is text. An empty
-`mentions` array supplies no mentions. Invalid spans get `400`
+`mentions` array is how to say a document has no mentions: it answers `"entities": []`. A
+document with neither marks nor `mentions` also links nothing, but its answer (or its batch
+result) carries `"warnings": ["no <entity>…</entity> marks and no \"mentions\": ..."]`, since
+that is usually a forgotten mark; `lince disambiguate` prints the same hint on stderr. The
+`warnings` key is absent otherwise. Invalid spans get `400`
 or the same status inside a batch result. A body that fails schema validation, such as
 non-integer offsets, gets `422` for the request.
+
+`"disambiguatedURL": null` means NIL: the mention was linked to no entity in the KB (no
+candidate was found for it). The JSON routes keep the mention in the answer;
+NIF gives it a `notInWiki` URI instead (below).
 
 `/disambiguate/nif` is the annotator contract of [GERBIL](https://github.com/dice-group/gerbil/wiki/How-to-create-a-NIF-based-web-service):
 point a GERBIL NIF web-service annotator (D2KB) at it. Its offsets are UTF-16 code units, as in

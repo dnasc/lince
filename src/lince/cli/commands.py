@@ -255,13 +255,16 @@ def ingest(args) -> None:
 @kb_command
 def disambiguate(args) -> None:
     text = sys.stdin.read() if args.text == "-" else args.text
+    doc = Document.from_annotated(text)
+    if not doc.mentions:
+        print("lince: no <entity>…</entity> marks in the text: nothing to link", file=sys.stderr)
     kb = _kb(args, read_only=True)
     if args.project:
         kb.load_index()
         dis = Project.open(args.project).disambiguator(kb, args.profile, **_overrides(args))
     else:
         dis = Disambiguator(kb, _settings(args))
-    results, trace = dis.run(Document.from_annotated(text))
+    results, trace = dis.run(doc)
     print(
         json.dumps(
             {

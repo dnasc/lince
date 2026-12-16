@@ -26,7 +26,7 @@ from lince.serving.deltas import (
     spec_from_paths,
 )
 from lince.serving.limits import AnnotationBodyLimit, mention_cap
-from lince.serving.linking import Linker
+from lince.serving.linking import Linker, unmarked
 from lince.serving.nif import CONTENT_TYPE as NIF_CONTENT_TYPE
 from lince.serving.nif import NIF_OPENAPI, TURTLE, answer, parse_request, serialize
 
@@ -81,6 +81,7 @@ class DocOut(BaseModel):
     id: str
     kb_version: int
     entities: list[EntityOut]
+    warnings: list[str] | None = None  # present only when there is one
 
 
 class DocErrorDetail(BaseModel):
@@ -175,7 +176,7 @@ class _Routes:
         doc = self.document(body)
         with self.read_lock:
             version, entities = self.linker.one(doc)
-        return {"kb_version": version, "entities": entities}
+        return {"kb_version": version, "entities": entities} | unmarked(body.mentions, doc)
 
     def disambiguate(self, body: DisambiguateIn) -> dict:
         return self.run(body)
@@ -203,11 +204,12 @@ class _Routes:
                 }
         with self.read_lock:
             version, linked = self.linker.many(docs)
-        for k, got in zip(slots, linked, strict=True):
+        for k, doc, got in zip(slots, docs, linked, strict=True):
             if isinstance(got, Exception):
                 results[k] = {"id": ids[k], "error": {"status": 500, "detail": str(got)}}
             else:
-                results[k] = {"id": ids[k], "kb_version": version, "entities": got}
+                out = {"id": ids[k], "kb_version": version, "entities": got}
+                results[k] = out | unmarked(body.documents[k].mentions, doc)
         return {"kb_version": version, "results": results}
 
     def agdistis_compat(self, text: str = Form(...), type: str = Form("agdistis")) -> list[dict]:
@@ -353,6 +355,7 @@ def create_app(
     app.post(
         "/disambiguate/batch",
         response_model=BatchOut,
+        response_model_exclude_unset=True,
         responses={
             413: {
                 "description": "over LINCE_BATCH_MAX_DOCS, LINCE_BATCH_MAX_CHARS or LINCE_MAX_REQUEST_BYTES"

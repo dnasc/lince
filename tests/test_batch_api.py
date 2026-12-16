@@ -474,3 +474,21 @@ def test_versioned_engine_builds_once_for_concurrent_callers(tmp_path):
         gate.set()
         got = {f.result()[1] for f in futs}
     assert len(builds) == 1 and len(got) == 1
+
+
+def test_a_document_without_marks_or_mentions_gets_a_warning(kb):
+    client = TestClient(create_app(kb, writable=False))
+    bare = client.post("/disambiguate", json={"text": "Berlin is big."}).json()
+    assert bare["entities"] == [] and "no <entity>…</entity> marks" in bare["warnings"][0]
+    empty = client.post("/disambiguate", json={"text": "Berlin is big.", "mentions": []}).json()
+    assert empty == {"kb_version": 0, "entities": []}
+    marked = client.post("/disambiguate", json={"text": "<entity>Berlin</entity>."}).json()
+    assert "warnings" not in marked
+    docs = [
+        {"text": "Berlin."},
+        {"text": "Berlin.", "mentions": []},
+        {"text": "<entity>Xyzzy Qwv</entity>"},
+    ]
+    results = client.post("/disambiguate/batch", json={"documents": docs}).json()["results"]
+    assert ["warnings" in r for r in results] == [True, False, False]
+    assert results[2]["entities"][0]["disambiguatedURL"] is None  # NIL stays in the answer
