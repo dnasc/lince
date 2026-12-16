@@ -10,16 +10,36 @@ the gate (lowest 10% of testa by D's top score, `w` 0.5) gains +0.22 pt on testa
 ## Setup
 
 - First stage: config D seeds 0 and 1 (`data/kb/ranker_combo_D_s0.cbm`, `_s1.cbm`), unchanged.
-- Second stage: `data/kb/rerank/minilm6b`, MiniLM-L6 fine-tuned on AIDA train candidates only
-  (`bench/train_cross_encoder.py train`, early-stopped on testa), through the served
-  `RerankingDisambiguator`: for a mention with more than one candidate whose top score is below
-  `t`, the top 3 get `ranker + w * CE logit`. Inputs: `mention_text` window 300 with the document
-  title, `candidate_text` (shortest main label and description, 300 chars), 160 tokens, MPS.
+- Second stage: `data/kb/rerank/minilm6b`, through the served `RerankingDisambiguator`: for a
+  mention with more than one candidate whose top score is below `t`, the top 3 get
+  `ranker + w * CE logit`. Inputs: `mention_text` window 300 with the document title,
+  `candidate_text` (shortest main label and description, 300 chars), 160 tokens, MPS.
+- How `minilm6b` was trained, as far as it is on record. The exact command is **not recorded**:
+  no script or shell history in the repo or `.tmp/` names it, and nothing about it is
+  committed. What is recorded:
+  - its model card's `base_model` is `cross-encoder/ms-marco-MiniLM-L-6-v2`;
+  - its training log (`.tmp/rerank/train_minilm6b.log`, ignored, 2026-12-08 23:05) shows
+    8000 train groups, 1 epoch of 1000 steps on MPS, and testa CE-alone top-1 0.9014;
+  - the script of that day (`git show 70552c8:bench/train_cross_encoder.py`, committed 18
+    minutes after the model files) reads training groups only from `load_cache("aida:train")`
+    and uses testa only for its per-epoch check;
+  - that version has no `--teacher` option (distillation arrived in `01dc62e`, 2026-12-09), and
+    the log has no "teacher logits" line, so no teacher was used.
+
+  Consistent with that log: `train --name minilm6b --epochs 1 --max-train 8000`, with the
+  defaults of the day (`k` 5, window 300, 300 candidate chars, 160 tokens). That command is
+  inferred, not recorded. The training candidates come from the `team_yeti` first pass
+  (`.tmp/rerank/aida_train.pkl`, dumped 22:07 the same day), not from config D. So: trained on
+  AIDA train by the code of the day, with no evidence of testa or testb in training beyond the
+  epoch check on testa; the run itself is not reproducible from the repo.
 - Grid fixed in the rule: gate share 5, 10, 15, 20, 30, 40, 50% of testa mentions by top score
   (`t` = that quantile of each seed's testa top scores, strict `<`, then used on every corpus),
   `w` in 0.1, 0.2, 0.3, 0.5, 1, 2. Choice: best mean testa gain over the seeds.
 - Adopt only if the mean testa gain is >= +0.30 pt and the pooled KORE50 + Reuters-128 gain is
   >= 0. testb is reported once at the chosen point and never used to decide.
+
+Run order: all four dumps, testb included, were collected before `choose` ran; `choose` picks
+from testa rows only and then reports the other corpora at the chosen point.
 
 ```
 LINCE_DATA_ROOT=<main checkout> HF_HUB_OFFLINE=1 uv run python bench/gated_rerank.py collect \

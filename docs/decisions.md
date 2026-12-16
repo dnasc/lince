@@ -16,7 +16,8 @@ weight for config D is recorded for it.
 Evidence: the rule was posted before the run
 (https://github.com/dnasc/lince/issues/7#issuecomment-7768381321). Adopt only if the mean testa
 gain over D seeds 0 and 1 is at least +0.30 pt and the pooled KORE50 + Reuters-128 gain is not
-negative. The cross-encoder is `data/kb/rerank/minilm6b`, fine-tuned on AIDA train only. The
+negative. The cross-encoder is `data/kb/rerank/minilm6b`, fine-tuned on AIDA train by the code
+of 2026-12-08 with no teacher; its exact command is not recorded (provenance in the results). The
 grid (gate share of testa mentions by top score x weight) chose share 10% and `w` 0.5, which
 fails both conditions:
 - testa: +0.22;
