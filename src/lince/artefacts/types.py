@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
@@ -73,6 +73,8 @@ class InstanceTypes:
     Only the classes and their parents come into Python (for ``ancestor_closure``); the instance
     rows (36M on DBpedia, over 7 GB as tuples) stay in DuckDB and the CSR arrives in Arrow batches.
     Same rule as ``build_vocab`` over the pairs: an instance is an entity whose URI is not a class.
+    With ``ids``, only their rows and the classes' rows are copied, unless one of them is itself a
+    class: its instances may change too, so every row is copied and ``complete`` is True.
     """
 
     _INST = """
@@ -81,22 +83,22 @@ class InstanceTypes:
         JOIN type_closure c ON c.type = t.type
         WHERE e.uri NOT IN (SELECT type FROM type_closure)"""
 
-    def __init__(self, b: Bounded, hops: int = 4):
+    def __init__(self, b: Bounded, hops: int = 4, ids: Sequence[int] | None = None):
         import pyarrow as pa
 
-        b.copy("types", "SELECT entity, type FROM types")
-        b.copy("entities", "SELECT id, uri FROM entities")
+        self.complete = ids is None or not _copy_rows_of(b, [int(i) for i in ids])
+        if self.complete:
+            b.copy("types", "SELECT entity, type FROM types")
+            b.copy("entities", "SELECT id, uri FROM entities")
+            b.con.execute(
+                "CREATE TABLE classes AS SELECT DISTINCT type FROM types WHERE type IS NOT NULL"
+            )
         self.cur = b.con.cursor()
-        self.classes = [
-            r[0]
-            for r in self.cur.execute(
-                "SELECT DISTINCT type FROM types WHERE type IS NOT NULL"
-            ).fetchall()
-        ]
+        self.classes = [r[0] for r in self.cur.execute("SELECT type FROM classes").fetchall()]
         parents: dict[str, list[str]] = {}
         for uri, typ in self.cur.execute(
             "SELECT e.uri, t.type FROM types t JOIN entities e ON e.id = t.entity "
-            "WHERE t.type IS NOT NULL AND e.uri IN (SELECT DISTINCT type FROM types)"
+            "WHERE t.type IS NOT NULL AND e.uri IN (SELECT type FROM classes)"
         ).fetchall():
             parents.setdefault(uri, []).append(typ)
         closure = ancestor_closure(parents, self.classes, hops)
@@ -113,16 +115,21 @@ class InstanceTypes:
         typed = self.cur.execute(f"SELECT count(DISTINCT entity) FROM ({self._INST})").fetchall()  # noqa: S608 (constant)
         return count, int(typed[0][0])
 
-    def csr(self, vocab: list[str], n_entities: int, batch: int = 1 << 20):
-        """(indptr, indices) over ``vocab`` for rows 0..n_entities, as ``build_vocab`` lays them out."""
+    def _vocab_rows(self, vocab: Sequence[str], n_entities: int, batch: int):
         import pyarrow as pa
 
         ix = pa.array(range(len(vocab)), pa.int32())
-        self.cur.register("type_vocab", pa.table({"anc": pa.array(vocab, pa.string()), "ix": ix}))
-        reader = self.cur.sql(
+        self.cur.register(
+            "type_vocab", pa.table({"anc": pa.array(list(vocab), pa.string()), "ix": ix})
+        )
+        return self.cur.sql(
             f"SELECT i.entity, v.ix FROM ({self._INST}) i JOIN type_vocab v USING (anc) "  # noqa: S608 (constant)
             f"WHERE i.entity BETWEEN 0 AND {int(n_entities)} ORDER BY i.entity, v.ix"
         ).to_arrow_reader(batch)
+
+    def csr(self, vocab: Sequence[str], n_entities: int, batch: int = 1 << 20):
+        """(indptr, indices) over ``vocab`` for rows 0..n_entities, as ``build_vocab`` lays them out."""
+        reader = self._vocab_rows(vocab, n_entities, batch)
         sizes = np.zeros(n_entities + 1, dtype=np.int64)
         parts = []
         dtype = np.int16 if len(vocab) < 32768 else np.int32
@@ -133,8 +140,45 @@ class InstanceTypes:
         np.cumsum(sizes, out=indptr[1:])
         return indptr, np.concatenate(parts) if parts else np.zeros(0, dtype)
 
+    def rows(self, vocab: Sequence[str], n_entities: int) -> dict[int, list[int]]:
+        """The non-empty rows over ``vocab`` of the copied instances, for a few ids."""
+        out: dict[int, list[int]] = {}
+        for b in self._vocab_rows(vocab, n_entities, 1 << 16):
+            for e, i in zip(b.column(0).to_pylist(), b.column(1).to_pylist(), strict=True):
+                out.setdefault(e, []).append(i)
+        return out
+
     def close(self) -> None:
         self.cur.close()
+
+
+def _copy_rows_of(b: Bounded, ids: list[int]) -> bool:
+    """Copy the ``types`` and ``entities`` rows of ``ids`` and of every class into ``b``, with
+    table ``classes``; False, copying nothing more, when one of ``ids`` is a class."""
+    listed = ", ".join(map(str, ids)) or "NULL"
+    b.stream("kb_types", "SELECT type FROM types")
+    b.con.execute(
+        "CREATE TABLE classes AS SELECT DISTINCT type FROM kb_types WHERE type IS NOT NULL"
+    )
+    b.stream("kb_entities", "SELECT id, uri FROM entities")
+    b.con.execute(
+        "CREATE TABLE entities AS SELECT id, uri FROM kb_entities "  # noqa: S608 (integer ids)
+        f"WHERE id IN ({listed}) OR uri IN (SELECT type FROM classes)"
+    )
+    hit = b.con.execute(
+        f"SELECT count(*) FROM entities WHERE id IN ({listed}) "  # noqa: S608 (integer ids)
+        "AND uri IN (SELECT type FROM classes)"
+    ).fetchall()[0][0]
+    if hit:
+        b.con.execute("DROP TABLE entities")
+        b.con.execute("DROP TABLE classes")
+        return False
+    b.stream("kb_types", "SELECT entity, type FROM types")
+    b.con.execute(
+        "CREATE TABLE types AS SELECT entity, type FROM kb_types "
+        "WHERE entity IN (SELECT id FROM entities)"
+    )
+    return True
 
 
 def choose_vocab(

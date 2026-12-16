@@ -129,3 +129,110 @@ def test_the_build_runs_on_its_own_bounded_instance(tmp_path, monkeypatch):
         kb.close()
     assert seen == [(("3.7 GiB", 2), ("5.5 GiB", 3))] and after == before == ("5.5 GiB", 3)
     assert not list((tmp_path / "out").glob(".bounded*"))
+
+
+def reference_rows(kb, vocab, hops=4, ids=None) -> tuple[dict[int, list[int]], bool]:
+    """Reference: ``fine_type_rows`` as it was, every row fetched as a tuple."""
+    cur = kb.con.cursor()
+    classes = {r[0] for r in cur.execute("SELECT DISTINCT type FROM types").fetchall()}
+    parents: dict[str, list[str]] = {}
+    for uri, typ in cur.execute(
+        "SELECT e.uri, t.type FROM types t JOIN entities e ON e.id = t.entity "
+        "WHERE e.uri IN (SELECT DISTINCT type FROM types)"
+    ).fetchall():
+        parents.setdefault(uri, []).append(typ)
+    closure = ancestor_closure(parents, classes, hops)
+    where, complete = "", True
+    if ids is not None:
+        got = cur.execute(
+            "SELECT uri FROM entities WHERE id IN (SELECT unnest(?::INTEGER[]))",
+            [[int(i) for i in ids]],
+        ).fetchall()
+        if not any(u in classes for (u,) in got):
+            where = f"AND t.entity IN ({', '.join(str(int(i)) for i in ids) or 'NULL'})"
+            complete = False
+    ix = {c: i for i, c in enumerate(vocab)}
+    out: dict[int, set[int]] = {}
+    for e, typ in cur.execute(
+        "SELECT t.entity, t.type FROM types t JOIN entities e ON e.id = t.entity "  # noqa: S608 (integer ids)
+        f"WHERE e.uri NOT IN (SELECT DISTINCT type FROM types) {where}"
+    ).fetchall():
+        out.setdefault(e, set()).update(ix[c] for c in closure.get(typ, {typ}) if c in ix)
+    return {e: sorted(s) for e, s in out.items() if s}, complete
+
+
+def as_csr(rows: dict[int, list[int]], n: int, dtype) -> tuple[np.ndarray, np.ndarray]:
+    sizes = np.zeros(n + 1, dtype=np.int64)
+    for e, r in rows.items():
+        sizes[e] = len(r)
+    indptr = np.zeros(n + 2, dtype=np.int64)
+    np.cumsum(sizes, out=indptr[1:])
+    flat = [i for e in sorted(rows) for i in rows[e]]
+    return indptr, np.array(flat, dtype=dtype)
+
+
+def assert_same_rows(kb, vocab, hops, ids) -> bool:
+    from lince.artefacts.build import fine_type_rows
+
+    ref, complete = reference_rows(kb, vocab, hops, ids)
+    got = fine_type_rows(kb, vocab, hops, ids)
+    assert (got.csr is not None) is complete
+    if got.csr is None:
+        assert got.rows == ref
+    else:
+        want = as_csr(ref, kb.n_entities(), got.csr[1].dtype)
+        assert [a.tobytes() for a in got.csr] == [a.tobytes() for a in want]
+    return complete
+
+
+@pytest.mark.parametrize(("size", "min_count", "hops"), [(1500, 1, 4), (5, 1, 1), (8, 40, 2)])
+def test_fine_type_rows_equal_the_tuple_rows_on_a_synthetic_kb(tmp_path, size, min_count, hops):
+    kb = synthetic_kb(tmp_path / "kb.duckdb")
+    try:
+        build_type_index(kb, tmp_path / "idx", size, min_count, 1.0, hops)
+        vocab = json.loads((tmp_path / "idx" / "vocab.json").read_text())
+        cls = kb.con.execute("SELECT id FROM entities WHERE uri = 'http://x/c3'").fetchall()[0][0]
+        kinds = [
+            assert_same_rows(kb, vocab, hops, ids)
+            for ids in ([3, 10, 50, 399], [], [9, 18], [cls, 5], None)
+        ]
+    finally:
+        kb.close()
+    assert kinds == [False, False, False, True, True] and vocab
+
+
+def test_fine_type_rows_equal_the_tuple_rows_on_the_toy_kb(tmp_path):
+    proj, _ = build_project(TOY / "config.yaml", tmp_path / "p", only=["kb"], log=lambda _m: None)
+    kb = proj.kb(read_only=True, load_index=False)
+    try:
+        build_type_index(kb, tmp_path / "idx")
+        vocab = json.loads((tmp_path / "idx" / "vocab.json").read_text())
+        typed = [
+            r[0]
+            for r in kb.con.execute(
+                "SELECT DISTINCT t.entity FROM types t JOIN entities e ON e.id = t.entity "
+                "WHERE e.uri NOT IN (SELECT type FROM types) ORDER BY 1"
+            ).fetchall()
+        ]
+        cls = kb.con.execute(
+            "SELECT id FROM entities WHERE uri IN (SELECT type FROM types) ORDER BY id LIMIT 1"
+        ).fetchall()[0][0]
+        kinds = [assert_same_rows(kb, vocab, 4, ids) for ids in (typed[:5], [cls], None)]
+    finally:
+        kb.close()
+    assert kinds == [False, True, True]
+
+
+def test_changed_rows_are_the_rows_that_differ():
+    from lince.artefacts.refresh import _changed_rows
+
+    rng = np.random.default_rng(3)
+    old = {e: sorted(rng.choice(9, rng.integers(0, 4), replace=False).tolist()) for e in range(60)}
+    new = {e: list(r) for e, r in old.items() if e < 55}
+    new.update({e: [] for e in range(55, 70)})
+    new[2], new[7], new[61] = [1], sorted({*new[7], 8} - {0}) or [8], [4]
+    new[11] = [x + 1 for x in new[11]] if new[11] else [0]
+    a, b = as_csr(old, 59, np.int16), as_csr(new, 69, np.int16)
+    got = _changed_rows(*a, *b)
+    want = {e: new[e] for e in range(70) if new[e] != old.get(e, [])}
+    assert got == want and {2, 11, 61} <= set(got)
