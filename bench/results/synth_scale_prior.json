@@ -1,0 +1,674 @@
+{
+ "code_before": "prior.py and training.py as on main: run 1 and the 1M and stopped 5M before runs of run 2 used a branch at 9b37f73, the 5M 2GB/5GB before runs main at 5317199",
+ "code_after": "this branch",
+ "runs": [
+  {
+   "run": "run 1",
+   "file": "1000000-prior-after.json",
+   "prior": "2500795 pairs / 1300159 keys from 460 linked mentions + aliases (weight 0.1)",
+   "stats": {
+    "pairs": 2500795,
+    "keys": 1300159,
+    "seconds": 0.7,
+    "rows": 2500795,
+    "corpus_mentions": 460,
+    "alias_weight": 0.1
+   },
+   "phase": "prior",
+   "params": {
+    "seed": 17,
+    "entities": 1000000,
+    "topics": 2048,
+    "alias_sizes": [
+     5
+    ],
+    "alias_overlap": 0.5,
+    "bare_rate": 0.7,
+    "popularity": 1.0,
+    "degree_correlation": 0.5,
+    "relations": [
+     [
+      "related",
+      2.1
+     ]
+    ],
+    "max_degree": 64,
+    "coherence": 0.7,
+    "nil_rate": 0.05,
+    "rare_rate": 0.2,
+    "docs_per_split": 120,
+    "mentions": 4
+   },
+   "variant": "base",
+   "duckdb_memory": null,
+   "duckdb_threads": null,
+   "duckdb_temp": null,
+   "max_rss_gib": 8.0,
+   "min_free_gib": 20.0,
+   "initial_free_disk_bytes": 55176339456,
+   "minimum_free_disk_bytes": 55114809344,
+   "elapsed_s": 2.2890323330066167,
+   "peak_rss_bytes": 2028978176
+  },
+  {
+   "run": "run 1",
+   "file": "1000000-prior-before.json",
+   "prior": "2500795 pairs / 1300159 keys from 460 linked mentions + aliases (weight 0.1)",
+   "stats": {
+    "pairs": 2500795,
+    "keys": 1300159,
+    "seconds": 0.9,
+    "rows": 2500795,
+    "corpus_mentions": 460,
+    "alias_weight": 0.1
+   },
+   "phase": "prior",
+   "params": {
+    "seed": 17,
+    "entities": 1000000,
+    "topics": 2048,
+    "alias_sizes": [
+     5
+    ],
+    "alias_overlap": 0.5,
+    "bare_rate": 0.7,
+    "popularity": 1.0,
+    "degree_correlation": 0.5,
+    "relations": [
+     [
+      "related",
+      2.1
+     ]
+    ],
+    "max_degree": 64,
+    "coherence": 0.7,
+    "nil_rate": 0.05,
+    "rare_rate": 0.2,
+    "docs_per_split": 120,
+    "mentions": 4
+   },
+   "variant": "base",
+   "duckdb_memory": null,
+   "duckdb_threads": null,
+   "duckdb_temp": null,
+   "max_rss_gib": 8.0,
+   "min_free_gib": 20.0,
+   "initial_free_disk_bytes": 56182104064,
+   "minimum_free_disk_bytes": 56162209792,
+   "elapsed_s": 8.750094791990705,
+   "peak_rss_bytes": 3199401984
+  },
+  {
+   "run": "run 1",
+   "file": "5000000-prior-after.json",
+   "prior": "12501055 pairs / 6500211 keys from 455 linked mentions + aliases (weight 0.1)",
+   "stats": {
+    "pairs": 12501055,
+    "keys": 6500211,
+    "seconds": 8.1,
+    "rows": 12501055,
+    "corpus_mentions": 455,
+    "alias_weight": 0.1
+   },
+   "phase": "prior",
+   "params": {
+    "seed": 17,
+    "entities": 5000000,
+    "topics": 2048,
+    "alias_sizes": [
+     5
+    ],
+    "alias_overlap": 0.5,
+    "bare_rate": 0.7,
+    "popularity": 1.0,
+    "degree_correlation": 0.5,
+    "relations": [
+     [
+      "related",
+      2.1
+     ]
+    ],
+    "max_degree": 64,
+    "coherence": 0.7,
+    "nil_rate": 0.05,
+    "rare_rate": 0.2,
+    "docs_per_split": 120,
+    "mentions": 4
+   },
+   "variant": "base",
+   "duckdb_memory": "5GB",
+   "duckdb_threads": 2,
+   "duckdb_temp": "15GB",
+   "max_rss_gib": 8.0,
+   "min_free_gib": 20.0,
+   "initial_free_disk_bytes": 43383058432,
+   "minimum_free_disk_bytes": 42937335808,
+   "elapsed_s": 30.567761874990538,
+   "peak_rss_bytes": 6901989376
+  },
+  {
+   "run": "run 1",
+   "file": "5000000-prior-before.json",
+   "prior": "12501055 pairs / 6500211 keys from 455 linked mentions + aliases (weight 0.1)",
+   "stats": {
+    "pairs": 12501055,
+    "keys": 6500211,
+    "seconds": 9.0,
+    "rows": 12501055,
+    "corpus_mentions": 455,
+    "alias_weight": 0.1
+   },
+   "phase": "prior",
+   "params": {
+    "seed": 17,
+    "entities": 5000000,
+    "topics": 2048,
+    "alias_sizes": [
+     5
+    ],
+    "alias_overlap": 0.5,
+    "bare_rate": 0.7,
+    "popularity": 1.0,
+    "degree_correlation": 0.5,
+    "relations": [
+     [
+      "related",
+      2.1
+     ]
+    ],
+    "max_degree": 64,
+    "coherence": 0.7,
+    "nil_rate": 0.05,
+    "rare_rate": 0.2,
+    "docs_per_split": 120,
+    "mentions": 4
+   },
+   "variant": "base",
+   "duckdb_memory": "5GB",
+   "duckdb_threads": 2,
+   "duckdb_temp": "15GB",
+   "max_rss_gib": 8.0,
+   "min_free_gib": 20.0,
+   "initial_free_disk_bytes": 44721061888,
+   "minimum_free_disk_bytes": 44646690816,
+   "elapsed_s": 60.398948124959134,
+   "peak_rss_bytes": 7074070528
+  },
+  {
+   "run": "run 2",
+   "file": "1000000-prior-after.json",
+   "prior": "2500795 pairs / 1300159 keys from 460 linked mentions + aliases (weight 0.1)",
+   "stats": {
+    "pairs": 2500795,
+    "keys": 1300159,
+    "seconds": 0.7,
+    "rows": 2500795,
+    "corpus_mentions": 460,
+    "alias_weight": 0.1
+   },
+   "merge_s": 1.5136150000034831,
+   "merge_peak_rss_bytes": 2000650240,
+   "phase": "prior",
+   "params": {
+    "seed": 17,
+    "entities": 1000000,
+    "topics": 2048,
+    "alias_sizes": [
+     5
+    ],
+    "alias_overlap": 0.5,
+    "bare_rate": 0.7,
+    "popularity": 1.0,
+    "degree_correlation": 0.5,
+    "relations": [
+     [
+      "related",
+      2.1
+     ]
+    ],
+    "max_degree": 64,
+    "coherence": 0.7,
+    "nil_rate": 0.05,
+    "rare_rate": 0.2,
+    "docs_per_split": 120,
+    "mentions": 4
+   },
+   "variant": "base",
+   "duckdb_memory": null,
+   "duckdb_threads": null,
+   "duckdb_temp": null,
+   "max_rss_gib": 8.0,
+   "min_free_gib": 20.0,
+   "initial_free_disk_bytes": 48251609088,
+   "minimum_free_disk_bytes": 48189112320,
+   "elapsed_s": 1.8926363750360906,
+   "peak_rss_bytes": 2000650240
+  },
+  {
+   "run": "run 2",
+   "file": "1000000-prior-before.json",
+   "prior": "2500795 pairs / 1300159 keys from 460 linked mentions + aliases (weight 0.1)",
+   "stats": {
+    "pairs": 2500795,
+    "keys": 1300159,
+    "seconds": 0.8,
+    "rows": 2500795,
+    "corpus_mentions": 460,
+    "alias_weight": 0.1
+   },
+   "merge_s": 8.718486541009042,
+   "merge_peak_rss_bytes": 3213934592,
+   "phase": "prior",
+   "params": {
+    "seed": 17,
+    "entities": 1000000,
+    "topics": 2048,
+    "alias_sizes": [
+     5
+    ],
+    "alias_overlap": 0.5,
+    "bare_rate": 0.7,
+    "popularity": 1.0,
+    "degree_correlation": 0.5,
+    "relations": [
+     [
+      "related",
+      2.1
+     ]
+    ],
+    "max_degree": 64,
+    "coherence": 0.7,
+    "nil_rate": 0.05,
+    "rare_rate": 0.2,
+    "docs_per_split": 120,
+    "mentions": 4
+   },
+   "variant": "base",
+   "duckdb_memory": null,
+   "duckdb_threads": null,
+   "duckdb_temp": null,
+   "max_rss_gib": 8.0,
+   "min_free_gib": 20.0,
+   "initial_free_disk_bytes": 46823378944,
+   "minimum_free_disk_bytes": 46798802944,
+   "elapsed_s": 9.030201125016902,
+   "peak_rss_bytes": 3213934592
+  },
+  {
+   "run": "run 2",
+   "file": "5000000-prior-after-2gb.json",
+   "prior": "12501055 pairs / 6500211 keys from 455 linked mentions + aliases (weight 0.1)",
+   "stats": {
+    "pairs": 12501055,
+    "keys": 6500211,
+    "seconds": 10.5,
+    "rows": 12501055,
+    "corpus_mentions": 455,
+    "alias_weight": 0.1
+   },
+   "merge_s": 31.51008370798081,
+   "merge_peak_rss_bytes": 3306405888,
+   "phase": "prior",
+   "params": {
+    "seed": 17,
+    "entities": 5000000,
+    "topics": 2048,
+    "alias_sizes": [
+     5
+    ],
+    "alias_overlap": 0.5,
+    "bare_rate": 0.7,
+    "popularity": 1.0,
+    "degree_correlation": 0.5,
+    "relations": [
+     [
+      "related",
+      2.1
+     ]
+    ],
+    "max_degree": 64,
+    "coherence": 0.7,
+    "nil_rate": 0.05,
+    "rare_rate": 0.2,
+    "docs_per_split": 120,
+    "mentions": 4
+   },
+   "variant": "base",
+   "duckdb_memory": "2GB",
+   "duckdb_threads": 2,
+   "duckdb_temp": "15GB",
+   "max_rss_gib": 8.0,
+   "min_free_gib": 20.0,
+   "initial_free_disk_bytes": 44197834752,
+   "minimum_free_disk_bytes": 41768980480,
+   "elapsed_s": 32.23955304099945,
+   "peak_rss_bytes": 4278616064
+  },
+  {
+   "run": "run 2",
+   "file": "5000000-prior-after.json",
+   "prior": "12501055 pairs / 6500211 keys from 455 linked mentions + aliases (weight 0.1)",
+   "stats": {
+    "pairs": 12501055,
+    "keys": 6500211,
+    "seconds": 7.9,
+    "rows": 12501055,
+    "corpus_mentions": 455,
+    "alias_weight": 0.1
+   },
+   "merge_s": 18.878146583971102,
+   "merge_peak_rss_bytes": 6304071680,
+   "phase": "prior",
+   "params": {
+    "seed": 17,
+    "entities": 5000000,
+    "topics": 2048,
+    "alias_sizes": [
+     5
+    ],
+    "alias_overlap": 0.5,
+    "bare_rate": 0.7,
+    "popularity": 1.0,
+    "degree_correlation": 0.5,
+    "relations": [
+     [
+      "related",
+      2.1
+     ]
+    ],
+    "max_degree": 64,
+    "coherence": 0.7,
+    "nil_rate": 0.05,
+    "rare_rate": 0.2,
+    "docs_per_split": 120,
+    "mentions": 4
+   },
+   "variant": "base",
+   "duckdb_memory": "5GB",
+   "duckdb_threads": 2,
+   "duckdb_temp": "15GB",
+   "max_rss_gib": 8.0,
+   "min_free_gib": 20.0,
+   "initial_free_disk_bytes": 48428359680,
+   "minimum_free_disk_bytes": 47764369408,
+   "elapsed_s": 20.005667166027706,
+   "peak_rss_bytes": 6304071680
+  },
+  {
+   "run": "run 2",
+   "file": "5000000-prior-before-2GB.json",
+   "prior": "12501055 pairs / 6500211 keys from 455 linked mentions + aliases (weight 0.1)",
+   "stats": {
+    "pairs": 12501055,
+    "keys": 6500211,
+    "seconds": 16.2,
+    "rows": 12501055,
+    "corpus_mentions": 455,
+    "alias_weight": 0.1
+   },
+   "merge_s": 124.94816249998985,
+   "merge_peak_rss_bytes": 5152423936,
+   "phase": "prior",
+   "params": {
+    "seed": 17,
+    "entities": 5000000,
+    "topics": 2048,
+    "alias_sizes": [
+     5
+    ],
+    "alias_overlap": 0.5,
+    "bare_rate": 0.7,
+    "popularity": 1.0,
+    "degree_correlation": 0.5,
+    "relations": [
+     [
+      "related",
+      2.1
+     ]
+    ],
+    "max_degree": 64,
+    "coherence": 0.7,
+    "nil_rate": 0.05,
+    "rare_rate": 0.2,
+    "docs_per_split": 120,
+    "mentions": 4
+   },
+   "variant": "base",
+   "duckdb_memory": "2GB",
+   "duckdb_threads": 2,
+   "duckdb_temp": "15GB",
+   "max_rss_gib": 8.0,
+   "min_free_gib": 20.0,
+   "initial_free_disk_bytes": 49743224832,
+   "minimum_free_disk_bytes": 47807557632,
+   "elapsed_s": 128.5821971669793,
+   "peak_rss_bytes": 5152423936
+  },
+  {
+   "run": "run 2",
+   "file": "5000000-prior-before-5GB.json",
+   "prior": "12501055 pairs / 6500211 keys from 455 linked mentions + aliases (weight 0.1)",
+   "stats": {
+    "pairs": 12501055,
+    "keys": 6500211,
+    "seconds": 9.8,
+    "rows": 12501055,
+    "corpus_mentions": 455,
+    "alias_weight": 0.1
+   },
+   "merge_s": 254.87526712496765,
+   "merge_peak_rss_bytes": 5763432448,
+   "phase": "prior",
+   "params": {
+    "seed": 17,
+    "entities": 5000000,
+    "topics": 2048,
+    "alias_sizes": [
+     5
+    ],
+    "alias_overlap": 0.5,
+    "bare_rate": 0.7,
+    "popularity": 1.0,
+    "degree_correlation": 0.5,
+    "relations": [
+     [
+      "related",
+      2.1
+     ]
+    ],
+    "max_degree": 64,
+    "coherence": 0.7,
+    "nil_rate": 0.05,
+    "rare_rate": 0.2,
+    "docs_per_split": 120,
+    "mentions": 4
+   },
+   "variant": "base",
+   "duckdb_memory": "5GB",
+   "duckdb_threads": 2,
+   "duckdb_temp": "15GB",
+   "max_rss_gib": 8.0,
+   "min_free_gib": 20.0,
+   "initial_free_disk_bytes": 48525197312,
+   "minimum_free_disk_bytes": 39566540800,
+   "elapsed_s": 255.73143666697433,
+   "peak_rss_bytes": 5806931968
+  },
+  {
+   "run": "run 2",
+   "file": "5000000-prior-before.stopped.json",
+   "phase": "prior",
+   "params": {
+    "seed": 17,
+    "entities": 5000000,
+    "topics": 2048,
+    "alias_sizes": [
+     5
+    ],
+    "alias_overlap": 0.5,
+    "bare_rate": 0.7,
+    "popularity": 1.0,
+    "degree_correlation": 0.5,
+    "relations": [
+     [
+      "related",
+      2.1
+     ]
+    ],
+    "max_degree": 64,
+    "coherence": 0.7,
+    "nil_rate": 0.05,
+    "rare_rate": 0.2,
+    "docs_per_split": 120,
+    "mentions": 4
+   },
+   "variant": "base",
+   "duckdb_memory": "5GB",
+   "duckdb_threads": 2,
+   "duckdb_temp": "15GB",
+   "max_rss_gib": 8.0,
+   "min_free_gib": 20.0,
+   "initial_free_disk_bytes": 48360177664,
+   "minimum_free_disk_bytes": 48332357632,
+   "stop_reason": "peak RSS limit",
+   "elapsed_s": 9.862449166015722,
+   "peak_rss_bytes": 8602959872
+  }
+ ],
+ "parity": {
+  "1000000-parity.json": {
+   "prior_rows": [
+    2500795,
+    2500795
+   ],
+   "pem_rows": [
+    2500795,
+    2500795
+   ],
+   "prior_unmatched": 0,
+   "prior_count_diff": 0,
+   "keys_with_other_mention": 0,
+   "pem_unmatched": 0,
+   "pem_diff": 0,
+   "pem_max_rel_diff_p": 5.136476529422906e-16,
+   "equal": true
+  },
+  "5000000-parity.json": {
+   "prior_rows": [
+    12501055,
+    12501055
+   ],
+   "pem_rows": [
+    12501055,
+    12501055
+   ],
+   "prior_unmatched": 0,
+   "prior_count_diff": 0,
+   "keys_with_other_mention": 0,
+   "pem_unmatched": 0,
+   "pem_diff": 0,
+   "pem_max_rel_diff_p": 5.693794265654875e-16,
+   "equal": true
+  }
+ },
+ "builds": {
+  "1000000-build.json": {
+   "db_bytes": 594292736,
+   "index_and_graph_bytes": 270060065,
+   "project_bytes": 940255496,
+   "stats": {
+    "entities": 1000008,
+    "labels": 2500795,
+    "edges_typed": 3378645,
+    "graph_edges": 3378645,
+    "redirects": 0,
+    "version": 0,
+    "refreshed_version": null
+   },
+   "phase": "build",
+   "params": {
+    "seed": 17,
+    "entities": 1000000,
+    "topics": 2048,
+    "alias_sizes": [
+     5
+    ],
+    "alias_overlap": 0.5,
+    "bare_rate": 0.7,
+    "popularity": 1.0,
+    "degree_correlation": 0.5,
+    "relations": [
+     [
+      "related",
+      2.1
+     ]
+    ],
+    "max_degree": 64,
+    "coherence": 0.7,
+    "nil_rate": 0.05,
+    "rare_rate": 0.2,
+    "docs_per_split": 120,
+    "mentions": 4
+   },
+   "variant": "base",
+   "duckdb_memory": null,
+   "duckdb_threads": null,
+   "duckdb_temp": null,
+   "max_rss_gib": 8.0,
+   "min_free_gib": 20.0,
+   "initial_free_disk_bytes": 54366605312,
+   "minimum_free_disk_bytes": 53926187008,
+   "elapsed_s": 15.681425207993016,
+   "peak_rss_bytes": 4792336384
+  },
+  "5000000-build.json": {
+   "db_bytes": 3006803968,
+   "index_and_graph_bytes": 1367347273,
+   "project_bytes": 4772283871,
+   "stats": {
+    "entities": 5000008,
+    "labels": 12501055,
+    "edges_typed": 16920438,
+    "graph_edges": 16920438,
+    "redirects": 0,
+    "version": 0,
+    "refreshed_version": null
+   },
+   "phase": "build",
+   "params": {
+    "seed": 17,
+    "entities": 5000000,
+    "topics": 2048,
+    "alias_sizes": [
+     5
+    ],
+    "alias_overlap": 0.5,
+    "bare_rate": 0.7,
+    "popularity": 1.0,
+    "degree_correlation": 0.5,
+    "relations": [
+     [
+      "related",
+      2.1
+     ]
+    ],
+    "max_degree": 64,
+    "coherence": 0.7,
+    "nil_rate": 0.05,
+    "rare_rate": 0.2,
+    "docs_per_split": 120,
+    "mentions": 4
+   },
+   "variant": "base",
+   "duckdb_memory": "5GB",
+   "duckdb_threads": 2,
+   "duckdb_temp": "15GB",
+   "max_rss_gib": 8.0,
+   "min_free_gib": 20.0,
+   "initial_free_disk_bytes": 46294736896,
+   "minimum_free_disk_bytes": 36741996544,
+   "elapsed_s": 282.1914009579923,
+   "peak_rss_bytes": 6317031424
+  }
+ }
+}

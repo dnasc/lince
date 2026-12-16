@@ -94,12 +94,25 @@ def train(root: Path) -> dict:
 
 
 def prior(root: Path, keep: Path | None) -> dict:
-    """``lince prior`` with the train split; ``keep`` receives prior.parquet and the pem table."""
-    from lince.project.project import Project
-    from lince.project.training import build_prior
+    """``lince prior`` with the train split; ``keep`` receives prior.parquet and the pem table.
 
+    ``merge_s`` and ``merge_peak_rss_bytes`` stop at the end of ``load_prior``, before
+    ``build_prior`` reloads the index, so they measure the merge alone."""
+    from lince.project import training
+    from lince.project.project import Project
+
+    marks: dict = {}
+    load_prior = training.load_prior
+
+    def timed(*args, **kwargs):
+        t = time.perf_counter()
+        result = load_prior(*args, **kwargs)
+        marks.update(merge_s=time.perf_counter() - t, merge_peak_rss_bytes=rss_bytes())
+        return result
+
+    training.load_prior = timed
     project = Project.open(root / "project")
-    out = build_prior(project, [root / "train.jsonl"])
+    out = training.build_prior(project, [root / "train.jsonl"])
     if keep is not None:
         keep.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(project.path("prior") / "prior.parquet", keep / "prior.parquet")
@@ -108,7 +121,7 @@ def prior(root: Path, keep: Path | None) -> dict:
             kb.con.execute(f"COPY pem TO '{(keep / 'pem.parquet').as_posix()}' (FORMAT parquet)")  # noqa: S608 (our path)
         finally:
             kb.close()
-    return {"prior": out["summary"], "stats": out["stats"]}
+    return {"prior": out["summary"], "stats": out["stats"], **marks}
 
 
 def batch_request(client, body) -> dict:
