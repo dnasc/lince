@@ -1,4 +1,4 @@
-"""Seconds and peak RSS of the fine-type build on a synthetic ``types`` table, before and after #190.
+"""Seconds and peak RSS of the fine-type build on a synthetic ``types`` table: tuples vs streaming.
 
     uv run python bench/type_build.py --rows 1000000,10000000,36000000 \
         --out bench/results/type_build.json
@@ -6,7 +6,7 @@
 No KB is needed: for each size a DuckDB file under ``--work`` gets a 4-ary class tree of
 ``--classes`` classes (each class typed by its parent, as a subclass table) and instances typed
 with a class and all its ancestors (DBpedia's ``instance_types_transitive``), about 5 rows per
-instance. One child per (size, build) runs ``old`` (the tuple-based build before #190, kept
+instance. One child per (size, build) runs ``old`` (the tuple-based build, kept
 here) or ``new`` (``build_type_index``) with DuckDB limited to ``--duckdb-memory``. The parent
 holds the KB lock, checks ``memory_pressure`` before each child and kills a child whose RSS
 passes ``--max-rss-gib`` or when free memory falls to ``--min-free-pct``; such a run is
@@ -68,7 +68,7 @@ def generate(path: Path, rows: int, classes: int) -> dict:
 
 
 def old_build(kb, out: Path) -> None:
-    """``build_type_index`` before #190 (size 1500, min_count 2, max_frac 0.6, hops 4)."""
+    """The tuple-based ``build_type_index`` (size 1500, min_count 2, max_frac 0.6, hops 4)."""
     import numpy as np
 
     from lince.artefacts.types import ancestor_closure, build_vocab

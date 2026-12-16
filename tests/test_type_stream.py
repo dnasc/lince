@@ -1,4 +1,4 @@
-"""``build_type_index`` in DuckDB writes the same bytes as the tuple-based build it replaced (#190)."""
+"""``build_type_index`` in DuckDB writes the same bytes as a tuple-based reference build."""
 
 import json
 from pathlib import Path
@@ -16,7 +16,7 @@ FILES = ("vocab.json", "indptr.npy", "indices.npy")
 
 
 def reference_index(kb, out: Path, size=1500, min_count=2, max_frac=0.6, hops=4) -> None:
-    """The build before #190: every types row fetched as a tuple, then ``build_vocab``."""
+    """Reference: every types row fetched as a tuple, then ``build_vocab``."""
     rows_all = kb.con.execute(
         "SELECT t.entity, e.uri, t.type FROM types t JOIN entities e ON e.id = t.entity"
     ).fetchall()

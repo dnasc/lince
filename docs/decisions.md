@@ -5,6 +5,43 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-16: The fine-type index is built by streaming a DuckDB join, not from row tuples
+
+Status: active
+
+Question (#190): does `build_type_index` fit in 16 GB on the full DBpedia KB (36.4M `types`
+rows)? Decided: yes, now that it streams. `InstanceTypes` (`artefacts/types.py`) keeps only the
+class hierarchy in Python (classes and their parents, a few thousand rows), registers the
+ancestor closure as a DuckDB table and joins it with `types` in SQL. Class counts come from one
+`GROUP BY`, and the CSR is filled from Arrow batches of (entity, vocabulary index) sorted by
+entity. The old build fetched every row as a tuple, then built a second list and a set.
+`choose_vocab` picks the vocabulary in both paths, so the rule is unchanged.
+
+Evidence: `tests/test_type_stream.py` compares `vocab.json`, `indptr.npy` and `indices.npy` byte
+for byte with the tuple-based build (kept in the test) on the toy KB and on a synthetic KB with a
+cyclic class hierarchy, a class typed as an instance of another class, untyped entities and a type
+that is not an entity, under four vocabulary settings (size, min count, max fraction, hops).
+Mutants that widen the index dtype, drop the instance filter or reverse the index order fail it.
+`bench/type_build.py` (results in `bench/results/type_build.json`, branch head `14b064e`) builds
+a synthetic `types` table with no KB: 760 classes in a 4-ary tree, instances typed with a class
+and all its ancestors, about 5.7 rows per instance. DuckDB is limited to 3GB and each build runs
+in its own child, stopped at 6 GiB RSS or 15% free memory. Both builds wrote identical files at
+every size.
+
+| `types` rows | instances | old s | old peak GiB | new s | new peak GiB |
+|---:|---:|---:|---:|---:|---:|
+| 1.15M | 0.2M | 1.67 | 0.85 | 0.67 | 0.43 |
+| 11.5M | 2.0M | 45.5 | 5.30 | 1.85 | 1.68 |
+| 41.3M | 7.2M | 511.5 | 5.18 | 12.9 | 3.19 |
+
+The old build at 41.3M rows did not reach the guard (5.18 GiB) but took 511 s with free memory
+down to 29%. It used less memory there than at 11.5M, so it was probably paging. The new build's
+peak follows the DuckDB limit and the CSR arrays (7.2M entities, int16 indices).
+
+Reopen if: a real DBpedia build (`lince build` with types) passes 4 GiB on this step, or the
+refresh path needs the full set of rows: `fine_type_rows` in `artefacts/build.py` still fetches
+tuples, and every row when a refreshed entity is itself a class (#230).
+
 ## 2026-12-16: `lince annotate --mmap` maps the KB on request; the heap load stays the default
 
 Status: active
