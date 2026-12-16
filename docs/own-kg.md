@@ -67,7 +67,7 @@ tags or offsets; with offsets the text is literal, so `<entity>` in it is text. 
 `mentions` array is how to say a document has no mentions: it answers `"entities": []`. A
 document with neither marks nor `mentions` also links nothing, but its answer (or its batch
 result) carries `"warnings": ["no <entity>…</entity> marks and no \"mentions\": ..."]`, since
-that is usually a forgotten mark; `lince disambiguate` prints the same hint on stderr. The
+that is usually a forgotten mark; `lince disambiguate` prints a similar hint on stderr. The
 `warnings` key is absent otherwise. Invalid spans get `400`
 or the same status inside a batch result. A body that fails schema validation, such as
 non-integer offsets, gets `422` for the request.
