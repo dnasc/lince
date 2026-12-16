@@ -5,6 +5,26 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-16: The exact-match key is `KEY_SQL` / `sql_key`; `label_key` is removed
+
+Status: active
+
+Question (#229): `core.text.label_key` (NFKD) and `KEY_SQL` (DuckDB `strip_accents`, canonical
+NFD) disagree on compatibility characters: "ﬁsh", "m²", "Ⅻ", fullwidth "ＡＢＣ１", "™", "ǅ".
+Which is right? Decided: `KEY_SQL`, computed in Python by `sql_key` and in Rust by
+`duck_key_impl`. Every stored key already uses it: `labels.key` (ingest and versions), the `pem`
+table (`load_pem`), the alias prior (2026-12-16 entry above) and the index hashes the Python and
+Rust lookups probe. After #228 nothing called `label_key` but its own parity test, so it is
+removed from `core/text.py` and from `lince_core` (`py_label_key`, the binding and the stub),
+not changed. No stored key changes and nothing needs a rebuild.
+
+Evidence: `tests/test_text_key.py` checks `sql_key` and `sql_tokens` against DuckDB's `KEY_SQL`
+and `TOKENS_SQL` on those characters ("ﬁsh" stays "ﬁsh", "™" gives "", "ǅ" gives "ǆ"). The same
+test with the old `label_key` in place of `sql_key` fails on ﬁsh, m², Ⅻ, ＡＢＣ１, ™, Acme™ and ǅ.
+
+Reopen if: lookup should fold compatibility characters (a query "fish" finding a label "ﬁsh").
+That changes `KEY_SQL`, so `labels.key`, `pem`, the prior and the index must all be rebuilt.
+
 ## 2026-12-16: The fine-type index is built by streaming a DuckDB join, not from row tuples
 
 Status: active
