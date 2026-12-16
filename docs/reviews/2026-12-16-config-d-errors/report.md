@@ -47,7 +47,7 @@ Status: done, no training, 2026-12-16. Supersedes
   the confidence tables are tested on synthetic rows in `tests/test_error_split.py`.
 
 ```
-LINCE_DATA_ROOT=<main checkout> python3 .tmp/kblock.py uv run python bench/error_split.py collect \
+LINCE_DATA_ROOT=<main checkout> uv run python bench/error_split.py collect \
     --corpora testa,kore50,reuters128 \
     --models data/kb/ranker_combo_D_s0.cbm,data/kb/ranker_combo_D_s1.cbm \
     --eval bench/results/combo/eval.json --eval-keys D@0,D@1 --out .tmp/w11-213/dump
@@ -58,7 +58,8 @@ LINCE_DATA_ROOT=<main checkout> uv run python bench/error_split.py report .tmp/w
 Checks `collect` asserts: both models' argmax equals `Disambiguator.run` on every mention
 (mismatches [0, 0]), and the correct counts equal `bench/results/combo/eval.json` for D@0 and
 D@1 (testa 4313 / 4332, KORE50 83 / 80, Reuters-128 493 / 497). The collect run took under 10
-minutes under the KB lock.
+minutes under the KB lock. The script takes that lock itself (`--lock`); a wrapper holding it
+too would wait forever.
 
 ## Category definitions
 

@@ -14,14 +14,13 @@ from __future__ import annotations
 
 import fcntl
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import IO, NoReturn
 
 import pytest
-from bench.kb_lock import main_checkout
+from bench.kb_lock import ancestors, main_checkout, openers
 
 NORMAL_PRESSURE = 1  # kern.memorystatus_vm_pressure_level: 1 normal, 2 warning, 4 critical
 STRICT = "LINCE_REQUIRE_KB"
@@ -41,31 +40,6 @@ def data_root() -> Path:
     if env := os.environ.get("LINCE_DATA_ROOT"):
         return Path(env)
     return main_checkout()
-
-
-def ancestors(pid: int) -> list[int]:
-    """Parent, grandparent, ... of ``pid`` (not ``pid`` itself)."""
-    out: list[int] = []
-    while True:
-        ps = subprocess.run(
-            ["ps", "-o", "ppid=", "-p", str(pid)],  # noqa: S607 (PATH tool, no shell)
-            capture_output=True,
-            text=True,
-        )
-        parent = int(ps.stdout.strip() or 0)
-        if parent <= 1 or parent in out:
-            return out
-        out.append(parent)
-        pid = parent
-
-
-def openers(path: Path) -> list[int]:
-    """Processes with ``path`` open; one of them holds the lock. Empty without ``lsof``."""
-    lsof = shutil.which("lsof") or "/usr/sbin/lsof"
-    if not Path(lsof).exists():
-        return []
-    done = subprocess.run([lsof, "-t", str(path)], capture_output=True, text=True)
-    return [int(p) for p in done.stdout.split()]
 
 
 def memory_refusal() -> str | None:

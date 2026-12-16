@@ -76,7 +76,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.mccabe]
-# Ceiling outside src (bench/rust_perf.py:main is 22); only goes down. In src/lince the limit is
+# Ceiling outside src (bench/rust_perf.py:measure is 22); only goes down. In src/lince the limit is
 # 10, held per function at its value by tests/test_layout.py (docs/decisions.md, 2026-12-15).
 max-complexity = 22
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
+import sys
 import time
 from collections.abc import Iterable
 from pathlib import Path
@@ -26,6 +27,9 @@ from lince.corpus.nif import read_nif
 from lince.kb.adapters import WIKIDATA
 from lince.kb.store import LABEL, Config, KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from bench.kb_lock import hold, lock_path  # noqa: E402
 
 WIKIDATA_ENTITY = "http://www.wikidata.org/entity/"
 
@@ -94,8 +98,9 @@ def pct(xs, q):
     return float(np.percentile(xs, q)) if xs else float("nan")
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--lock", type=Path, default=lock_path(), help="KB lock, held for the run")
     ap.add_argument("kb")
     ap.add_argument("corpus")
     ap.add_argument(
@@ -139,8 +144,16 @@ def main() -> None:
     )
     ap.add_argument("--memindex", action="store_true", help="in-memory lookup index")
     ap.add_argument("--json", default=None)
-    args = ap.parse_args()
+    return ap
 
+
+def main() -> None:
+    args = build_parser().parse_args()
+    with hold(args.lock):
+        measure(args)
+
+
+def measure(args) -> None:
     cfg = WIKIDATA if args.wikidata else Config()
     kb = KnowledgeBase(args.kb, cfg, read_only=True)
     t0 = time.time()
@@ -234,7 +247,7 @@ def main() -> None:
     out = {
         "corpus": args.corpus if is_aida else Path(args.corpus).name,
         "kb": Path(args.kb).name,
-        "settings": vars(args),
+        "settings": {k: v for k, v in vars(args).items() if k != "lock"},
         "docs": len(docs),
         "mentions_in_kb": n,
         "accuracy": round(correct / n, 4) if n else None,

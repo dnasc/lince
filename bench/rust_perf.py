@@ -27,6 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
+from kb_lock import hold, lock_path
 from lince.corpus.aida import read_aida
 from lince.engines.rust import annotate_args, make_engine
 from lince.kb.adapters import WIKIDATA
@@ -333,10 +334,9 @@ def skip_ab(core, eng, work, args, res):
     core.set_opts(skip_groups=True)
 
 
-def main() -> None:
-    import lince_core as core
-
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--lock", type=Path, default=lock_path(), help="KB lock, held for the run")
     ap.add_argument("--tag", default="run")
     ap.add_argument("--ref", default=None)
     ap.add_argument("--save-ref", action="store_true")
@@ -378,7 +378,18 @@ def main() -> None:
     )
     ap.add_argument("--json", default=None)
     ap.add_argument("--prune-k", type=int, default=10)
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    with hold(args.lock):
+        measure(args)
+
+
+def measure(args) -> None:
+    import lince_core as core
+
     print("core:", core.__file__, "load:", [round(x, 1) for x in os.getloadavg()], flush=True)
     kb = KnowledgeBase("data/kb/wd5m.duckdb", WIKIDATA, read_only=True)
     kb.load_index()
