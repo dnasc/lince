@@ -1,0 +1,84 @@
+{
+ "duckdb_memory": "3GB",
+ "max_rss_gib": 6.0,
+ "runs": [
+  {
+   "requested_rows": 1000000,
+   "instances": 200000,
+   "classes": 760,
+   "types_rows": 1147824,
+   "generate_s": 0.4,
+   "builds": {
+    "old": {
+     "seconds": 1.67,
+     "peak_rss_gib": 0.848,
+     "max_rss_gib": 0.8477935791015625,
+     "min_free_pct": 66
+    },
+    "new": {
+     "seconds": 0.67,
+     "peak_rss_gib": 0.433,
+     "max_rss_gib": 0.4202880859375,
+     "min_free_pct": 66
+    }
+   },
+   "sha256": {
+    "old": "6ee03f4216926ba78c600c3247cb1486c61e6f2fa3963f42c31eb5b7bf7500b0",
+    "new": "6ee03f4216926ba78c600c3247cb1486c61e6f2fa3963f42c31eb5b7bf7500b0"
+   },
+   "identical": true
+  },
+  {
+   "requested_rows": 10000000,
+   "instances": 2000000,
+   "classes": 760,
+   "types_rows": 11470519,
+   "generate_s": 3.0,
+   "builds": {
+    "old": {
+     "seconds": 45.51,
+     "peak_rss_gib": 5.302,
+     "max_rss_gib": 5.0980377197265625,
+     "min_free_pct": 34
+    },
+    "new": {
+     "seconds": 1.85,
+     "peak_rss_gib": 1.678,
+     "max_rss_gib": 1.645538330078125,
+     "min_free_pct": 67
+    }
+   },
+   "sha256": {
+    "old": "1b9553fdc5be9dae69bfdf285c4690b8deb34842e0faf9fed26e30396c40f997",
+    "new": "1b9553fdc5be9dae69bfdf285c4690b8deb34842e0faf9fed26e30396c40f997"
+   },
+   "identical": true
+  },
+  {
+   "requested_rows": 36000000,
+   "instances": 7200000,
+   "classes": 760,
+   "types_rows": 41292034,
+   "generate_s": 10.2,
+   "builds": {
+    "old": {
+     "seconds": 511.49,
+     "peak_rss_gib": 5.177,
+     "max_rss_gib": 5.0269012451171875,
+     "min_free_pct": 29
+    },
+    "new": {
+     "seconds": 12.94,
+     "peak_rss_gib": 3.194,
+     "max_rss_gib": 3.1577301025390625,
+     "min_free_pct": 51
+    }
+   },
+   "sha256": {
+    "old": "3f76022cec3da4d399cede37136190aa5953ed6b308edd8969241c0f17609854",
+    "new": "3f76022cec3da4d399cede37136190aa5953ed6b308edd8969241c0f17609854"
+   },
+   "identical": true
+  }
+ ]
+}

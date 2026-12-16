@@ -66,20 +66,83 @@ def ancestor_closure(
     return out
 
 
-def instance_types(
-    kb: KnowledgeBase,
-) -> tuple[list[tuple[int, str]], dict[str, list[str]], set[str]]:
-    all_rows = (
-        kb.con.cursor()
-        .execute("SELECT t.entity, e.uri, t.type FROM types t JOIN entities e ON e.id = t.entity")
-        .fetchall()
-    )
-    parents: dict[str, list[str]] = {}
-    for _, uri, typ in all_rows:
-        parents.setdefault(uri, []).append(typ)
-    class_uris = {typ for _, _, typ in all_rows}
-    rows = [(e, typ) for e, uri, typ in all_rows if uri not in class_uris]  # instances only
-    return rows, parents, class_uris
+class InstanceTypes:
+    """The (instance, class or ancestor) pairs of the KB ``types`` table, joined in DuckDB.
+
+    Only the classes and their parents come into Python (for ``ancestor_closure``); the instance
+    rows (36M on DBpedia, over 7 GB as tuples) stay in DuckDB and the CSR arrives in Arrow batches.
+    Same rule as ``build_vocab`` over the pairs: an instance is an entity whose URI is not a class.
+    """
+
+    _INST = """
+        SELECT DISTINCT t.entity, c.anc FROM types t
+        JOIN entities e ON e.id = t.entity
+        JOIN type_closure c ON c.type = t.type
+        WHERE e.uri NOT IN (SELECT type FROM type_closure)"""
+
+    def __init__(self, kb: KnowledgeBase, hops: int = 4):
+        import pyarrow as pa
+
+        self.cur = kb.con.cursor()
+        self.classes = [
+            r[0]
+            for r in self.cur.execute(
+                "SELECT DISTINCT type FROM types WHERE type IS NOT NULL"
+            ).fetchall()
+        ]
+        parents: dict[str, list[str]] = {}
+        for uri, typ in self.cur.execute(
+            "SELECT e.uri, t.type FROM types t JOIN entities e ON e.id = t.entity "
+            "WHERE t.type IS NOT NULL AND e.uri IN (SELECT DISTINCT type FROM types)"
+        ).fetchall():
+            parents.setdefault(uri, []).append(typ)
+        closure = ancestor_closure(parents, self.classes, hops)
+        pairs = [(c, a) for c, ancs in closure.items() for a in ancs]
+        self.cur.register(
+            "type_closure",
+            pa.table({"type": [c for c, _ in pairs], "anc": [a for _, a in pairs]}),
+        )
+
+    def counts(self) -> tuple[dict[str, int], int]:
+        """(instances per class with its ancestors, number of typed instances)."""
+        sql = f"SELECT anc, count(*) FROM ({self._INST}) GROUP BY anc"  # noqa: S608 (constant)
+        count = dict(self.cur.execute(sql).fetchall())
+        typed = self.cur.execute(f"SELECT count(DISTINCT entity) FROM ({self._INST})").fetchall()  # noqa: S608 (constant)
+        return count, int(typed[0][0])
+
+    def csr(self, vocab: list[str], n_entities: int, batch: int = 1 << 20):
+        """(indptr, indices) over ``vocab`` for rows 0..n_entities, as ``build_vocab`` lays them out."""
+        import pyarrow as pa
+
+        ix = pa.array(range(len(vocab)), pa.int32())
+        self.cur.register("type_vocab", pa.table({"anc": pa.array(vocab, pa.string()), "ix": ix}))
+        reader = self.cur.sql(
+            f"SELECT i.entity, v.ix FROM ({self._INST}) i JOIN type_vocab v USING (anc) "  # noqa: S608 (constant)
+            f"WHERE i.entity BETWEEN 0 AND {int(n_entities)} ORDER BY i.entity, v.ix"
+        ).to_arrow_reader(batch)
+        sizes = np.zeros(n_entities + 1, dtype=np.int64)
+        parts = []
+        dtype = np.int16 if len(vocab) < 32768 else np.int32
+        for b in reader:
+            sizes += np.bincount(b.column(0).to_numpy(), minlength=n_entities + 1)
+            parts.append(b.column(1).to_numpy().astype(dtype))
+        indptr = np.zeros(n_entities + 2, dtype=np.int64)
+        np.cumsum(sizes, out=indptr[1:])
+        return indptr, np.concatenate(parts) if parts else np.zeros(0, dtype)
+
+    def close(self) -> None:
+        self.cur.close()
+
+
+def choose_vocab(
+    count: dict[str, int], typed: int, size: int, min_count: int, max_frac: float
+) -> list[str]:
+    """The ``size`` most frequent classes within [min_count, max_frac * typed] (ties by class id)."""
+    typed = max(1, typed)
+    return sorted(
+        (c for c, n in count.items() if n >= min_count and n <= max_frac * typed),
+        key=lambda c: (-count[c], c),
+    )[:size]
 
 
 def build_vocab(
@@ -110,11 +173,7 @@ def build_vocab(
         full[e] = s
         for c in s:
             count[c] = count.get(c, 0) + 1
-    typed = max(1, len(full))
-    keep = sorted(
-        (c for c, n in count.items() if n >= min_count and n <= max_frac * typed),
-        key=lambda c: (-count[c], c),
-    )[:size]
+    keep = choose_vocab(count, len(full), size, min_count, max_frac)
     ix = {c: i for i, c in enumerate(keep)}
     indptr = np.zeros(n_entities + 2, dtype=np.int64)
     rows: list[list[int]] = [[] for _ in range(n_entities + 1)]
