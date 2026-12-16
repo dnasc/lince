@@ -27,6 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
+from kb_lock import hold, lock_path
 from lince.features.cache import FeatureStore, drop_tags  # noqa: F401  (drop_tags kept for old importers)
 from lince.graph.signals import GROUPS
 from lince.kb.adapters import WIKIDATA
@@ -88,8 +89,9 @@ def oof_scores(args, xtr, ytr, gtr, xva, yva, gva, feats, segs, folds: int) -> n
     return out
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--lock", type=Path, default=lock_path(), help="KB lock, held for the run")
     ap.add_argument("kb")
     ap.add_argument("--wikidata", action="store_true")
     ap.add_argument("--prior-k", type=int, default=30)
@@ -164,8 +166,16 @@ def main() -> None:
         "cached feature pool but their columns are dropped), so configs share one feature build",
     )
     ap.add_argument("--no-cache", action="store_true")
-    args = ap.parse_args()
+    return ap
 
+
+def main() -> None:
+    args = build_parser().parse_args()
+    with hold(args.lock):
+        measure(args)
+
+
+def measure(args) -> None:
     kb = KnowledgeBase(args.kb, WIKIDATA if args.wikidata else Config(), read_only=True)
     kb.load_index()
     sliced = bool(args.graph_extra or args.drop_features or args.all_groups)

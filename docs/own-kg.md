@@ -112,7 +112,7 @@ into a `422`. The document and character limits apply after JSON decoding:
 the worker holds in memory: `kb_version` is the version that worker serves now (it adopts newer
 ones on its next annotation request; the health route does not refresh), `profile` is the project
 profile (`null` with `--kb`), and `engine` is `rust` or `python`. Under `LINCE_BATCH_ENGINE=auto`
-an engine build that fails, such as a ranker card's types artefact gone after a refresh, moves
+any engine build failure, such as a ranker file or a card's types artefact gone after startup, moves
 that worker to Python until it restarts, and `engine_fallback` gives the reason. With
 `--workers N` each worker falls back on its own, so successive probes may disagree. An engine
 refused at startup reports `python` with no reason; the startup log names it.

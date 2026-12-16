@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import argparse
 import ctypes
-import fcntl
 import hashlib
 import json
 import os
@@ -44,7 +43,7 @@ from pathlib import Path
 
 from worker_scale import memory_free
 
-from kb_lock import lock_path
+from kb_lock import hold, lock_path
 
 KB_PATH = "data/kb/wd5m.duckdb"
 CARD = "data/kb/ranker_combo_D_s0.cbm.json"
@@ -284,7 +283,7 @@ def metadata() -> dict:
     }
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", type=Path, required=False)
     ap.add_argument("--lock", type=Path, default=lock_path())
@@ -297,6 +296,11 @@ def main() -> None:
     ap.add_argument("--mode", choices=("heap", "mmap"))
     ap.add_argument("--corpus")
     ap.add_argument("--out-dir")
+    return ap
+
+
+def main() -> None:
+    ap = build_parser()
     args = ap.parse_args()
     if args.child:
         child(args)
@@ -311,8 +315,7 @@ def main() -> None:
     report: dict = {"corpora": {}, "runs": []}
     for name, (path, make, size) in corpora.items():
         report["corpora"][name] = make(path, size)
-    with args.lock.open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with hold(args.lock):
         report["meta"] = metadata()
         for r in range(args.rounds):
             modes = ("heap", "mmap") if r % 2 == 0 else ("mmap", "heap")

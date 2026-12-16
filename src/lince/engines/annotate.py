@@ -188,8 +188,8 @@ def make_rust_engine(proj: Project | None, kb, settings, model_dir: str | None):
             ppr_alpha=s.ppr_alpha,
             **over,
         )
-    except (RuntimeError, OSError, KeyError) as exc:
-        raise ValueError(f"engine refused the project: {exc}") from exc
+    except Exception as exc:  # e.g. CatBoostError: ranker file gone after startup (#203)
+        raise ValueError(f"engine refused the project: {type(exc).__name__}: {exc}") from exc
 
 
 def open_engine(
