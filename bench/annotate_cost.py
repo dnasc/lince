@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import argparse
 import ctypes
-import fcntl
 import hashlib
 import json
 import os
@@ -51,7 +50,7 @@ from pathlib import Path
 
 from worker_scale import memory_free
 
-from kb_lock import lock_path, main_checkout
+from kb_lock import hold, lock_path, main_checkout
 
 KB_PATH = "data/kb/wd5m.duckdb"
 CARD = "data/kb/ranker_combo_D_s0.cbm.json"
@@ -342,7 +341,7 @@ def metadata() -> dict:
     }
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", type=Path, required=False)
     ap.add_argument("--lock", type=Path, default=lock_path())
@@ -366,6 +365,11 @@ def main() -> None:
     ap.add_argument("--mode", choices=MODES)
     ap.add_argument("--corpus")
     ap.add_argument("--out-dir")
+    return ap
+
+
+def main() -> None:
+    ap = build_parser()
     args = ap.parse_args()
     if args.hold_mib:
         hold_ballast(args.hold_mib)
@@ -388,8 +392,7 @@ def main() -> None:
     report: dict = {"corpora": {}, "runs": []}
     for name, (path, make, size) in corpora.items():
         report["corpora"][name] = make(path, size)
-    with args.lock.open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with hold(args.lock):
         report["meta"] = metadata() | {"modes": modes, "ballast_mib": args.ballast_mib}
         for r in range(args.rounds):
             order = modes if r % 2 == 0 else modes[::-1]
