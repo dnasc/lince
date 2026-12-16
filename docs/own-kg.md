@@ -443,8 +443,8 @@ with `"duplicate": false`. A delta is one transaction, either committed or not, 
 one whose outcome you did not see, compare `version` in `lince --project DIR stats` (or
 `derived.kb_version` in `lince info DIR`) with the version before the first attempt: if it moved,
 the delta is in. When retries are automatic, send the delta through `POST /kb/delta?batch_id=B`
-instead: a `batch_id` already in the version log is not applied again, and the retry answers
-`"duplicate": true` with the original version.
+instead: a `batch_id` already in the version log is not applied again, and the retry's job
+(`GET /kb/jobs/{id}`) finishes with `"duplicate": true` and the original version.
 
 ### Reference
 
