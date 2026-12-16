@@ -62,6 +62,7 @@ def _add_build_parsers(sub: _Sub) -> None:
     p.add_argument("project_dir")
     p.add_argument("corpora", nargs="*", help="JSONL / Parquet corpora (none: aliases only)")
     p.add_argument("--alias-weight", type=float, default=None)
+    p.add_argument("--memory-limit", default="4GB", help="DuckDB memory_limit for the merge")
     p.add_argument("--json", action="store_true", help="print the full prior report as JSON")
 
 

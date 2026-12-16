@@ -366,24 +366,6 @@
                 }
             }
         ],
-        "./src/lince/project/prior.py": [
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 12,
-                    "endColumn": 28,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportReturnType",
-                "range": {
-                    "startColumn": 11,
-                    "endColumn": 59,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/lince/ranking/modelcard.py": [
             {
                 "code": "reportArgumentType",
