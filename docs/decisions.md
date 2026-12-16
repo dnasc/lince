@@ -5,6 +5,36 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-16: The gated cross-encoder second stage is not adopted over config D
+
+Status: active
+
+Decision (#7): no gated cross-encoder on top of config D. The `quality` profile
+(`RerankingDisambiguator`, opt-in per project, default off) stays as it is, and no threshold or
+weight for config D is recorded for it.
+
+Evidence: the rule was posted before the run
+(https://github.com/dnasc/lince/issues/7#issuecomment-7768381321). Adopt only if the mean testa
+gain over D seeds 0 and 1 is at least +0.30 pt and the pooled KORE50 + Reuters-128 gain is not
+negative. The cross-encoder is `data/kb/rerank/minilm6b`, fine-tuned on AIDA train only. The
+grid (gate share of testa mentions by top score x weight) chose share 10% and `w` 0.5, which
+fails both conditions:
+- testa: +0.22;
+- pooled OOD: -0.39 (KORE50 +2.83, Reuters-128 -1.13).
+
+testb, reported once: +0.19. Throughput on testb fell from 45.6 to 5.25 docs/s.
+`experiments/gated_rerank/results.md`, `bench/gated_rerank.py`. The headroom was there: #213
+counts +2.81 pt of rerankable testa errors under that cut
+(`docs/reviews/2026-12-16-config-d-errors/report.md`). This cross-encoder recovers under a tenth
+of it.
+
+An LLM reranker was out of scope (it sends text to an outside service and costs money). This
+result alone does not show that one would clear the rule; it would face the same testa bar.
+
+Reopen if: a cross-encoder trained on D's own candidates (not team_yeti's) or a larger local
+model clears +0.30 on testa without losing OOD, or the gated path's per-document description
+lookup is made cheap enough that a smaller gain is worth it.
+
 ## 2026-12-16: Under `LINCE_BATCH_ENGINE=auto` any failure to build the Rust engine falls back to Python
 
 Status: active

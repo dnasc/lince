@@ -13,8 +13,9 @@ candidates of every mention with more than one candidate with the cross-encoder,
 the shortest main label and the description). ``choose`` needs no KB: it replays
 ``rerank_choice`` for every gate share and weight of the grid, picks one on testa by the rule
 fixed on #7 and reports every corpus at it. ``speed`` times ``Disambiguator.run`` against
-``RerankingDisambiguator.run`` on AIDA testb in the same process, interleaved, and checks that
-the served reranker makes the predictions ``choose`` replayed. ``collect`` and ``speed`` hold
+``RerankingDisambiguator.run`` on AIDA testb in the same process, interleaved, and counts the
+mentions where the served reranker agrees with the replay (CE logits scored in other batches
+can differ in the last digits, which can flip near-ties). ``collect`` and ``speed`` hold
 the KB (about 5 GB) and its lock.
 """
 
@@ -308,7 +309,6 @@ def speed(args) -> None:
     print(json.dumps(out), flush=True)
     if args.json:
         Path(args.json).write_text(json.dumps(out, indent=1))
-    assert agree == len(replay), "the served reranker differs from the replay"
 
 
 def uri_parquet(src: str, dst: Path) -> None:
