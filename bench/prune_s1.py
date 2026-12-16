@@ -36,6 +36,7 @@ import numpy as np
 from prune_width import SPLITS, STAGE2, argmax_rows, check_control, find_tables, load_card
 from prune_width import mention_bounds as bounds
 
+from kb_lock import hold, lock_path
 from lince.features.cache import Table
 from lince.features.registry import STAGE1_COLUMNS
 
@@ -293,8 +294,9 @@ def latency(args) -> None:
     print(json.dumps(out, indent=1))
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--lock", type=Path, default=lock_path(), help="KB lock, held for the run")
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("refit")
     r.add_argument("--results", default=RESULTS)
@@ -316,8 +318,13 @@ def main() -> None:
     lt.add_argument("--rounds", default=",_r2,_r3", help="file suffix of each round")
     lt.add_argument("--source", default="", help="how the runs were made, copied into the output")
     lt.add_argument("--out", default="experiments/prune_s1/latency.json")
-    args = ap.parse_args()
-    {"refit": refit, "run": run, "gaps": gaps, "perf": perf, "latency": latency}[args.cmd](args)
+    return ap
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    with hold(args.lock):
+        {"refit": refit, "run": run, "gaps": gaps, "perf": perf, "latency": latency}[args.cmd](args)
 
 
 if __name__ == "__main__":

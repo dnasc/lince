@@ -30,6 +30,7 @@ import os
 import random
 import re
 import statistics
+import sys
 import urllib.parse
 from pathlib import Path
 
@@ -41,6 +42,9 @@ from lince.kb.store import LABEL, KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings, model_card_path
 from lince.ranking.modelcard import check_model_card, load_catboost
 from lince.ranking.prune import keep_best, load_prune_model, needs_pruning
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from bench.kb_lock import hold, lock_path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 WD = "http://www.wikidata.org/entity/"
@@ -768,8 +772,9 @@ def report(args) -> None:
             )
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--lock", type=Path, default=lock_path(), help="KB lock, held for the run")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("collect")
     c.add_argument("--models", required=True, help="comma-separated model cards; the first drives")
@@ -788,9 +793,14 @@ def main() -> None:
     w.add_argument("--corpora", default="kore50,testb")
     w.add_argument("--kb", default="data/kb/wd5m.duckdb")
     w.add_argument("--out", default=".tmp/error_split/whatif.json")
-    args = ap.parse_args()
-    os.chdir(ROOT)  # every relative path (arguments and model-card settings) is repo-relative
-    {"collect": collect, "report": report, "whatif": whatif}[args.cmd](args)
+    return ap
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    with hold(args.lock):
+        os.chdir(ROOT)  # every relative path (arguments and model-card settings) is repo-relative
+        {"collect": collect, "report": report, "whatif": whatif}[args.cmd](args)
 
 
 if __name__ == "__main__":

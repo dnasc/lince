@@ -23,6 +23,7 @@ import dataclasses
 import json
 import os
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -33,6 +34,9 @@ import uvicorn
 
 from lince.core.env import AnnotationEnv
 from lince.serving.api import create_app
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from bench.kb_lock import hold, lock_path  # noqa: E402
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
 
@@ -168,15 +172,25 @@ def timed(fn, repeats: int):
     return best, ans
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--lock", type=Path, default=lock_path(), help="KB lock, held for the run")
     ap.add_argument("corpus", choices=["toy", "testb"])
     ap.add_argument("--model", default="data/kb/ranker_combo_D_s0.cbm")
     ap.add_argument("--batch-size", type=int, default=64)
     ap.add_argument("--threads", type=int, default=os.cpu_count() or 1)
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--json", default=None)
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    with hold(args.lock):
+        measure(args)
+
+
+def measure(args) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         if args.corpus == "toy":
             kb, dis, eng, texts = toy_apps(Path(tmp), args.threads)
