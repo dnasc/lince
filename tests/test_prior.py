@@ -2,7 +2,7 @@
 
 import math
 import shutil
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
 
 import pyarrow.parquet as pq
@@ -31,7 +31,7 @@ def reference_prior(kb, docs, weight: float) -> dict[str, tuple[set[str], dict[s
         .fetchall()
     )
     aliases = {(s, u): weight * (1.0 + math.log1p(float(deg[e]))) for s, e, u in rows}
-    freq: dict[str, Counter] = defaultdict(Counter)
+    freq: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     tot: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     for part in (aliases if weight > 0 else {}, dict(corpus_counts(docs))):
         for (surface, uri), n in part.items():
