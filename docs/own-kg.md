@@ -333,7 +333,8 @@ dev / test as separate files and split by document, ideally by date.
 
 ```bash
 lince --project build/kg annotate articles.parquet out/ [--profile fast] [--batch-size 256] \
-      [--threads N] [--partition-rows 100000] [--resume] [--engine auto|rust|python] [--no-text]
+      [--threads N] [--partition-rows 100000] [--resume] [--engine auto|rust|python] [--no-text] \
+      [--mmap]
 ```
 
 The input is a corpus in either format with the mentions already marked (`start`/`end`; `entity`, `tag`
@@ -355,6 +356,13 @@ the Python disambiguator runs on `--threads` threads, and the reason is logged. 
 already written (same input contents, profile and `--partition-rows`) and continues after them; parts are
 written under a temporary name and renamed, so a killed run never leaves a half part. The command prints
 the throughput (documents per second) at the end.
+
+`--mmap` memory-maps the index, the graph CSR and the dense vectors instead of loading them. The
+predictions are the same. On Wikidata5M the process then holds about 1 GiB instead of 6 GiB.
+Use it when the heap load would not fit beside other work, such as a served KB. At equal free
+memory a mapped run was 10 to 16% slower, because the OS drops and rereads mapped pages
+under pressure. With the memory it saves left free, it was as fast as the heap load
+(`docs/decisions.md`, 2026-12-16).
 
 ### Plugging in an editorial-tag corpus
 
