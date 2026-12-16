@@ -184,6 +184,7 @@ def test_the_gate_fails_on_a_missing_kb_only_when_required(tmp_path, strict):
     [
         "adaptive_prune",
         "combo_eval",
+        "gated_rerank",
         "nt_ingest",
         "refresh_worker_memory",
         "rust_deltas",
