@@ -21,7 +21,6 @@ the KB (about 5 GB) and its lock.
 from __future__ import annotations
 
 import argparse
-import fcntl
 import gzip
 import json
 import os
@@ -33,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from bench.kb_lock import lock_path  # noqa: E402
+from bench.kb_lock import hold, lock_path  # noqa: E402
 
 from lince.ranking.rerank import candidate_text, mention_text, rerank_choice  # noqa: E402
 
@@ -364,8 +363,7 @@ def main() -> None:
     if args.cmd == "choose":
         choose(args)
         return
-    with args.lock.open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with hold(args.lock):
         {"collect": collect, "speed": speed}[args.cmd](args)
 
 

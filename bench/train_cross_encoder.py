@@ -23,6 +23,8 @@ from pathlib import Path
 
 os.environ.setdefault("PYTORCH_MPS_HIGH_WATERMARK_RATIO", "0.5")
 os.environ.setdefault("PYTORCH_MPS_LOW_WATERMARK_RATIO", "0.3")
+from kb_lock import hold, lock_path
+
 CACHE = Path(".tmp/rerank")
 MAX_RSS_GB = 5.0
 
@@ -332,8 +334,9 @@ def train(args) -> None:
     print(f"best testa acc {best:.4f}; saved to {out_dir}")
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--lock", type=Path, default=lock_path(), help="KB lock, held for the run")
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("dump")
     d.add_argument("--kb", default="data/kb/wd5m.duckdb")
@@ -377,8 +380,13 @@ def main() -> None:
     t.add_argument("--patience", type=int, default=1)
     t.add_argument("--device", default=None)
     t.add_argument("--seed", type=int, default=0)
-    args = ap.parse_args()
-    dump(args) if args.cmd == "dump" else train(args)
+    return ap
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    with hold(args.lock):
+        dump(args) if args.cmd == "dump" else train(args)
 
 
 if __name__ == "__main__":

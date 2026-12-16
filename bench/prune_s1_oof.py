@@ -35,6 +35,8 @@ from pathlib import Path
 
 from prune_width import SPLITS, check_control
 
+from kb_lock import hold, lock_path
+
 RESULTS = Path("experiments/prune_s1_oof/results.json")
 IN_SAMPLE = Path("experiments/prune_s1/results.json")
 # the YAML's order, simplest first
@@ -268,8 +270,9 @@ def scales(args) -> None:
     Path(args.out).write_text(json.dumps(out, indent=1))
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--lock", type=Path, default=lock_path(), help="KB lock, held for the run")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check")
     c.add_argument("--results", default=str(RESULTS))
@@ -283,8 +286,13 @@ def main() -> None:
     sc.add_argument("--bundle", default="data/kb/prune_potion_oof")
     sc.add_argument("--kb", default="data/kb/wd5m.duckdb")
     sc.add_argument("--out", default="experiments/prune_s1_oof/scales.json")
-    args = ap.parse_args()
-    {"check": check, "diag": diag, "scales": scales}[args.cmd](args)
+    return ap
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    with hold(args.lock):
+        {"check": check, "diag": diag, "scales": scales}[args.cmd](args)
 
 
 if __name__ == "__main__":
