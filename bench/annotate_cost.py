@@ -1,17 +1,24 @@
-"""What `lince annotate` costs end to end on config D, and how much of it is not the engine (#188).
+"""What `lince annotate` costs end to end on config D, heap or mapped KB (#188, #208).
 
     uv run python bench/annotate_cost.py --out bench/results/annotate_cost.json
+    uv run python bench/annotate_cost.py --modes heap,mmap_ballast --rounds 4 \
+        --out bench/results/annotate_mmap.json
 
-Run from the checkout that holds ``data/``. For each round, corpus and KB mode (``heap``: the
-index loaded into memory, as ``lince annotate`` does today; ``mmap``: index, CSR and dense
-vectors mapped, as ``lince serve --mmap``) a fresh child process calls the real
-``annotate_corpus`` with the Rust engine and records
+The data is the main checkout's ``data/`` (``--root`` names another). For each round, corpus
+and KB mode (``heap``: the index loaded into memory, the default of ``lince annotate``;
+``mmap``: index, CSR and dense vectors mapped, as ``lince annotate --mmap``; ``mmap_ballast``:
+mapped, with ``--ballast-mib`` of random bytes held by helper processes of at most 2 GiB, so
+the system has about as much free memory as during a heap run) a fresh child process calls the
+real ``annotate_corpus`` with the Rust engine and records
 
 * wall seconds of the call, the setup before the loop (corpus hash, KB load, engine build) and
   the streaming loop;
 * the loop split into engine (``RustEngine.predict``), table (``predictions_table``),
   Parquet write (``ParquetWriter.write_table`` and ``close``) and the rest (corpus reading);
 * peak RSS (``ru_maxrss``) and peak physical footprint, after the KB load and at the end;
+* user and system CPU seconds and major / minor page faults of the child (``getrusage``);
+* the lowest and mean system free memory (``memory_pressure``) and the mean one-minute load
+  average during the run, sampled once a second;
 * a digest of the predicted URIs, equal across modes and rounds.
 
 The bench never changes ``src``: it wraps those functions in the child. ``annotate_corpus`` takes a
@@ -28,7 +35,6 @@ from __future__ import annotations
 
 import argparse
 import ctypes
-import fcntl
 import hashlib
 import json
 import os
@@ -44,11 +50,12 @@ from pathlib import Path
 
 from worker_scale import memory_free
 
-from kb_lock import lock_path
+from kb_lock import hold, lock_path, main_checkout
 
 KB_PATH = "data/kb/wd5m.duckdb"
 CARD = "data/kb/ranker_combo_D_s0.cbm.json"
 MODEL_DIR = "data/raw/models/potion-base-8M"
+MODES = ("heap", "mmap", "mmap_ballast")
 FILLER = ("said", "and", "met", "visited", "against", "with", "after", "in", "from", "beat")
 
 
@@ -133,7 +140,7 @@ def card_project(mode: str, clock: Clock, marks: dict):
     from lince.project.project import Project
     from lince.ranking.modelcard import serving_settings
 
-    mapped = mode == "mmap"
+    mapped = mode.startswith("mmap")
     set_mmap(mapped)
 
     class CardProject(Project):
@@ -145,7 +152,8 @@ def card_project(mode: str, clock: Clock, marks: dict):
             t = time.perf_counter()
             kb = attach(KnowledgeBase(KB_PATH, WIKIDATA, read_only=read_only))
             if load_index:
-                kb.load_index(mmap=mapped)
+                assert mmap == mapped, "annotate_corpus did not follow set_mmap"
+                kb.load_index(mmap=mmap)
             clock.s["kb_load"] = time.perf_counter() - t
             marks["after_kb_load"] = memory_now()
             return kb
@@ -183,6 +191,13 @@ def child(args) -> None:
     )
     wall = time.perf_counter() - t
     marks["end"] = memory_now()
+    ru = resource.getrusage(resource.RUSAGE_SELF)
+    cpu = {
+        "user_s": round(ru.ru_utime, 1),
+        "sys_s": round(ru.ru_stime, 1),
+        "major_faults": ru.ru_majflt,
+        "minor_faults": ru.ru_minflt,
+    }
     digest = hashlib.sha256()
     for part in sorted(out.glob("part-*.parquet")):
         for row in pq.read_table(part, columns=["id", "mentions"]).to_pylist():
@@ -190,7 +205,8 @@ def child(args) -> None:
     shutil.rmtree(out)
     print(
         json.dumps(
-            split(clock, wall, summary) | {"memory": marks, "uris_sha256": digest.hexdigest()}
+            split(clock, wall, summary)
+            | {"memory": marks, "cpu": cpu, "uris_sha256": digest.hexdigest()}
         )
     )
 
@@ -223,9 +239,44 @@ def split(clock: Clock, wall: float, summary: dict) -> dict:
     }
 
 
-def run_child(cmd: list[str], minimum: int) -> tuple[dict, int]:
-    """Run one child; stop it when free memory reaches ``minimum`` percent."""
+def hold_ballast(mib: int) -> None:
+    """Hold ``mib`` MiB of random bytes until stdin closes (random so the compressor cannot shrink it)."""
+    import numpy as np
+
+    data = np.random.default_rng(0).integers(0, 256, mib << 20, dtype=np.uint8)
+    print("ready", flush=True)
+    sys.stdin.read()
+    del data
+
+
+def start_ballast(mib: int) -> list[subprocess.Popen]:
+    """Processes of at most 2 GiB each that together hold ``mib`` MiB, started and filled."""
+    procs = []
+    while mib > 0:
+        part = min(mib, 2048)
+        cmd = [sys.executable, __file__, "--hold-mib", str(part)]
+        procs.append(
+            subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)  # noqa: S603 (own script)
+        )
+        mib -= part
+    for p in procs:
+        assert p.stdout is not None and p.stdout.readline().strip() == "ready"
+    return procs
+
+
+def stop_ballast(procs: list[subprocess.Popen]) -> None:
+    for p in procs:
+        p.communicate()
+
+
+def run_child(cmd: list[str], minimum: int) -> tuple[dict, dict]:
+    """Run one child; stop it when free memory reaches ``minimum`` percent.
+
+    Also returns the system during the run: lowest and mean free memory and the mean one-minute
+    load average (other work on the host slows a child without touching its CPU seconds).
+    """
     free = [memory_free()]
+    load = [os.getloadavg()[0]]
     if free[0] < 2 * minimum:
         raise RuntimeError(f"preflight: only {free[0]}% free memory, need {2 * minimum}%")
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)  # noqa: S603 (own script)
@@ -234,6 +285,7 @@ def run_child(cmd: list[str], minimum: int) -> tuple[dict, int]:
     def watch() -> None:
         while proc.poll() is None:
             free.append(memory_free())
+            load.append(os.getloadavg()[0])
             if free[-1] <= minimum:
                 stopped.append(f"free memory fell to {free[-1]}%")
                 proc.kill()
@@ -246,7 +298,12 @@ def run_child(cmd: list[str], minimum: int) -> tuple[dict, int]:
     w.join()
     if stopped or proc.returncode != 0:
         raise RuntimeError(stopped[0] if stopped else f"child exited {proc.returncode}")
-    return json.loads(out.strip().splitlines()[-1]), min(free)
+    system = {
+        "min_free_pct": min(free),
+        "mean_free_pct": round(sum(free) / len(free), 1),
+        "mean_load_1m": round(sum(load) / len(load), 1),
+    }
+    return json.loads(out.strip().splitlines()[-1]), system
 
 
 def metadata() -> dict:
@@ -284,25 +341,49 @@ def metadata() -> dict:
     }
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", type=Path, required=False)
     ap.add_argument("--lock", type=Path, default=lock_path())
+    ap.add_argument(
+        "--root", type=Path, default=None, help="checkout holding data/ (default: main)"
+    )
     ap.add_argument("--work", type=Path, default=Path(".tmp/annotate_cost"))
     ap.add_argument("--testb-repeat", type=int, default=100)
     ap.add_argument("--synth-docs", type=int, default=200_000)
     ap.add_argument("--rounds", type=int, default=2)
+    ap.add_argument("--modes", default="heap,mmap", help=f"comma-separated, of {', '.join(MODES)}")
+    ap.add_argument(
+        "--ballast-mib",
+        type=int,
+        default=4900,
+        help="memory held next to an mmap_ballast run (default: heap minus mmap peak footprint, #207)",
+    )
     ap.add_argument("--min-free-pct", type=int, default=15)
     ap.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
-    ap.add_argument("--mode", choices=("heap", "mmap"))
+    ap.add_argument("--hold-mib", type=int, help=argparse.SUPPRESS)
+    ap.add_argument("--mode", choices=MODES)
     ap.add_argument("--corpus")
     ap.add_argument("--out-dir")
+    return ap
+
+
+def main() -> None:
+    ap = build_parser()
     args = ap.parse_args()
+    if args.hold_mib:
+        hold_ballast(args.hold_mib)
+        return
     if args.child:
         child(args)
         return
     if args.out is None:
         ap.error("--out is required")
+    modes = args.modes.split(",")
+    if not modes or set(modes) - set(MODES):
+        ap.error(f"--modes takes {', '.join(MODES)}")
+    args.out, args.work = args.out.resolve(), args.work.resolve()
+    os.chdir(args.root or main_checkout())
     args.work.mkdir(parents=True, exist_ok=True)
     corpora = {
         f"testb_x{args.testb_repeat}": (args.work / "testb.jsonl", write_testb, args.testb_repeat),
@@ -311,28 +392,23 @@ def main() -> None:
     report: dict = {"corpora": {}, "runs": []}
     for name, (path, make, size) in corpora.items():
         report["corpora"][name] = make(path, size)
-    with args.lock.open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        report["meta"] = metadata()
+    with hold(args.lock):
+        report["meta"] = metadata() | {"modes": modes, "ballast_mib": args.ballast_mib}
         for r in range(args.rounds):
-            modes = ("heap", "mmap") if r % 2 == 0 else ("mmap", "heap")
+            order = modes if r % 2 == 0 else modes[::-1]
             for name, (path, _, _) in corpora.items():
-                for mode in modes:
-                    cmd = [
-                        sys.executable,
-                        __file__,
-                        "--child",
-                        "--mode",
-                        mode,
-                        "--corpus",
-                        str(path),
-                    ]
-                    cmd += ["--out-dir", str(args.work / "out")]
-                    row, low = run_child(cmd, args.min_free_pct)
-                    run = {"round": r, "corpus": name, "mode": mode, "min_free_pct": low, **row}
+                for mode in order:
+                    cmd = [sys.executable, __file__, "--child", "--mode", mode]
+                    cmd += ["--corpus", str(path), "--out-dir", str(args.work / "out")]
+                    ballast = start_ballast(args.ballast_mib if mode == "mmap_ballast" else 0)
+                    try:
+                        row, system = run_child(cmd, args.min_free_pct)
+                    finally:
+                        stop_ballast(ballast)
+                    run = {"round": r, "corpus": name, "mode": mode, **system, **row}
                     report["runs"].append(run)
                     args.out.write_text(json.dumps(report, indent=1) + "\n")
-                    print(name, mode, r, row["wall_s"], row["loop_split_pct"], flush=True)
+                    print(name, mode, r, row["wall_s"], row["cpu"], system, flush=True)
     digests = {(x["corpus"], x["uris_sha256"]) for x in report["runs"]}
     assert len(digests) == len(corpora), f"predictions differ across modes or rounds: {digests}"
 

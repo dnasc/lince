@@ -387,3 +387,12 @@ def test_experiment_dry_run_and_run(tmp_path, capsys, monkeypatch):
     [(e, kw)] = calls
     assert e.name == "t"
     assert kw == {"select_only": True, "use_cache": False, "seeds": [3, 4], "out_dir": "o"}
+
+
+def test_disambiguate_hints_on_stderr_when_the_text_has_no_marks(kb_file, capsys):
+    main(["--kb", kb_file, "disambiguate", "Berlin is big."])
+    got = capsys.readouterr()
+    assert json.loads(got.out)["entities"] == []
+    assert "no <entity>…</entity> marks" in got.err
+    main(["--kb", kb_file, "disambiguate", "<entity>Berlin</entity> is big."])
+    assert "marks" not in capsys.readouterr().err

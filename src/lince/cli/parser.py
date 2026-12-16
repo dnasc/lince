@@ -138,6 +138,12 @@ def _add_annotate_parser(sub: _Sub) -> None:
     p.add_argument(
         "--no-text", action="store_true", help="leave the document text out of the output"
     )
+    p.add_argument(
+        "--mmap",
+        action="store_true",
+        help="memory-map index, graph and dense files instead of loading them (same predictions, "
+        "a fraction of the memory; use it next to a served KB)",
+    )
 
 
 def _add_upkeep_parsers(sub: _Sub) -> None:

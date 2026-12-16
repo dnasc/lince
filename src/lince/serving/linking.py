@@ -27,6 +27,18 @@ def entity(m, uri: str | None, score: float) -> dict:
     }
 
 
+NO_MARKS = (
+    'no <entity>…</entity> marks and no "mentions": nothing to link. Mark the mentions, '
+    'or send "mentions": [] for a document that has none'
+)
+
+
+def unmarked(mentions: list | None, doc: Document) -> dict:
+    """``{"warnings": [NO_MARKS]}`` for a document that relied on marks and has none, else
+    ``{}``: an explicit empty ``mentions`` is a document without mentions, not a mistake."""
+    return {"warnings": [NO_MARKS]} if mentions is None and not doc.mentions else {}
+
+
 def _rust_entities(doc: Document, pred: list) -> list[dict]:
     return [entity(m, uri, s) for m, (uri, s, _) in zip(doc.mentions, pred, strict=True)]
 
