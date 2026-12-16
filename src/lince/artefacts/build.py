@@ -465,15 +465,17 @@ def build_type_index(
     The index feeds ``Settings.graph_extra=("tc",)`` (``tcoh_path``) and ``artefacts.types.TypeIndex``.
     """
     from lince.artefacts.types import InstanceTypes, choose_vocab
+    from lince.kb.limits import bounded
 
     t0 = time.time()
     n, fp = kb.n_entities(), kb.fingerprint()
-    inst = InstanceTypes(kb, hops)
-    try:
-        vocab = choose_vocab(*inst.counts(), size, min_count, max_frac)
-        indptr, indices = inst.csr(vocab, n)
-    finally:
-        inst.close()
+    with bounded(kb):
+        inst = InstanceTypes(kb, hops)
+        try:
+            vocab = choose_vocab(*inst.counts(), size, min_count, max_frac)
+            indptr, indices = inst.csr(vocab, n)
+        finally:
+            inst.close()
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "vocab.json").write_text(json.dumps(vocab))

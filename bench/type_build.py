@@ -7,7 +7,9 @@ No KB is needed: for each size a DuckDB file under ``--work`` gets a 4-ary class
 ``--classes`` classes (each class typed by its parent, as a subclass table) and instances typed
 with a class and all its ancestors (DBpedia's ``instance_types_transitive``), about 5.7 rows per
 instance. One child per (size, build) runs ``old`` (the tuple-based build, kept
-here) or ``new`` (``build_type_index``) with DuckDB limited to ``--duckdb-memory``. The parent
+here) or ``new`` (``build_type_index``, which bounds DuckDB itself through ``kb.limits``).
+``--duckdb-memory`` also caps every DuckDB connection of the child, for runs that predate that
+bound or to bound the old build. The parent
 holds the KB lock, checks ``memory_pressure`` before each child and kills a child whose RSS
 passes ``--max-rss-gib`` or when free memory falls to ``--min-free-pct``; such a run is
 reported as stopped. When both builds finish, their vocab.json / indptr.npy / indices.npy must be
@@ -93,7 +95,7 @@ def old_build(kb, out: Path) -> None:
     np.save(out / "indices.npy", indices)
 
 
-def child(db: Path, build: str, out: Path, duckdb_memory: str) -> None:
+def child(db: Path, build: str, out: Path, duckdb_memory: str | None) -> None:
     import duckdb
 
     from lince.artefacts.build import build_type_index
@@ -104,7 +106,8 @@ def child(db: Path, build: str, out: Path, duckdb_memory: str) -> None:
     def bounded(*args, config=None, **kwargs):
         return connect(*args, config={"memory_limit": duckdb_memory} | (config or {}), **kwargs)
 
-    duckdb.connect = bounded
+    if duckdb_memory:
+        duckdb.connect = bounded
     kb = KnowledgeBase(db, read_only=True)
     t = time.perf_counter()
     try:
@@ -175,7 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--out", type=Path)
     ap.add_argument("--work", type=Path, default=Path(".tmp/type_build"))
     ap.add_argument("--lock", type=Path, default=lock_path(), help="shared KB lock")
-    ap.add_argument("--duckdb-memory", default="3GB")
+    ap.add_argument("--duckdb-memory", default=None, help="cap every connection, e.g. 3GB")
     ap.add_argument("--max-rss-gib", type=float, default=6.0)
     ap.add_argument("--min-free-pct", type=int, default=15)
     ap.add_argument("--child", nargs=3, metavar=("DB", "BUILD", "OUT"), help=argparse.SUPPRESS)
@@ -208,7 +211,8 @@ def main() -> None:
             }
             results = {}
             for build in args.builds.split(","):
-                cmd = [sys.executable, __file__, "--duckdb-memory", args.duckdb_memory]
+                cmd = [sys.executable, __file__]
+                cmd += ["--duckdb-memory", args.duckdb_memory] if args.duckdb_memory else []
                 cmd += ["--child", str(db), build, str(work / build)]
                 results[build] = run_guarded(cmd, args.max_rss_gib, args.min_free_pct)
                 print(rows, build, results[build], flush=True)

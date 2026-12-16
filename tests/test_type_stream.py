@@ -102,3 +102,27 @@ def test_a_null_type_does_not_empty_the_vocabulary(tmp_path):
     assert clean["vocab"] > 0
     assert_same_bytes(tmp_path / "clean", tmp_path / "null")
     assert with_null["classes"] == clean["classes"]
+
+
+def test_the_build_runs_bounded_and_restores_the_settings(tmp_path, monkeypatch):
+    from lince.artefacts import types
+
+    settings = "SELECT current_setting('memory_limit'), current_setting('threads')"
+    seen = []
+    counts = types.InstanceTypes.counts
+
+    def spy(self):
+        seen.append(self.cur.execute(settings).fetchall()[0])
+        return counts(self)
+
+    monkeypatch.setattr(types.InstanceTypes, "counts", spy)
+    kb = synthetic_kb(tmp_path / "kb.duckdb")
+    try:
+        kb.con.execute("SET memory_limit = '6GB'")
+        kb.con.execute("SET threads = 3")
+        before = kb.con.execute(settings).fetchall()[0]
+        build_type_index(kb, tmp_path / "out")
+        after = kb.con.execute(settings).fetchall()[0]
+    finally:
+        kb.close()
+    assert seen == [("3.7 GiB", 2)] and after == before == ("5.5 GiB", 3)
