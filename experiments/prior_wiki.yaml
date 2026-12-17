@@ -1,0 +1,21 @@
+name: prior_wiki
+description: >
+  Issue #215: config D with a mention prior built from the anchor links of the English Wikipedia dump of
+  2026-12-01 (scripts/build_wiki_prior.py; no AIDA, YAGO or ReFinED file in the pipeline), loaded into a KB
+  copy by scripts/prepare_prior_kb.py file. Variants as in #8: base = config D's settings and prune model
+  (data/kb/prune_potion.cbm, fitted with ReFinED's prior); noprune = no stage-1 cut. Rule fixed before the
+  run: report-only, no variant is chosen; both are reported next to experiments/prior_refined.
+kb: .tmp/prior_kb_wiki/wd5m.duckdb
+wikidata: true
+base:
+  card: data/kb/ranker_combo_D_s0.cbm
+variants:
+  - name: noprune
+    settings: {prune_model_path: null}
+seeds: [0, 1]
+splits:
+  train: train
+  select: testa
+  report: [testb, kore50, reuters128]
+catboost: {iterations: 1500, depth: 6, learning_rate: 0.05, loss: YetiRank, od_wait: 100, threads: 8}
+tag_dropout: 0.3

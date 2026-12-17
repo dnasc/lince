@@ -3,13 +3,16 @@
     uv run python -I scripts/prepare_prior_kb.py none .tmp/prior_kb/wd5m.duckdb
     uv run python -I scripts/prepare_prior_kb.py alias .tmp/prior_kb/wd5m.duckdb
     uv run python -I scripts/prepare_prior_kb.py alias+train .tmp/prior_kb/wd5m.duckdb
+    uv run python -I scripts/prepare_prior_kb.py file .tmp/prior_kb/wd5m.duckdb --pem P.parquet
 
 ``none`` drops the ``pem`` table. ``alias`` replaces ReFinED's prior with the alias term of
 ``lince prior`` (``lince.project.prior``): every label and alias of an entity gets
 ``0.1 * (1 + log1p(in_degree))``, summed per normalised key. ``alias+train`` adds one count per
 linked mention of AIDA train, as ``lince prior DIR train.jsonl`` would. The prior is computed in
 DuckDB (a Python dict over 24M labels, as ``lince prior`` built before #187, would not fit next to the
-KB); the representative surface per key is the one with the largest summed count.
+KB); the representative surface per key is the one with the largest summed count. ``file --pem
+P`` loads a prior built elsewhere, such as the Wikipedia anchor prior of
+``scripts/build_wiki_prior.py`` (#215), through ``KnowledgeBase.load_pem``.
 
 The first call copies the KB and its graph CSR (whose fingerprint leaves the prior out); later
 calls reuse the copy and replace the prior. The in-memory index is rebuilt on the next load.
@@ -87,9 +90,12 @@ def write_prior(kb: KnowledgeBase, mode: str, out: Path) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("prior", choices=["none", "alias", "alias+train"])
+    ap.add_argument("prior", choices=["none", "alias", "alias+train", "file"])
     ap.add_argument("kb", type=Path)
+    ap.add_argument("--pem", type=Path, help="with `file`: (mention, qid URI, count) parquet")
     args = ap.parse_args()
+    if (args.prior == "file") != (args.pem is not None):
+        ap.error("--pem goes with the `file` prior, and only with it")
     if args.kb.resolve() == SRC.resolve():
         ap.error("refusing to change the shared KB; give a copy's path")
     copy_kb(args.kb)
@@ -99,6 +105,9 @@ def main() -> int:
         if args.prior == "none":
             kb.con.cursor().execute("DROP TABLE IF EXISTS pem").fetchall()
             print({"prior": "none"})
+            return 0
+        if args.prior == "file":
+            print({**kb.load_pem(args.pem, prefix=""), "prior": f"file:{args.pem}"})
             return 0
         out = args.kb.with_suffix(f".{args.prior}.parquet")
         stats = write_prior(kb, args.prior, out)
