@@ -8,8 +8,8 @@ corpus observation outweighs it. The result is loaded into the KB table ``pem`` 
 
 The merge runs in DuckDB, since the alias part has one row per distinct label and entity (24M
 on Wikidata5M). Keys are ``labels.key`` (``KEY_SQL``), the key that ``load_pem`` stores and that
-queries compute with ``sql_key``; ``label_key`` (NFKD) also folds compatibility characters
-("ﬁ", "²", fullwidth forms), which these keys keep apart. The representative surface of a key is
+queries compute with ``sql_key``; compatibility characters ("ﬁ", "²", fullwidth forms) keep
+their own key. The representative surface of a key is
 the one with the largest summed count (rounded to 1e-9, so a parallel sum cannot break a tie),
 ties broken by the smallest string.
 """

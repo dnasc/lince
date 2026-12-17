@@ -74,13 +74,21 @@ def hold(path: Path) -> Iterator[None]:
     """Hold the KB lock for the block, waiting while another job holds it.
 
     A holder that is an ancestor of this process (the agents' wrapper, or a bench that runs this
-    one as a child) holds it for us: waiting on it would never end."""
+    one as a child) holds it for us: waiting on it would never end. The check intersects the
+    lock's openers from ``lsof`` with the parent chain from ``ps``; without ``lsof`` no ancestor
+    is seen and a run under a wrapper waits forever. Every child of one holder passes, so the
+    holder must not start two KB jobs in parallel: the lock no longer serializes them."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as f:
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             if not set(openers(path)) & set(ancestors(os.getpid())):
-                print(f"waiting for the KB lock {path}", file=sys.stderr, flush=True)
+                print(
+                    f"waiting for the KB lock {path} (no ancestor of pid {os.getpid()} among its"
+                    " lsof openers; if a wrapper of this run holds it, check lsof and ps)",
+                    file=sys.stderr,
+                    flush=True,
+                )
                 fcntl.flock(f, fcntl.LOCK_EX)
         yield

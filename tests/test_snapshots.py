@@ -675,13 +675,16 @@ options:
                         cross-encoder)
 """,
                 "delta": """\
-usage: lince delta [-h] [--add [ADD ...]] [--remove [REMOVE ...]] [--note NOTE] [--refresh]
+usage: lince delta [-h] [--add [ADD ...]] [--remove [REMOVE ...]] [--note NOTE]
+                   [--batch-id BATCH_ID] [--refresh]
 
 options:
   -h, --help            show this help message and exit
   --add [ADD ...]
   --remove [REMOVE ...]
   --note NOTE
+  --batch-id BATCH_ID   apply once: a batch id already in the version log applies nothing and
+                        reports its original version with duplicate true
   --refresh             with --project: refresh the derived artefacts of the touched entities too
 """,
                 "pem": """\

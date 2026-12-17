@@ -63,18 +63,6 @@ pub fn py_tokens(text: &str) -> Vec<String> {
     out
 }
 
-pub fn py_label_key(text: &str) -> String {
-    let folded: String = text
-        .nfkd()
-        .filter(|&c| canonical_combining_class(c) == 0)
-        .collect();
-    folded
-        .to_lowercase()
-        .chars()
-        .filter(|&c| is_letter(c) || is_number(c))
-        .collect()
-}
-
 pub fn preprocess_impl(label: &str) -> String {
     let mut l: String = py_strip(label)
         .chars()
@@ -248,11 +236,6 @@ fn tokens(text: &str) -> Vec<String> {
 }
 #[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
-fn label_key(text: &str) -> String {
-    py_label_key(text)
-}
-#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
-#[pyfunction]
 fn preprocess(label: &str) -> String {
     preprocess_impl(label)
 }
@@ -318,7 +301,6 @@ fn duck_hash_many<'py>(py: Python<'py>, xs: Vec<String>) -> Bound<'py, PyArray1<
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(tokens, m)?)?;
-    m.add_function(wrap_pyfunction!(label_key, m)?)?;
     m.add_function(wrap_pyfunction!(preprocess, m)?)?;
     m.add_function(wrap_pyfunction!(ngram_similarity, m)?)?;
     m.add_function(wrap_pyfunction!(clean_corporation_affix, m)?)?;
