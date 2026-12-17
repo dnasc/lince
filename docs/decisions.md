@@ -5,6 +5,47 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-17: ReFinED's prior is worth at most about 0.7 points of config D's testb over a Wikipedia one
+
+Status: active
+
+Finding (#215): config D was trained on a KB copy whose p(e|m) comes from the anchor links of the
+English Wikipedia dump of 2026-12-01 (`scripts/build_wiki_prior.py`, the three files' sha1 in its
+`SHA1` table; title -> Q-id from the dump's own `page_props`; no AIDA, YAGO or ReFinED file read).
+After `load_pem` the prior holds 15,866,176 (key, entity) pairs over 11,864,981 keys (ReFinED's:
+16,081,769 pairs). Seeds 0 and 1, `experiments/prior_wiki/results.md` against the control
+`experiments/prior_refined/results.md`:
+
+| variant, prior | testa | testb | KORE50 | Reuters-128 | OOD pooled |
+|---|---|---|---|---|---|
+| `base`, ReFinED | 92.07 ± 0.29 | 90.11 ± 0.35 | 57.80 ± 1.50 | 79.97 ± 0.46 | 75.86 ± 0.09 |
+| `base`, Wikipedia | 91.16 ± 0.06 | 89.89 ± 0.00 | 63.83 ± 1.00 | 80.21 ± 0.34 | 77.17 ± 0.09 |
+| `noprune`, ReFinED | 91.70 ± 0.17 | 90.33 ± 0.34 | 62.06 ± 0.50 | 79.08 ± 0.11 | 75.92 ± 0.00 |
+| `noprune`, Wikipedia | 91.06 ± 0.02 | 89.65 ± 0.05 | 63.83 ± 2.01 | 81.50 ± 1.26 | 78.22 ± 0.65 |
+
+Rule fixed before the run (#215 comment 7777319651), on `base`: a testb gap within 2 pooled seed
+sd of 90.11 lifts the caveat of the 2026-12-15 entry for the headline. Pooled sd
+sqrt((0.354² + 0²) / 2) = 0.25, band 0.50, gap 0.22: inside the band, so by the rule the caveat
+is lifted for `base`.
+
+That verdict is narrower than it reads. `base` keeps the prune model fitted with ReFinED's prior.
+Without it (`noprune`) the testb gap is 0.68 against a band of 0.49 (pooled sd
+sqrt((0.34² + 0.05²) / 2) = 0.24), outside the band, and the testa gap is 0.64 (0.91 on `base`).
+The prune model is not what lowers testa. The wiki `base` sd of 0.00 is a coincidence: both seeds
+score 3973 of 4420, while they differ on testa (4278 vs 4282), KORE50 and Reuters-128. That halves
+the pooled variance; with a pooled sd of 0.35 the band would be 0.70 and hold the `noprune` gap too.
+
+Conclusion: ReFinED's prior, whatever its "AIDA means" source holds, is worth about 0.2 to 0.7
+points of config D's testb and 0.6 to 0.9 of testa over an AIDA-free Wikipedia prior. Published
+AIDA numbers carry that bound instead of an open caveat. Out of domain the Wikipedia prior does
+no worse: KORE50 +6.03 and OOD pooled +1.31 on `base` (reported only, nothing chosen on them).
+The generated note about ReFinED's prior in `experiments/prior_wiki/results.md` was replaced by
+hand, since that KB copy does not use ReFinED's prior; the other notes and the README carry this bound.
+
+Reopen if: a later dump or another anchor normalisation moves the `noprune` testb gap past 0.7,
+three or more seeds put the `base` gap outside its band, or the prior is shown to see AIDA text
+some other way (Wikipedia articles quoting the CoNLL news are not excluded).
+
 ## 2026-12-16: The fine-type index is built by streaming a DuckDB join, not from row tuples
 
 Status: active
@@ -508,8 +549,9 @@ Reopen if: the tables empty (then lower the limits again), or ruff gains per-fun
 
 Status: active. Owner decision, 2026-12-15: keep publishing AIDA testa/testb numbers, each
 with a note linking this entry (#169). Whether the file leaks is still not shown, but its effect
-on config D's testb is bounded: see 2026-12-17, "A mention prior from Wikipedia anchors keeps
-config D's testb within seed noise of ReFinED's prior".
+on config D is bounded: ReFinED's prior is worth about 0.2 to 0.7 points of testb and 0.6 to 0.9
+of testa over an AIDA-free Wikipedia prior (2026-12-17, "ReFinED's prior is worth at most about
+0.7 points of config D's testb over a Wikipedia one").
 
 Finding (#159), inconclusive: it is not known whether the KB prior p(e|m) leaks AIDA testa/testb
 gold through ReFinED's "AIDA means" source. No evidence was found either way, and one count-1
@@ -1909,28 +1951,3 @@ threads under a 5 GB cap the DuckDB ingest runs out of memory and the Rust path 
 
 Reopen if: a KB built with `parser="rust"` differs from the DuckDB one, or the Rust path is to
 become the default (then `PARSE_NT`'s callers in deltas and `stage_triples` move too).
-
-## 2026-12-17: A mention prior from Wikipedia anchors keeps config D's testb within seed noise of ReFinED's prior
-
-Status: active
-
-Finding (#215): config D trained on a KB copy whose p(e|m) comes from the anchor links of the
-English Wikipedia dump of 2026-12-01 (`scripts/build_wiki_prior.py`, the three files' sha1 in its
-`SHA1` table; title -> Q-id from the dump's own `page_props`; no AIDA, YAGO or ReFinED file read)
-scores testb 89.89 ± 0.00 (`base`, seeds 0 and 1: 3973 / 3973 of 4420) against 90.11 ± 0.35 with
-ReFinED's prior (`experiments/prior_wiki/results.md`, control `experiments/prior_refined/results.md`).
-testa 91.16 against 92.07, KORE50 63.83 against 57.80, Reuters-128 80.21 against 79.97, OOD pooled
-77.17 against 75.86. The prior holds 15,866,176 (key, entity) pairs over 11,864,981 keys after
-`load_pem` (ReFinED's: 16,081,769 pairs).
-
-Rule fixed before the run (#215 comment 7777319651): a gap within 2 pooled seed sd of 90.11 lifts
-the caveat of the 2026-12-15 entry for the headline. Pooled sd sqrt((0.354² + 0²) / 2) = 0.25, band
-0.50; the gap is 0.22, so config D's AIDA testb does not depend on whatever ReFinED's "AIDA means"
-file holds, beyond seed noise. testa is lower by 0.91, more than its seed sd (0.29); this run does
-not tell whether that comes from the prior or from the prune model, which was fitted with
-ReFinED's prior (`noprune`: testa 91.06, testb 89.65). The `results.md` note about ReFinED's prior is generic and does not
-apply to this KB copy.
-
-Reopen if: a later dump or another anchor normalisation moves testb outside the band, or the prior
-is shown to see AIDA text some other way (Wikipedia articles quoting the CoNLL news are not
-excluded).

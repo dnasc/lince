@@ -19,7 +19,7 @@ Wikipedia or English: Wikidata5M and AIDA-CoNLL are its benchmarks, not its scop
 | latency of config D per AIDA document, Python, in-process | p50 9.3 ms, p90 23.6 ms | [bench/results/combo/summary.md](bench/results/combo/summary.md) |
 | delta on full Wikidata5M (21k edge changes, 1k new entities) | applied in 1.6 s | [docs/spikes/2026-12-08-dynamic-kb.md](docs/spikes/2026-12-08-dynamic-kb.md) |
 
-AIDA numbers use ReFinED's `pem` prior, whose "AIDA means" source could not be checked for the CoNLL annotations, so a leak of testa/testb gold into the prior is neither shown nor ruled out ([decisions.md, 2026-12-15](docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown)).
+AIDA numbers use ReFinED's `pem` prior, whose "AIDA means" source could not be checked for the CoNLL annotations, so a leak of testa/testb gold into the prior is neither shown nor ruled out ([decisions.md, 2026-12-15](docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown)). Its effect is bounded: ReFinED's prior is worth about 0.2 to 0.7 points of config D's testb over an AIDA-free Wikipedia prior ([decisions.md, 2026-12-17](docs/decisions.md#2026-12-17-refineds-prior-is-worth-at-most-about-07-points-of-config-ds-testb-over-a-wikipedia-one)).
 
 Every number links to the run behind it; [bench/results/INDEX.md](bench/results/INDEX.md) lists
 them all.

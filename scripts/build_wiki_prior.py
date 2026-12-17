@@ -15,6 +15,10 @@ batch of streams, the main-namespace pages (id, title, redirect target) and the 
 Q-ids, follows one redirect hop, keeps the entities of ``--kb`` and writes (mention, qid, count) in
 the shape ``KnowledgeBase.load_pem`` reads; it opens the KB read-only and caps DuckDB at 3 GB.
 The dump files are untrusted data: they are read as bytes and parsed with regular expressions.
+
+``parse --truncate`` cuts each parsed batch off the end of the bz2 to save disk, so the file no
+longer matches its sha1: check the full files once, then pass ``--no-check`` to every truncating
+run, including a resumed one.
 """
 
 from __future__ import annotations

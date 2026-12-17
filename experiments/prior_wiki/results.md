@@ -12,7 +12,9 @@ CatBoost {"iterations": 1500, "depth": 6, "learning_rate": 0.05, "loss": "YetiRa
 | base | 52 | 91.16 ± 0.06 | 89.89 ± 0.00 | 63.83 ± 1.00 | 80.21 ± 0.34 | 77.17 ± 0.09 |
 | noprune | 52 | 91.06 ± 0.02 (-0.10) | 89.65 ± 0.05 (-0.24) | 63.83 ± 2.01 (+0.00) | 81.50 ± 1.26 (+1.29) | 78.22 ± 0.65 (+1.05) |
 
-AIDA numbers here use the KB's prior `pem`; on the shared Wikidata5M KB that is ReFinED's, whose "AIDA means" source could not be checked for the CoNLL annotations, so a leak of testa/testb gold into the prior is neither shown nor ruled out ([decisions.md, 2026-12-15](../../docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown)).
+The `base` testb sd of 0.00 is a coincidence: seeds 0 and 1 both score 3973 of 4420 there and differ on every other set.
+
+AIDA numbers here use this KB copy's prior `pem`, built from Wikipedia anchors with no AIDA, YAGO or ReFinED file read, so the leak question of [decisions.md, 2026-12-15](../../docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown) does not apply to it ([decisions.md, 2026-12-17](../../docs/decisions.md#2026-12-17-refineds-prior-is-worth-at-most-about-07-points-of-config-ds-testb-over-a-wikipedia-one)).
 
 Columns removed relative to base:
 - noprune: -0
