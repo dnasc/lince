@@ -68,5 +68,61 @@ def test_shift_table_orders_by_largest_shift(ood):
     assert out.splitlines()[-1] == "| b | B | +8.00 |"
 
 
+def cand(q, score, prior=0.1):
+    return [q, [score], prior, 1.0, 0.0, 0.0, 0.0, 0.0, 0]
+
+
+def rec(start, pred, cands, **kw):
+    r = {
+        "doc": "d",
+        "start": start,
+        "mi": start,
+        "surface": "Leeds",
+        "in_kb": True,
+        "gold": "Qg",
+        "pred": [pred],
+        "cands": cands,
+        "gold_in_pool": True,
+        "gold_in_kept": True,
+        "gold_s1_rank": 1,
+        "gold_coarse": "LOC",
+        "gold_desc": "",
+        "cand_coarse": {"Qp": "LOC", "Qg": "LOC"},
+        "cand_desc": {},
+    }
+    return r | kw
+
+
+def test_dump_rows_split_and_confidence(ood):
+    recs = [
+        rec(0, "Qg", [cand("Qg", 5.0), cand("Qp", 1.0)]),
+        rec(1, "Qg", [cand("Qg", 3.0), cand("Qp", 1.0)]),
+        rec(2, "Qp", [cand("Qp", 4.0), cand("Qg", 2.0)]),
+        rec(3, "Qp", [cand("Qp", 0.5)], gold_in_pool=False, gold_in_kept=False),
+        rec(4, "Qp", [], gold_in_kept=False, gold_s1_rank=12, surface="Acme Corp"),
+        rec(5, None, [], in_kb=False, gold=None),
+    ]
+    ref: dict = {}
+    split, conf = ood.dump_rows("c", recs, 0, ref)
+    assert split == ["c", 0, 5, 2, 2, 1, "66.7%"]
+    # the confident cut is the median top score of correct links (4.0): the ranking error (top
+    # 4.0, margin 2) and the no-candidate one (top 0.5, single candidate) are the scored errors
+    assert conf == ["c", 0, 2, "4.00", "2.25", "50.0%", "100.0%"]
+    assert ref == {0: [5.0, 3.0]}
+
+
+def test_recall_misses_and_suffixes(ood):
+    recs = [
+        rec(0, "Qp", [], gold_in_pool=False, gold_in_kept=False, surface="J.P. Morgan and Co Inc "),
+        rec(1, "Qp", [], gold_in_pool=False, gold_in_kept=False, surface="Salomon International"),
+        rec(2, "Qp", [], gold_in_pool=False, gold_in_kept=False, surface="Alex. Brown Inc ABSB"),
+        rec(3, "Qp", [], gold_in_kept=False, gold_s1_rank=12),
+        rec(4, "Qg", [cand("Qg", 1.0)]),
+    ]
+    m = ood.recall_misses(recs)
+    assert (m["no_candidate"], m["pruned"], m["pruned_ranks"]) == (3, 1, [12])
+    assert m["suffix"] == ["J.P. Morgan and Co Inc"]
+
+
 def test_table_renders_markdown(ood):
     assert ood.table(["a", "b"], [[1, "x"]]) == "| a | b |\n|---|---|\n| 1 | x |"

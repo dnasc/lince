@@ -1,15 +1,29 @@
 ## In-KB accuracy of the feature tables
 
-| corpus | seed | in-KB | correct | accuracy |
+| corpus | seed | in-KB | correct | accuracy | gold scored | wrong, gold scored |
+|---|---|---|---|---|---|---|
+| testa | 0 | 4695 | 4313 | 91.86 | 4643 | 7.1% |
+| testa | 1 | 4695 | 4332 | 92.27 | 4643 | 6.7% |
+| kore50 | 0 | 141 | 83 | 58.87 | 117 | 29.1% |
+| kore50 | 1 | 141 | 80 | 56.74 | 117 | 31.6% |
+| reuters128 | 0 | 619 | 493 | 79.64 | 553 | 10.8% |
+| reuters128 | 1 | 619 | 497 | 80.29 | 553 | 10.1% |
+| testa_notags | 0 | 4695 | 4305 | 91.69 | 4643 | 7.3% |
+| testa_notags | 1 | 4695 | 4310 | 91.80 | 4643 | 7.2% |
+
+## Recall misses (no candidate, pruned; company suffix = `\b(?:Inc|Incs|Corp|Corps|Co|Plc|PLC|PLCs|Ltd)\.?$` on the no-candidate surfaces)
+
+| corpus | no candidate | pruned | pruned s1 ranks | suffix |
 |---|---|---|---|---|
-| testa | 0 | 4695 | 4313 | 91.86 |
-| testa | 1 | 4695 | 4332 | 92.27 |
-| kore50 | 0 | 141 | 83 | 58.87 |
-| kore50 | 1 | 141 | 80 | 56.74 |
-| reuters128 | 0 | 619 | 493 | 79.64 |
-| reuters128 | 1 | 619 | 497 | 80.29 |
-| testa_notags | 0 | 4695 | 4305 | 91.69 |
-| testa_notags | 1 | 4695 | 4310 | 91.80 |
+| testa | 42 | 10 | 11-30 | 0 |
+| kore50 | 14 | 10 | 12-24 | 0 |
+| reuters128 | 58 | 8 | 12-31 | 17 |
+
+No-candidate surfaces ending in a company suffix:
+
+- testa: 
+- kore50: 
+- reuters128: Eskey Inc; J.P. Stevens and Co Inc; General Electric Co Plc; MoodyMoody's Investors Service Inc; Standard and PoorStandard and Poor's Corp; Alex. Brown and Sons Inc; Moodys Investors Service Inc; The Readers Digest Association Inc; Dillon Read and Co Inc; Duponts Conoco Incs; Photographic Sciences Corp; Stifel, Nicolaus and Co Inc; Investment Technologies Inc; J.P. Morgan and Co Inc; Dillon, Read and Co Inc; Reuters Holdings Plc; Western Digtial Corp
 
 ## Error split (dump categories; recall = no_candidate + pruned)
 

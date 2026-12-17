@@ -3,11 +3,12 @@
 Question (#216): why does config D score 57.80 on KORE50 and 79.97 on Reuters-128 against 92.06
 on testa, and which feature groups carry AIDA-specific signal?
 Answer: on Reuters-128 the gap is mostly recall: 10.66 of its 20.03 error points are golds that
-never reach the ranker (1.11 on testa), and once the gold is scored D ranks it nearly as well as
-on testa (10.5% ranking errors against 6.9%). KORE50 loses on both: 17.02 points of recall and a
-ranking error rate of 30.3%. No feature group carries most of the shift. The clearest one is
-`gnn_coh` on KORE50's short documents: it alone decides 28 of 71 ranking errors, and the
-document-level features of KORE50's golds sit 1-2 sd away from testa's. Missing NER tags explain
+never reach the ranker (1.11 on testa); once the gold is scored D ranks it wrong in 10.5% of the
+mentions against 6.9% on testa, 3.6 points worse. KORE50 loses on both: 17.02 points of recall
+and a ranking error rate of 30.3%. No feature group carries most of the shift: the share of mean
+|SHAP| moves by at most 1.5 points per group, except `gnn_coh` on KORE50 (+4.4) and `mention`
+(-2.3, -2.8: the NER tag, which testa with its tags hidden reproduces). KORE50's golds have
+1.2-1.9 sd lower `ppr`, `gnn_coh_w` and `n_mentions` than testa's. Missing NER tags explain
 almost nothing: testa with every tag hidden loses 0.32 points.
 Status: done, no training, 2026-12-16. Follow-ups: #237, #238.
 
@@ -33,9 +34,8 @@ LINCE_DATA_ROOT=<main checkout> uv run python bench/ood_shift.py report <worktre
 ```
 
 `features` takes the KB lock itself and asserts that each model's argmax over the tables gives
-the dump's correct counts (testa 4313 / 4332, KORE50 83 / 80, Reuters-128 493 / 497); it ran in
-under a minute once it had the lock (three tables from the cache, testa extracted, then
-`testa_notags`). `report` needs no KB. Its full output is
+the dump's correct counts (testa 4313 / 4332, KORE50 83 / 80, Reuters-128 493 / 497). `report`
+needs no KB. Its full output is
 [bench/results/ood_shift/report.md](../../bench/results/ood_shift/report.md); the tables below
 are taken from it.
 
@@ -53,14 +53,16 @@ over in-KB mentions, mean of the two seeds.
 | Reuters-128 | 79.97 | 66 | 10.66 | 58 | 9.37 | 10.5% (of 553) |
 
 "Gold scored" counts the mentions whose gold is among the ranker's rows (the positives of the
-feature table). Reuters-128's recall misses (58 no candidate, 8 pruned, the same for both seeds)
+feature table: 4643, 117, 553 in `report`'s accuracy table, which also gives the per-seed rates).
+Recall misses are the same for both seeds (`report`'s recall table): Reuters-128 58 no candidate
+and 8 pruned (stage-1 ranks 12-31), KORE50 14 and 10 (ranks 12-24), testa 42 and 10. Reuters-128's
 are mostly not names a ranker could see: offset artefacts of the corpus ("NorandaNoranda's",
 "MoodyMoody's Investors Service Inc"), typos ("Western Digtial Corp", "Ashai Shimbun"), tickers
-("GECL.L", "DD", "ASH"), golds annotated as a successor company ("Texacos" -> Chevron), and 19 of
-the 58 ending in a company suffix ("J.P. Morgan and Co Inc", "Reuters Holdings Plc"; counted by
-regex on the dump, `.tmp/w12-216/suffix.py`, not tracked). KORE50's 24 are single first names
-and surnames ("Steve" -> Steve Jobs, "Allen" -> Paul Allen, "Munich" -> FC Bayern Munich), 10 of
-them cut by the stage-1 pruner at ranks 12-24.
+("GECL.L", "DD", "ASH"), golds annotated as a successor company ("Texacos" -> Chevron), and 17 of
+the 58 ending in a legal-form suffix ("J.P. Morgan and Co Inc", "Reuters Holdings Plc"; the regex
+`SUFFIX` of `bench/ood_shift.py`, which leaves out "International" and "Holdings"; the 17 are
+listed in the report). KORE50's are single first names and surnames ("Steve" -> Steve Jobs,
+"Allen" -> Paul Allen, "Munich" -> FC Bayern Munich).
 
 ### Confidence of the errors
 
@@ -121,11 +123,10 @@ difference over ranking errors (positive: towards the wrong row).
 | team | 21 / 84 | -0.15 | 1 / 2 | +0.00 | 2 / 9 | +0.02 |
 
 (`mention`, `kge`, `dense`, `string` and `hits` decide at most 6 OOD errors each; full table in
-the report.) On testa `gnn_coh` pushes errors towards the gold (-0.43) and keeps 378 correct
-links for 80 errors. On KORE50 it pushes towards the wrong row (+0.48) and decides more errors
-(28) than correct links (21); on Reuters-128 it still keeps more than it breaks (41 / 20). That
-matches `experiments/ablation_d`: removing `gnn` raises KORE50 by +3.19 and lowers Reuters-128 by
--2.58. The prior decides the most errors everywhere, a share that does not grow out of domain.
+the report.) The counts take each mention once per seed, so KORE50's 71 errors are about 35
+mentions seen twice; they carry no interval. On testa `gnn_coh` pushes errors towards the gold
+(-0.43); on KORE50 and Reuters-128 towards the wrong row (+0.48, +0.35). The prior decides the
+most errors everywhere.
 
 ### Shift of the gold rows' features against testa (standardised mean difference)
 
@@ -141,9 +142,9 @@ matches `experiments/ablation_d`: removing `gnn` raises KORE50 by +3.19 and lowe
 | kge_coh_w | kge | -0.86 | +0.40 | +0.00 |
 | coherence | csr_coherence | +0.20 | -0.85 | +0.00 |
 
-KORE50's golds have less collective support (`ppr`, `gnn_coh_w`, `kge_coh_w`) in documents with
-fewer mentions, and a lower prior. Reuters-128's
-golds differ less, mostly in fewer mentions per document and lower `coherence`.
+KORE50's golds have less collective support (`ppr` -1.93, `gnn_coh_w` -1.82; `kge_coh_w` -0.86)
+in documents with fewer mentions (-1.17), and a lower prior (-0.89). Reuters-128's golds differ
+less, mostly in fewer mentions per document and lower `coherence`.
 
 ### Missing NER tags
 
@@ -153,13 +154,19 @@ input costs it little; it does not explain an OOD gap of 12 or 34 points.
 
 ## Guessed
 
-- About 19 of Reuters-128's 58 no-candidate golds might be recovered by a lookup retry without
-  the company suffix, at most about 3 points on Reuters-128 and next to nothing on AIDA, whose
-  mentions rarely carry "Inc" or "Plc". Whether the stripped names reach the gold is
-  `unverified`; #238 measures it before building anything.
+- `gnn_coh` is the group that hurts KORE50 most: it alone decides 28 of KORE50's 71 ranking
+  errors (seeds summed) and 21 of 157 correct links, against 80 of 641 and 378 of 6863 on testa,
+  and on Reuters-128 it still keeps more links than it breaks (41 / 20). That fits
+  `experiments/ablation_d` (removing `gnn`: KORE50 +3.19, Reuters-128 -2.58) and the thin
+  collective signal of KORE50's short documents, but the counts are small and the reading is
+  causal, not measured.
+- Some of the 17 suffix-ending Reuters-128 golds might be recovered by a lookup retry without
+  the suffix, at most 2.75 points on Reuters-128 and next to nothing on AIDA (testa has none
+  among its no-candidate golds). The suffix list was chosen by reading Reuters-128's misses, so
+  any gain there is optimistic. Whether the stripped names reach the gold is `unverified`; #238
+  measures it before building anything.
 - Training on short windows of AIDA documents could teach the ranker how far to trust collective
-  signals in a thin context, which is KORE50's case; a share of the 28 `gnn_coh`-decided KORE50
-  errors is the most it could fix. #237 tests it with a rule fixed beforehand.
+  signals in a thin context, which is KORE50's case. #237 tests it with a rule fixed beforehand.
 - KORE50's first-name and surname mentions ("Steve", "Allen") need context the features do not
   hold; neither follow-up touches the 24 recall misses there.
 

@@ -23,6 +23,7 @@ import collections
 import gzip
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -33,6 +34,8 @@ from bench.kb_lock import hold, lock_path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 RECALL = ("no_candidate", "pruned")
+# legal-form words a lookup retry (#238) would strip; "International" and "Holdings" are names
+SUFFIX = re.compile(r"\b(?:Inc|Incs|Corp|Corps|Co|Plc|PLC|PLCs|Ltd)\.?$")
 
 
 def segments(groups) -> list[tuple[int, int]]:
@@ -179,6 +182,36 @@ def dump_rows(name: str, recs: list[dict], k: int, ref_conf: dict) -> tuple[list
     return split, conf
 
 
+def recall_misses(recs: list[dict]) -> dict:
+    """Golds that never reach the ranker (the same for every model): missing from the candidate
+    pool, or cut by the stage-1 pruner (with the gold's stage-1 ranks)."""
+    nocand = [r for r in recs if r["in_kb"] and not r["gold_in_pool"]]
+    pruned = [r for r in recs if r["in_kb"] and r["gold_in_pool"] and not r["gold_in_kept"]]
+    return {
+        "no_candidate": len(nocand),
+        "pruned": len(pruned),
+        "pruned_ranks": sorted(r["gold_s1_rank"] for r in pruned if r["gold_s1_rank"]),
+        "suffix": [r["surface"].strip() for r in nocand if SUFFIX.search(r["surface"].strip())],
+    }
+
+
+def recall_section(dump: Path, corpora: list[str]) -> str:
+    rows, lists = [], []
+    for name in corpora:
+        m = recall_misses(load_dump(dump, name))
+        ranks = m["pruned_ranks"]
+        span = f"{ranks[0]}-{ranks[-1]}" if ranks else "-"
+        rows.append([name, m["no_candidate"], m["pruned"], span, len(m["suffix"])])
+        lists.append(f"- {name}: " + "; ".join(m["suffix"]))
+    return (
+        f"\n## Recall misses (no candidate, pruned; company suffix = `{SUFFIX.pattern}` on the "
+        "no-candidate surfaces)\n\n"
+        + table(["corpus", "no candidate", "pruned", "pruned s1 ranks", "suffix"], rows)
+        + "\n\nNo-candidate surfaces ending in a company suffix:\n\n"
+        + "\n".join(lists)
+    )
+
+
 def report(args) -> None:
     from catboost import Pool
 
@@ -211,7 +244,18 @@ def report(args) -> None:
             share[name, k] = abs_share(gs)
             scores = m.predict(x)
             ok = argmax_correct(scores, y, segs)
-            acc_rows.append([name, k, int(z["n_inkb"]), ok, f"{100 * ok / int(z['n_inkb']):.2f}"])
+            n, scored = int(z["n_inkb"]), sum(bool(y[a:b].any()) for a, b in segs)
+            acc_rows.append(
+                [
+                    name,
+                    k,
+                    n,
+                    ok,
+                    f"{100 * ok / n:.2f}",
+                    scored,
+                    f"{100 * (scored - ok) / scored:.1f}%",
+                ]
+            )
             pw = pairwise(scores, gs, y, segs)
             dec[name, k] = (
                 decisive(pw["err"], pw["err_gap"], len(names)),
@@ -221,7 +265,13 @@ def report(args) -> None:
                 np.mean(pw["err"], axis=0) if pw["err"] else np.zeros(len(names)),
             )
     print("## In-KB accuracy of the feature tables\n")
-    print(table(["corpus", "seed", "in-KB", "correct", "accuracy"], acc_rows))
+    print(
+        table(
+            ["corpus", "seed", "in-KB", "correct", "accuracy", "gold scored", "wrong, gold scored"],
+            acc_rows,
+        )
+    )
+    print(recall_section(dump, [c for c in corpora if (dump / f"{c}.jsonl.gz").exists()]))
     print("\n## Error split (dump categories; recall = no_candidate + pruned)\n")
     print(
         table(
