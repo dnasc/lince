@@ -181,9 +181,10 @@ def _rows_of(
 ) -> dict[int, list[int]] | None:
     """The non-empty rows of ``ids``, or None when one of them is a class.
 
-    On the KB connection, where a refresh of a few entities took 0.13 s against 3.6 s on a bounded
-    instance at 41.3M rows (bench/results/type_ids.json): every step here holds the classes or the
-    rows of ``ids``, never a full table (the class ``DISTINCT``, a join with the class entities).
+    On the KB connection, as before #230: at 41.3M rows these queries took 0.13 s, and the same
+    rows from a bounded instance fed by streams 3.6 s (bench/results/type_ids_bounded.json). Each
+    step holds the classes or the rows of ``ids``, never a full table (the class ``DISTINCT``, a
+    join with the class entities).
     """
     cur = kb.con.cursor()
     try:
