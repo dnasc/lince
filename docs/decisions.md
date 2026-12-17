@@ -507,7 +507,9 @@ Reopen if: the tables empty (then lower the limits again), or ruff gains per-fun
 ## 2026-12-15: Whether ReFinED's `pem` holds the AIDA CoNLL annotations is not shown
 
 Status: active. Owner decision, 2026-12-15: keep publishing AIDA testa/testb numbers, each
-with a note linking this entry (#169).
+with a note linking this entry (#169). Whether the file leaks is still not shown, but its effect
+on config D's testb is bounded: see 2026-12-17, "A mention prior from Wikipedia anchors keeps
+config D's testb within seed noise of ReFinED's prior".
 
 Finding (#159), inconclusive: it is not known whether the KB prior p(e|m) leaks AIDA testa/testb
 gold through ReFinED's "AIDA means" source. No evidence was found either way, and one count-1
@@ -1907,3 +1909,28 @@ threads under a 5 GB cap the DuckDB ingest runs out of memory and the Rust path 
 
 Reopen if: a KB built with `parser="rust"` differs from the DuckDB one, or the Rust path is to
 become the default (then `PARSE_NT`'s callers in deltas and `stage_triples` move too).
+
+## 2026-12-17: A mention prior from Wikipedia anchors keeps config D's testb within seed noise of ReFinED's prior
+
+Status: active
+
+Finding (#215): config D trained on a KB copy whose p(e|m) comes from the anchor links of the
+English Wikipedia dump of 2026-12-01 (`scripts/build_wiki_prior.py`, the three files' sha1 in its
+`SHA1` table; title -> Q-id from the dump's own `page_props`; no AIDA, YAGO or ReFinED file read)
+scores testb 89.89 ± 0.00 (`base`, seeds 0 and 1: 3973 / 3973 of 4420) against 90.11 ± 0.35 with
+ReFinED's prior (`experiments/prior_wiki/results.md`, control `experiments/prior_refined/results.md`).
+testa 91.16 against 92.07, KORE50 63.83 against 57.80, Reuters-128 80.21 against 79.97, OOD pooled
+77.17 against 75.86. The prior holds 15,866,176 (key, entity) pairs over 11,864,981 keys after
+`load_pem` (ReFinED's: 16,081,769 pairs).
+
+Rule fixed before the run (#215 comment 7777319651): a gap within 2 pooled seed sd of 90.11 lifts
+the caveat of the 2026-12-15 entry for the headline. Pooled sd sqrt((0.354² + 0²) / 2) = 0.25, band
+0.50; the gap is 0.22, so config D's AIDA testb does not depend on whatever ReFinED's "AIDA means"
+file holds, beyond seed noise. testa is lower by 0.91, more than its seed sd (0.29); this run does
+not tell whether that comes from the prior or from the prune model, which was fitted with
+ReFinED's prior (`noprune`: testa 91.06, testb 89.65). The `results.md` note about ReFinED's prior is generic and does not
+apply to this KB copy.
+
+Reopen if: a later dump or another anchor normalisation moves testb outside the band, or the prior
+is shown to see AIDA text some other way (Wikipedia articles quoting the CoNLL news are not
+excluded).

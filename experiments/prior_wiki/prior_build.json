@@ -1,0 +1,48 @@
+{
+ "dump": "enwiki-20261201",
+ "source": "https://dumps.wikimedia.org/enwiki/20261201/",
+ "files": {
+  "enwiki-20261201-pages-articles-multistream.xml.bz2": {"bytes": 27131096080, "sha1": "e24ed048726e23a7d99d265eda29925763aa569d"},
+  "enwiki-20261201-pages-articles-multistream-index.txt.bz2": {"bytes": 286507574, "sha1": "620da7cd7a11569f3883e763ab3e118db33a03f1"},
+  "enwiki-20261201-page_props.sql.gz": {"bytes": 488202325, "sha1": "50aff30b6275299e96f0f04d9b97ec9ac36cd281"}
+ },
+ "parse": {
+  "command": "scripts/build_wiki_prior.py parse data/raw/enwiki-20261201 --truncate --batch 60",
+  "streams": 260462,
+  "tasks": 1303,
+  "runs": "1264 tasks with 6 workers in about 26 min (stopped by the harness under memory pressure from other jobs), then 39 tasks with 4 workers in 238 s",
+  "shards_bytes_zstd": "3.6 GB (anchors 3.2 GB, pages 381 MB)"
+ },
+ "shard_checks": {
+  "index_main_namespace_pages": 19396797,
+  "shard_pages": 19396797,
+  "tasks_with_count_diff": 0,
+  "anchor_rows": 190892270,
+  "anchors": 358523963,
+  "distinct_surfaces": 25029440,
+  "page_props_wikibase_items": 10385118,
+  "sampled_anchor_rows": 2000,
+  "sampled_with_target_page": 1891,
+  "sampled_resolved_to_qid": 1891
+ },
+ "build": {
+  "command": "scripts/build_wiki_prior.py build data/raw/enwiki-20261201 --kb data/kb/wd5m.duckdb --out data/raw/enwiki-20261201/wiki_prior.parquet --memory 3GB",
+  "pairs": 16884446,
+  "mentions": 12704930,
+  "entities": 4369531,
+  "anchors_kept": 296706427,
+  "seconds": 101,
+  "max_rss_bytes": 3108732928
+ },
+ "load": {
+  "command": "scripts/prepare_prior_kb.py file .tmp/prior_kb_wiki/wd5m.duckdb --pem data/raw/enwiki-20261201/wiki_prior.parquet",
+  "pairs": 15866176,
+  "keys": 11864981,
+  "seconds": 17.9
+ },
+ "experiment": {
+  "command": "lince experiment experiments/prior_wiki.yaml",
+  "seconds": 1336,
+  "max_rss_bytes": 4778917888
+ }
+}
