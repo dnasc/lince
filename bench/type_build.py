@@ -4,7 +4,8 @@
         --out bench/results/type_build.json
 
 ``--builds rows-old,rows-new`` measures ``fine_type_rows`` instead, with every row asked for (a
-refresh touching the root class), before #230 (tuples, kept here) and streamed.
+refresh touching the root class), before #230 (tuples, kept here) and streamed;
+``--builds ids-old,ids-new`` the same for a refresh touching five instances, the common case.
 
 No KB is needed: for each size a DuckDB file under ``--work`` gets a 4-ary class tree of
 ``--classes`` classes (each class typed by its parent, as a subclass table) and instances typed
@@ -37,7 +38,7 @@ from worker_scale import memory_free
 from kb_lock import hold, lock_path
 
 FILES = ("vocab.json", "indptr.npy", "indices.npy")
-FAMILIES = (("old", "new"), ("rows-old", "rows-new"))
+FAMILIES = (("old", "new"), ("rows-old", "rows-new"), ("ids-old", "ids-new"))
 
 
 def generate(path: Path, rows: int, classes: int) -> dict:
@@ -129,30 +130,37 @@ def old_rows(kb, vocab: list[str], ids: list[int]) -> tuple[dict[int, list[int]]
     return {e: sorted(s) for e, s in out.items() if s}, complete
 
 
-def rows_build(kb, out: Path, old: bool) -> None:
-    """Every fine-type row, as a refresh that touches the root class asks for them: the tuple
-    rows (``old``) or ``fine_type_rows`` streamed; both written as a CSR over all classes."""
+def rows_build(kb, out: Path, build: str) -> None:
+    """Fine-type rows as a refresh asks for them, written as a CSR over all classes. ``rows-*``
+    touch the root class, so every row comes back; ``ids-*`` touch five instances. ``*-old`` is
+    the tuple version, ``*-new`` ``fine_type_rows``."""
     import numpy as np
 
     from lince.artefacts.build import fine_type_rows
 
     cur = kb.con.cursor()
     vocab = sorted(r[0] for r in cur.execute("SELECT DISTINCT type FROM types").fetchall())
-    root = cur.execute("SELECT id FROM entities WHERE uri = 'http://x/c0'").fetchall()[0][0]
     n = kb.n_entities()
-    if old:
-        rows, complete = old_rows(kb, vocab, [root])
-        assert complete
+    if build.startswith("rows-"):
+        ids = [cur.execute("SELECT id FROM entities WHERE uri = 'http://x/c0'").fetchall()[0][0]]
+    else:
+        ids = [1, n // 5, n // 3, n // 2, n - len(vocab) - 1]
+    csr = None
+    if build.endswith("-old"):
+        rows, complete = old_rows(kb, vocab, ids)
+        assert complete is build.startswith("rows-")
+    else:
+        rows, csr = fine_type_rows(kb, vocab, 4, ids)
+        assert (csr is not None) is build.startswith("rows-")
+    if csr is not None:
+        indptr, indices = csr
+    else:
         sizes = np.zeros(n + 1, dtype=np.int64)
         for e, r in rows.items():
             sizes[e] = len(r)
         indptr = np.zeros(n + 2, dtype=np.int64)
         np.cumsum(sizes, out=indptr[1:])
         indices = np.fromiter((i for e in sorted(rows) for i in rows[e]), np.int16, int(indptr[-1]))
-    else:
-        csr = fine_type_rows(kb, vocab, 4, [root]).csr
-        assert csr is not None
-        indptr, indices = csr
     out.mkdir(parents=True, exist_ok=True)
     (out / "vocab.json").write_text(json.dumps(vocab))
     np.save(out / "indptr.npy", indptr)
@@ -177,8 +185,8 @@ def child(db: Path, build: str, out: Path, duckdb_memory: str | None) -> None:
     try:
         if build == "old":
             old_build(kb, out)
-        elif build in ("rows-old", "rows-new"):
-            rows_build(kb, out, build == "rows-old")
+        elif build in ("rows-old", "rows-new", "ids-old", "ids-new"):
+            rows_build(kb, out, build)
         else:
             build_type_index(kb, out)
     finally:

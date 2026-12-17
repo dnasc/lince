@@ -431,13 +431,15 @@ def fine_type_rows(
     Same rule as ``build_type_index`` (instances only, closure over ``hops``), so a row equals the
     one a rebuild gives whenever the rebuilt vocabulary holds the same classes. ``ids`` limits the
     rows; when one of them is itself a class its instances may change too, so every row 0..``n``
-    (default: the last entity) comes back as a CSR.
+    (default: ``kb.n_entities()``) comes back as a CSR. Rows above ``n`` are left out, which
+    drops nothing at the default, since no entity id reaches it. The bounded instance lives next
+    to the KB file.
     """
     from lince.artefacts.types import InstanceTypes
     from lince.kb.limits import bounded
 
     n = kb.n_entities() if n is None else n
-    with bounded(kb) as b:
+    with bounded(kb, tmp_dir=None if kb.path == ":memory:" else Path(kb.path).parent) as b:
         inst = InstanceTypes(b, hops, ids)
         try:
             if inst.complete:
