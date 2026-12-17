@@ -203,7 +203,7 @@ def _rows_of(
         parents: dict[str, list[str]] = {}
         for uri, typ in cur.execute(
             "SELECT e.uri, t.type FROM types t JOIN entities e ON e.id = t.entity "
-            "WHERE t.type IS NOT NULL AND e.uri IN (SELECT type FROM types WHERE type IS NOT NULL)"
+            "WHERE t.type IS NOT NULL AND e.uri IN (SELECT DISTINCT type FROM types WHERE type IS NOT NULL)"
         ).fetchall():
             parents.setdefault(uri, []).append(typ)
         closure = ancestor_closure(parents, classes, hops)

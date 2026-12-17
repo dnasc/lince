@@ -41,7 +41,10 @@ guard; `bench/results/type_rows.json`):
 At 11.5M rows both wrote the same digest. With every DuckDB connection capped at 3GB, the guard
 stopped the old path at the same point (7.0 GiB after 3.2 s, `type_rows_capped.json`); the likely
 reading is that the Python tuples, not DuckDB, set its peak. The few-ids case with the shipped
-code (`--builds ids-old,ids-new`) is not yet measured: its rerun was stopped for low memory.
+code (`--builds ids-old,ids-new`, five touched instances, `bench/results/type_ids.json`): 0.06 s
+at 0.26 GiB against 0.05 s at 0.21 GiB at 11.5M rows, and 0.17 s at 0.58 GiB against 0.12 s at
+0.38 GiB at 41.3M, with the same digests. A first run, whose class filter lacked a `DISTINCT`,
+took 0.53 s at 0.80 GiB at 41.3M.
 
 Reopen if: a refresh that touches a class on the real DBpedia KB passes about 5 GiB, or a
 touched class changes so many rows that the published patch itself no longer fits, or the
