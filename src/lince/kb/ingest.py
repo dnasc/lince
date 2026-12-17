@@ -224,21 +224,20 @@ def load_pem(
     """Anchor statistics (mention, qid, count[, p]) as table ``pem``: see ``KnowledgeBase.load_pem``."""
     t0 = time.time()
     c.execute(f"CREATE OR REPLACE TABLE pem AS {pem_query(c, parquet, min_count, prefix)}")
-    return _index_pem(c, t0)
+    return index_pem(c, t0)
 
 
-def store_pem(c: duckdb.DuckDBPyConnection, rows: pa.RecordBatchReader) -> dict:
-    """Table ``pem`` from rows ``pem_query`` gave elsewhere, in their order."""
-    t0 = time.time()
+def store_pem(c: duckdb.DuckDBPyConnection, rows: pa.RecordBatchReader) -> None:
+    """Table ``pem`` from rows ``pem_query`` gave elsewhere, in their order; ``index_pem`` next."""
     c.register("_pem_rows", rows)
     try:
         c.execute("CREATE OR REPLACE TABLE pem AS SELECT * FROM _pem_rows")
     finally:
         c.unregister("_pem_rows")
-    return _index_pem(c, t0)
 
 
-def _index_pem(c: duckdb.DuckDBPyConnection, t0: float) -> dict:
+def index_pem(c: duckdb.DuckDBPyConnection, t0: float) -> dict:
+    """Index table ``pem`` by key; its stats, timed from ``t0``."""
     c.execute("CREATE INDEX IF NOT EXISTS idx_pem_key ON pem(key)")
     n, k = c.execute("SELECT count(*), count(DISTINCT key) FROM pem").fetchone()
     return {"pairs": n, "keys": k, "seconds": round(time.time() - t0, 1)}

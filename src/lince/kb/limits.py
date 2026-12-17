@@ -64,10 +64,14 @@ class Bounded:
         self.con.unregister("_bounded_source")
 
     def close(self) -> None:
-        for c in self._cursors:
-            c.close()
-        self.con.close()
-        self._tmp.cleanup()
+        try:
+            for c in self._cursors:
+                c.close()
+        finally:
+            try:
+                self.con.close()
+            finally:
+                self._tmp.cleanup()
 
 
 @contextmanager
