@@ -93,8 +93,8 @@ on the same Parquet (p to a relative 1e-12, a parallel sum). Benchmarks, each ho
 - `synth_scale.py prior` at 1M (2.50M alias pairs), one run per side per round
   (`bench/results/prior_instance.json`). First round (`514f15f`): merge 2.45 s at 1.89 GiB,
   against 2.95 s at 1.84 GiB on main. Second round (`ca83ddc`, the index after the instance
-  closes): 3.67 s at 1.94 GiB, against 8.92 s at 1.61 GiB on main. Timings move a lot between
-  rounds on this shared machine. The peak is 0.05 to 0.33 GiB higher than main's. In both rounds
+  closes): 3.67 s at 1.81 GiB, against 8.92 s at 1.50 GiB on main. Timings move a lot between
+  rounds on this shared machine. The peak is 0.06 to 0.31 GiB higher than main's. In both rounds
   `bench/prior_parity.py` finds the same 2,500,795 prior and pem rows, with the largest p
   difference 5.1e-16 and 5.7e-16.
 
@@ -102,6 +102,44 @@ Reopen if: DuckDB gains per-connection memory or thread limits, or allows a seco
 read the KB file, or the `pem` index build on Wikidata5M passes about 3 GiB (the 2.23 GiB of 24M
 synthetic keys plus a third, since real keys are longer and less regular), or a step with the
 real KB loaded pushes the 16 GB machine into swap.
+
+## 2026-12-16: Config D's out-of-domain gap is recall on Reuters-128 and short documents on KORE50, not NER tags
+
+Status: active
+
+Finding (#216): on Reuters-128, 10.66 of the 20.03 error points are golds that never reach the
+ranker (testa: 1.11); with the gold scored, D ranks it wrong in 10.5% of mentions against 6.9% on
+testa. KORE50 loses 17.02 points to recall and ranks 30.3% wrong. The share of mean |SHAP| per
+feature group moves by at most 1.5 points except `gnn_coh` on KORE50 (+4.4) and `mention` (-2.3
+on KORE50, -2.8 on Reuters-128: the NER tag, which testa with its tags hidden reproduces, -3.3).
+KORE50's golds have lower collective support than testa's (`ppr` -1.93 sd, `gnn_coh_w` -1.82 sd).
+Hiding every NER tag on testa costs 0.32
+points, so the tag-free OOD input is not the cause. Evidence:
+`docs/spikes/2026-12-16-config-d-ood-transfer.md`, `bench/results/ood_shift/report.md`
+(`bench/ood_shift.py`). Follow-ups #237 (short training windows) and #238 (company-suffix retry).
+
+Reopen if: a change to candidate generation or the prior moves Reuters-128's recall misses, or a
+model other than config D becomes the default.
+
+## 2026-12-16: The exact-match key is `KEY_SQL` / `sql_key`; `label_key` is removed
+
+Status: active
+
+Question (#229): `core.text.label_key` (NFKD) and `KEY_SQL` (DuckDB `strip_accents`, canonical
+NFD) disagree on compatibility characters: "ﬁsh", "m²", "Ⅻ", fullwidth "ＡＢＣ１", "™", "ǅ".
+Which is right? Decided: `KEY_SQL`, computed in Python by `sql_key` and in Rust by
+`duck_key_impl`. Every stored key already uses it: `labels.key` (ingest and versions), the `pem`
+table (`load_pem`), the alias prior (2026-12-16 entry below) and the index hashes the Python and
+Rust lookups probe. After #228 nothing called `label_key` but its own parity test, so it is
+removed from `core/text.py` and from `lince_core` (`py_label_key`, the binding and the stub),
+not changed. No stored key changes and nothing needs a rebuild.
+
+Evidence: `tests/test_text_key.py` checks `sql_key` and `sql_tokens` against DuckDB's `KEY_SQL`
+and `TOKENS_SQL` on those characters ("ﬁsh" stays "ﬁsh", "™" gives "", "ǅ" gives "ǆ"). The same
+test with the old `label_key` in place of `sql_key` fails on ﬁsh, m², Ⅻ, ＡＢＣ１, ™, Acme™ and ǅ.
+
+Reopen if: lookup should fold compatibility characters (a query "fish" finding a label "ﬁsh").
+That changes `KEY_SQL`, so `labels.key`, `pem`, the prior and the index must all be rebuilt.
 
 ## 2026-12-16: The fine-type index is built by streaming a DuckDB join, not from row tuples
 

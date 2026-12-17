@@ -9,7 +9,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from lince.core.document import Document, Mention
-from lince.core.text import label_key, sql_key
+from lince.core.text import sql_key
 from lince.corpus.format import read_corpus
 from lince.project import prior as prior_mod
 from lince.project.builder import build_project
@@ -76,7 +76,7 @@ def project(tmp_path_factory) -> Project:
 
 def tricky_docs() -> list[Document]:
     """Accents, punctuation-only surfaces, a URI outside the KB, case variants of one key, an exact
-    tie between two surfaces and compatibility characters that ``label_key`` would fold."""
+    tie between two surfaces and compatibility characters that NFKD would fold."""
     text = "São Paulo, sao paulo, SÃO-PAULO e ... e Atlântida. tie break, Tie-Break, ﬁsh, fish, ™."
     ms = [
         Mention(0, 9, "São Paulo", EX + "estado_sao_paulo"),
@@ -107,8 +107,7 @@ def test_prior_equals_the_dict_merge(project, tmp_path, weight):
     got = written(tmp_path / "prior.parquet")
     assert_same(got, ref)
     assert got["tiebreak"][0] == "Tie-Break" == min(ref["tiebreak"][0])
-    # label_key folds these into "fish" and "tm"; lookup (sql_key) keeps "ﬁsh" and drops "™".
-    assert label_key("ﬁsh") == "fish" and label_key("™") == "tm"
+    assert sql_key("ﬁsh") == "ﬁsh" and sql_key("™") == ""
     assert got["ﬁsh"][1].keys() == {EX + "estado_sao_paulo"}
     assert got["fish"][1].keys() == {EX + "cidade_sao_paulo"} and "tm" not in got
     assert out["rows"] == sum(len(c) for _, c in got.values())

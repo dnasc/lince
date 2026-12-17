@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import fcntl
 import json
 import statistics
 import sys
@@ -27,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from bench.evaluate import gerbil_d2kb, reference_gold  # noqa: E402
-from bench.kb_lock import lock_path  # noqa: E402
+from bench.kb_lock import hold, lock_path  # noqa: E402
 
 from lince.features.cache import load_docs  # noqa: E402
 from lince.kb.adapters import WIKIDATA  # noqa: E402
@@ -83,8 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     args = build_parser().parse_args()
-    with args.lock.open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with hold(args.lock):
         run(args)
 
 

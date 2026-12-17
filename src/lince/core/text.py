@@ -61,7 +61,12 @@ def _lower(s: str) -> str:
 
 
 def sql_key(text: str) -> str:
-    """``regexp_replace(lower(strip_accents(x)), '[^\\p{L}\\p{N}]+', '', 'g')`` in DuckDB."""
+    """``regexp_replace(lower(strip_accents(x)), '[^\\p{L}\\p{N}]+', '', 'g')`` in DuckDB.
+
+    The exact-match key: ``kb.schema.KEY_SQL`` in Python. Canonical decomposition only, so
+    compatibility characters keep their form ("ﬁsh" stays "ﬁsh", "m²" stays "m²") and symbols
+    such as "™" drop out; the KB's ``labels.key``, the prior and the index all hold this key.
+    """
     return "".join(c for c in _lower(_strip_accents(text)) if unicodedata.category(c)[0] in "LN")
 
 
@@ -92,19 +97,6 @@ def tokens(text: str) -> list[str]:
         if folded:
             out.append(folded)
     return out
-
-
-_NON_ALNUM = re.compile(r"[\W_]+", re.UNICODE)
-
-
-def label_key(text: str) -> str:
-    """Exact-match key: accents stripped, lower-cased, letters and digits only.
-
-    Must agree with ``kb.schema.KEY_SQL``. Equal ``preprocess`` outputs imply equal keys.
-    """
-    folded = unicodedata.normalize("NFKD", text)
-    folded = "".join(c for c in folded if not unicodedata.combining(c)).lower()
-    return _NON_ALNUM.sub("", folded)
 
 
 @lru_cache(maxsize=200_000)

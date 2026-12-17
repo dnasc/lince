@@ -302,7 +302,9 @@ def delta(args) -> None:
     if bad:
         raise SystemExit(f"error: {bad}")
     kb = _kb(args)
-    out = kb.apply_delta(args.add, args.remove, args.note, refresher=refresher)
+    out = kb.apply_delta(
+        args.add, args.remove, args.note, batch_id=args.batch_id, refresher=refresher
+    )
     print(json.dumps(out, indent=1))
     if "error" in out.get("refresh", {}):
         # distinct from 1 (the delta failed): the delta is committed, only the refresh is not
