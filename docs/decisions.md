@@ -5,6 +5,24 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-16: Config D's out-of-domain gap is recall on Reuters-128 and short documents on KORE50, not NER tags
+
+Status: active
+
+Finding (#216): on Reuters-128, 10.66 of the 20.03 error points are golds that never reach the
+ranker (testa: 1.11); with the gold scored, D ranks it wrong in 10.5% of mentions against 6.9% on
+testa. KORE50 loses 17.02 points to recall and ranks 30.3% wrong. The share of mean |SHAP| per
+feature group moves by at most 1.5 points except `gnn_coh` on KORE50 (+4.4) and `mention` (-2.3
+on KORE50, -2.8 on Reuters-128: the NER tag, which testa with its tags hidden reproduces, -3.3).
+KORE50's golds have lower collective support than testa's (`ppr` -1.93 sd, `gnn_coh_w` -1.82 sd).
+Hiding every NER tag on testa costs 0.32
+points, so the tag-free OOD input is not the cause. Evidence:
+`docs/spikes/2026-12-16-config-d-ood-transfer.md`, `bench/results/ood_shift/report.md`
+(`bench/ood_shift.py`). Follow-ups #237 (short training windows) and #238 (company-suffix retry).
+
+Reopen if: a change to candidate generation or the prior moves Reuters-128's recall misses, or a
+model other than config D becomes the default.
+
 ## 2026-12-16: The exact-match key is `KEY_SQL` / `sql_key`; `label_key` is removed
 
 Status: active
