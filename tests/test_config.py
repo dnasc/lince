@@ -203,10 +203,13 @@ def test_settings_overrides_keep_the_value_given():
 
 
 DRY_RUN = {
-    "prior_none": """\
+    **dict.fromkeys(
+        ("prior_none", "prior_wiki"),
+        """\
 base: 52 features, extraction group 4970f6ceac
 noprune: 52 features, extraction group 14622b70c4
 """,
+    ),
     "prior_alias": """\
 base: 52 features, extraction group 4970f6ceac
 noprune: 52 features, extraction group 14622b70c4
