@@ -87,3 +87,17 @@ def test_concurrent_instances_read_the_kb_and_leave_its_settings(kb, tmp_path):
     assert not errors
     assert sorted(seen) == [("1GB", ("953.6 MiB", 2), 1225), ("2GB", ("1.8 GiB", 2), 1225)]
     assert kb.con.execute(SETTINGS).fetchall() == [("5.5 GiB", 3)]
+
+
+def test_close_removes_the_directory_when_a_cursor_fails(kb, tmp_path):
+    class Broken:
+        def close(self):
+            raise RuntimeError("cursor")
+
+    b = Bounded(kb, "1GB", tmp_path)
+    b._cursors.append(Broken())  # noqa: SLF001 (a cursor that fails to close)
+    with pytest.raises(RuntimeError, match="cursor"):
+        b.close()
+    assert not list(tmp_path.glob(".bounded*"))
+    with pytest.raises(duckdb.ConnectionException):
+        b.con.execute("SELECT 1")

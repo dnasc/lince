@@ -185,4 +185,24 @@ def test_the_merge_runs_on_its_own_instance(project, tmp_path, monkeypatch):
     assert seen == [(("953.6 MiB", 2), before)] * 2 and after == before == ("2.7 GiB", 3)
 
 
+def test_the_index_is_built_after_the_bounded_instance_closes(project, tmp_path, monkeypatch):
+    open_dirs = []
+    index_pem = prior_mod.index_pem
+
+    def spy(c, t0):
+        open_dirs.append(list(tmp_path.glob(".bounded*")))
+        return index_pem(c, t0)
+
+    monkeypatch.setattr(prior_mod, "index_pem", spy)
+    kb = project.kb(read_only=False, load_index=False)
+    try:
+        out = load_prior(kb, [], tmp_path / "prior.parquet", 0.1)
+        indexed = kb.con.execute(
+            "SELECT count(*) FROM duckdb_indexes() WHERE index_name = 'idx_pem_key'"
+        ).fetchall()
+    finally:
+        kb.close()
+    assert open_dirs == [[]] and indexed == [(1,)] and out["pairs"] > 0
+
+
 SETTINGS = "SELECT current_setting('memory_limit'), current_setting('threads')"

@@ -16,6 +16,8 @@ ties broken by the smallest string.
 
 from __future__ import annotations
 
+import tempfile
+import time
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -25,7 +27,7 @@ import pyarrow as pa
 
 from lince.core.document import Document
 from lince.core.text import sql_str
-from lince.kb.ingest import pem_query, store_pem
+from lince.kb.ingest import index_pem, pem_query, store_pem
 from lince.kb.limits import BATCH, MEMORY_LIMIT, Bounded, bounded
 from lince.kb.schema import KEY_SQL
 from lince.kb.store import KnowledgeBase
@@ -94,18 +96,22 @@ def write_prior(b: Bounded, aliases: str | Path, corpus: Counter, path: str | Pa
 
 
 def _load(
-    b: Bounded, docs: Iterable[Document], path: Path, alias_weight: float, aliases: Path
+    kb: KnowledgeBase, docs: Iterable[Document], path: Path, aliases: Path, memory_limit: str
 ) -> dict:
     cc = corpus_counts(docs)
-    n = write_prior(b, aliases, cc, path)
-    b.stream("entities", "SELECT id, uri FROM entities")
-    rows = b.con.sql(pem_query(b.con, path, 0, "")).to_arrow_reader(BATCH)
-    cur = b.kb.con.cursor()
-    try:
-        out = store_pem(cur, rows)
-    finally:
-        cur.close()
-    out.update(rows=n, corpus_mentions=int(sum(cc.values())), alias_weight=alias_weight)
+    t0 = time.time()
+    with bounded(kb, memory_limit, path.parent) as b:
+        n = write_prior(b, aliases, cc, path)
+        b.stream("entities", "SELECT id, uri FROM entities")
+        rows = b.con.sql(pem_query(b.con, path, 0, "")).to_arrow_reader(BATCH)
+        cur = kb.con.cursor()
+        try:
+            store_pem(cur, rows)
+        finally:
+            cur.close()
+    # after the bounded instance is gone: the ART index cannot spill, so a bound only fails it
+    out = index_pem(kb.con, t0)
+    out.update(rows=n, corpus_mentions=int(sum(cc.values())))
     return out
 
 
@@ -116,28 +122,30 @@ def load_prior(
     alias_weight: float = 0.1,
     memory_limit: str = MEMORY_LIMIT,
 ) -> dict:
-    """Build the merged prior from ``docs`` and load it into ``kb``, the merge on a ``Bounded``
-    instance under ``memory_limit``.
+    """Build the merged prior from ``docs`` and load it into ``kb``, the merge on ``Bounded``
+    instances under ``memory_limit``.
 
     Returns the ``load_pem`` stats plus the number of linked mentions that went in. The in-memory
     index must be reloaded afterwards (``kb.load_index(cache=None)``).
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with bounded(kb, memory_limit, path.parent) as b:
-        write_aliases(b, alias_weight, b.root / "aliases.parquet")
-        return _load(b, docs, path, alias_weight, b.root / "aliases.parquet")
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".aliases") as tmp:
+        aliases = Path(tmp) / "aliases.parquet"
+        with bounded(kb, memory_limit, path.parent) as b:
+            write_aliases(b, alias_weight, aliases)
+        return _load(kb, docs, path, aliases, memory_limit) | {"alias_weight": alias_weight}
 
 
 def fold_priors(
     kb: KnowledgeBase, doc_sets: Iterable[list[Document]], path: Path, alias_weight: float
 ) -> Iterator[dict]:
     """``load_prior`` for each document set in turn, with the alias part computed once."""
-    with bounded(kb, tmp_dir=path.parent) as b:
-        aliases = path.with_name(f".{path.stem}_aliases.parquet")
-        try:
+    aliases = path.with_name(f".{path.stem}_aliases.parquet")
+    try:
+        with bounded(kb, tmp_dir=path.parent) as b:
             write_aliases(b, alias_weight, aliases)
-            for docs in doc_sets:
-                yield _load(b, docs, path, alias_weight, aliases)
-        finally:
-            aliases.unlink(missing_ok=True)
+        for docs in doc_sets:
+            yield _load(kb, docs, path, aliases, MEMORY_LIMIT) | {"alias_weight": alias_weight}
+    finally:
+        aliases.unlink(missing_ok=True)
