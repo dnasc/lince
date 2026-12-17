@@ -13,7 +13,6 @@ import json
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import NamedTuple
 
 import numpy as np
 import scipy.sparse as sp
@@ -409,44 +408,6 @@ def build_coarse_types(
     c.execute("DROP TABLE IF EXISTS _seed")
     kb._coarse = None
     return dict(c.execute("SELECT coarse, count(*) FROM coarse GROUP BY ALL").fetchall())
-
-
-class TypeRows(NamedTuple):
-    """``rows``: the non-empty rows of the ids asked for; ``csr``: every row instead, when one of
-    them is a class."""
-
-    rows: dict[int, list[int]]
-    csr: tuple[np.ndarray, np.ndarray] | None
-
-
-def fine_type_rows(
-    kb: KnowledgeBase,
-    vocab: Sequence[str],
-    hops: int = 4,
-    ids: Sequence[int] | None = None,
-    n: int | None = None,
-) -> TypeRows:
-    """Vocabulary indices of each instance's classes and their ancestors, with the vocabulary fixed.
-
-    Same rule as ``build_type_index`` (instances only, closure over ``hops``), so a row equals the
-    one a rebuild gives whenever the rebuilt vocabulary holds the same classes. ``ids`` limits the
-    rows; when one of them is itself a class its instances may change too, so every row 0..``n``
-    (default: ``kb.n_entities()``) comes back as a CSR. Rows above ``n`` are left out, which
-    drops nothing at the default, since no entity id reaches it. The bounded instance lives next
-    to the KB file.
-    """
-    from lince.artefacts.types import InstanceTypes
-    from lince.kb.limits import bounded
-
-    n = kb.n_entities() if n is None else n
-    with bounded(kb, tmp_dir=None if kb.path == ":memory:" else Path(kb.path).parent) as b:
-        inst = InstanceTypes(b, hops, ids)
-        try:
-            if inst.complete:
-                return TypeRows({}, inst.csr(vocab, n))
-            return TypeRows(inst.rows(vocab, n), None)
-        finally:
-            inst.close()
 
 
 # ----- fine-grained type index (multi-hot over a class vocabulary) ------------------------------

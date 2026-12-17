@@ -30,9 +30,9 @@ from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 
-from lince.artefacts.build import description_rows, fine_type_rows, team_ids, write_team_flags
+from lince.artefacts.build import description_rows, team_ids, write_team_flags
 from lince.artefacts.patches import pack_rows, write_array
-from lince.artefacts.types import built_by_script
+from lince.artefacts.types import built_by_script, fine_type_rows
 from lince.graph.signals import graph_fingerprint
 
 if TYPE_CHECKING:

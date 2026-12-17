@@ -136,7 +136,7 @@ def rows_build(kb, out: Path, build: str) -> None:
     the tuple version, ``*-new`` ``fine_type_rows``."""
     import numpy as np
 
-    from lince.artefacts.build import fine_type_rows
+    from lince.artefacts.types import fine_type_rows
 
     cur = kb.con.cursor()
     vocab = sorted(r[0] for r in cur.execute("SELECT DISTINCT type FROM types").fetchall())

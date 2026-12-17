@@ -172,7 +172,7 @@ def as_csr(rows: dict[int, list[int]], n: int, dtype) -> tuple[np.ndarray, np.nd
 
 
 def assert_same_rows(kb, vocab, hops, ids) -> bool:
-    from lince.artefacts.build import fine_type_rows
+    from lince.artefacts.types import fine_type_rows
 
     ref, complete = reference_rows(kb, vocab, hops, ids)
     got = fine_type_rows(kb, vocab, hops, ids)
@@ -239,7 +239,7 @@ def test_changed_rows_are_the_rows_that_differ():
 
 
 def test_a_null_type_does_not_empty_the_refreshed_rows(tmp_path):
-    from lince.artefacts.build import fine_type_rows
+    from lince.artefacts.types import fine_type_rows
 
     kb = synthetic_kb(tmp_path / "kb.duckdb")
     try:
