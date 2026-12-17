@@ -62,7 +62,7 @@ def child(db: Path, keys: int, limit: str | None) -> None:
     )
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--keys", default="3000000:100MB,12500000,24000000")
     ap.add_argument("--out", type=Path)
@@ -71,6 +71,11 @@ def main() -> None:
     ap.add_argument("--max-rss-gib", type=float, default=6.0)
     ap.add_argument("--min-free-pct", type=int, default=15)
     ap.add_argument("--child", nargs=3, metavar=("DB", "KEYS", "LIMIT"), help=argparse.SUPPRESS)
+    return ap
+
+
+def main() -> None:
+    ap = build_parser()
     args = ap.parse_args()
     if args.child:
         db, keys, limit = args.child
