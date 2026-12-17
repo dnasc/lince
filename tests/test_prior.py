@@ -117,7 +117,23 @@ def test_prior_equals_the_dict_merge(project, tmp_path, weight):
     for k, _, _, p in pem:
         by_key[k] += p
     assert all(s == pytest.approx(1.0) for s in by_key.values())
-    assert not list(tmp_path.glob(".aliases*"))
+    assert not list(tmp_path.glob(".bounded*"))
+
+
+def test_the_pem_table_equals_one_loaded_on_the_kb(project, tmp_path):
+    docs = read_corpus(TOY / "corpus" / "train.jsonl") + tricky_docs()
+    sql = "SELECT key, entity, count, p FROM pem ORDER BY key, entity"
+    kb = project.kb(read_only=False, load_index=False)
+    try:
+        load_prior(kb, docs, tmp_path / "prior.parquet", 0.1)
+        bounded_rows = kb.con.execute(sql).fetchall()
+        kb.load_pem(tmp_path / "prior.parquet", prefix="")
+        rows = kb.con.execute(sql).fetchall()
+    finally:
+        kb.close()
+    # p is a parallel float sum, so its last bit depends on the order rows reach it
+    assert [r[:3] for r in rows] == [r[:3] for r in bounded_rows] and rows
+    assert [r[3] for r in rows] == pytest.approx([r[3] for r in bounded_rows], rel=1e-12)
 
 
 def test_folds_share_one_alias_file(project, tmp_path):
@@ -146,13 +162,13 @@ def test_build_prior_gives_the_same_summary_twice(project, tmp_path):
     assert first["summary"] == again["summary"] and "linked mentions" in first["summary"]
 
 
-def test_the_merge_runs_bounded_and_restores_the_settings(project, tmp_path, monkeypatch):
+def test_the_merge_runs_on_its_own_instance(project, tmp_path, monkeypatch):
     seen = []
     write_prior = prior_mod.write_prior
 
-    def spy(kb, *args):
-        seen.append(kb.con.execute(SETTINGS).fetchall()[0])
-        return write_prior(kb, *args)
+    def spy(b, *args):
+        seen.append((b.con.execute(SETTINGS).fetchall()[0], kb.con.execute(SETTINGS).fetchall()[0]))
+        return write_prior(b, *args)
 
     monkeypatch.setattr(prior_mod, "write_prior", spy)
     kb = project.kb(read_only=False, load_index=False)
@@ -165,7 +181,27 @@ def test_the_merge_runs_bounded_and_restores_the_settings(project, tmp_path, mon
         after = kb.con.execute(SETTINGS).fetchall()[0]
     finally:
         kb.close()
-    assert seen == [("953.6 MiB", 2)] * 2 and after == before == ("2.7 GiB", 3)
+    assert seen == [(("953.6 MiB", 2), before)] * 2 and after == before == ("2.7 GiB", 3)
+
+
+def test_the_index_is_built_after_the_bounded_instance_closes(project, tmp_path, monkeypatch):
+    open_dirs = []
+    index_pem = prior_mod.index_pem
+
+    def spy(c, t0):
+        open_dirs.append(list(tmp_path.glob(".bounded*")))
+        return index_pem(c, t0)
+
+    monkeypatch.setattr(prior_mod, "index_pem", spy)
+    kb = project.kb(read_only=False, load_index=False)
+    try:
+        out = load_prior(kb, [], tmp_path / "prior.parquet", 0.1)
+        indexed = kb.con.execute(
+            "SELECT count(*) FROM duckdb_indexes() WHERE index_name = 'idx_pem_key'"
+        ).fetchall()
+    finally:
+        kb.close()
+    assert open_dirs == [[]] and indexed == [(1,)] and out["pairs"] > 0
 
 
 SETTINGS = "SELECT current_setting('memory_limit'), current_setting('threads')"
