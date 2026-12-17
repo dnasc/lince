@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import ctypes
-import fcntl
 import hashlib
 import itertools
 import json
@@ -24,7 +23,7 @@ from pathlib import Path
 
 from load_test import annotate, level
 
-from kb_lock import lock_path
+from kb_lock import hold, lock_path
 from lince.corpus.aida import read_aida
 from lince.index.memindex import MemIndex
 from lince.kb.ingest import load_graph_snapshot
@@ -403,8 +402,7 @@ def main() -> None:
     def write() -> None:
         args.out.write_text(json.dumps(report, indent=2) + "\n")
 
-    with args.lock.open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with hold(args.lock):
         report["meta"] = run_metadata(args)
         for trial, order in enumerate(args.orders.split(";"), start=1):
             for workers in map(int, order.split(",")):

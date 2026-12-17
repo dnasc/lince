@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import fcntl
 import json
 import sys
 import tempfile
@@ -18,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from bench.error_split import bucket  # noqa: E402
-from bench.kb_lock import lock_path  # noqa: E402
+from bench.kb_lock import hold, lock_path  # noqa: E402
 from bench.synth import Parameters, generate  # noqa: E402
 
 from lince.artefacts.types import TypeIndex, encode_mentions  # noqa: E402
@@ -379,9 +378,8 @@ def main():
             params = dataclasses.replace(base, **CASES[case])
             with (
                 tempfile.TemporaryDirectory(dir=args.scratch) as scratch,
-                args.lock.open("a") as lock,
+                hold(args.lock),
             ):
-                fcntl.flock(lock, fcntl.LOCK_EX)
                 run_result = run(
                     Path(scratch) / "data",
                     params,
