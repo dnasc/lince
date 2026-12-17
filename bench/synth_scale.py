@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import math
 import os
@@ -19,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from bench.kb_lock import lock_path  # noqa: E402
+from bench.kb_lock import hold, lock_path  # noqa: E402
 from bench.synth import (  # noqa: E402
     ENTITY,
     LABEL,
@@ -361,8 +360,7 @@ def main() -> None:
         "mmap": lambda: serve(args.root, True),
         "delta": lambda: delta(args.root, params),
     }
-    with args.lock.open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with hold(args.lock):
         start = time.perf_counter()
         metadata = {
             "phase": args.phase,
