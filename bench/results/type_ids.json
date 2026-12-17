@@ -1,0 +1,58 @@
+{
+ "duckdb_memory": null,
+ "max_rss_gib": 6.0,
+ "runs": [
+  {
+   "requested_rows": 10000000,
+   "instances": 2000000,
+   "classes": 760,
+   "types_rows": 11470519,
+   "generate_s": 3.0,
+   "builds": {
+    "ids-old": {
+     "seconds": 0.05,
+     "peak_rss_gib": 0.205,
+     "max_rss_gib": 0.0119476318359375,
+     "min_free_pct": 62
+    },
+    "ids-new": {
+     "seconds": 0.06,
+     "peak_rss_gib": 0.261,
+     "max_rss_gib": 0.0093536376953125,
+     "min_free_pct": 62
+    }
+   },
+   "sha256": {
+    "ids-old": "91b839df534bd817ae6a8b98bba5f547806861b48d044cff70bb98531f57aee2",
+    "ids-new": "91b839df534bd817ae6a8b98bba5f547806861b48d044cff70bb98531f57aee2"
+   },
+   "identical": true
+  },
+  {
+   "requested_rows": 36000000,
+   "instances": 7200000,
+   "classes": 760,
+   "types_rows": 41292034,
+   "generate_s": 10.5,
+   "builds": {
+    "ids-old": {
+     "seconds": 0.12,
+     "peak_rss_gib": 0.381,
+     "max_rss_gib": 0.01629638671875,
+     "min_free_pct": 68
+    },
+    "ids-new": {
+     "seconds": 0.17,
+     "peak_rss_gib": 0.581,
+     "max_rss_gib": 0.0150146484375,
+     "min_free_pct": 68
+    }
+   },
+   "sha256": {
+    "ids-old": "cbc5510ca4342624943ff5ccda8c75078b1b6ee8e89bfc34b002a5996bd8050a",
+    "ids-new": "cbc5510ca4342624943ff5ccda8c75078b1b6ee8e89bfc34b002a5996bd8050a"
+   },
+   "identical": true
+  }
+ ]
+}

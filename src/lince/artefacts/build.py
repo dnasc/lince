@@ -410,46 +410,6 @@ def build_coarse_types(
     return dict(c.execute("SELECT coarse, count(*) FROM coarse GROUP BY ALL").fetchall())
 
 
-def fine_type_rows(
-    kb: KnowledgeBase, vocab: Sequence[str], hops: int = 4, ids: Sequence[int] | None = None
-) -> tuple[dict[int, list[int]], bool]:
-    """Vocabulary indices of each instance's classes and their ancestors, with the vocabulary fixed.
-
-    Same rule as ``build_type_index`` (instances only, closure over ``hops``), so a row equals the
-    one a rebuild gives whenever the rebuilt vocabulary holds the same classes. ``ids`` limits the
-    rows; when one of them is itself a class its instances may change too, so all rows come back.
-    Returns the non-empty rows and whether they cover every entity (False: only ``ids``).
-    """
-    from lince.artefacts.types import ancestor_closure
-
-    cur = kb.con.cursor()
-    classes = {r[0] for r in cur.execute("SELECT DISTINCT type FROM types").fetchall()}
-    parents: dict[str, list[str]] = {}
-    for uri, typ in cur.execute(
-        "SELECT e.uri, t.type FROM types t JOIN entities e ON e.id = t.entity "
-        "WHERE e.uri IN (SELECT DISTINCT type FROM types)"
-    ).fetchall():
-        parents.setdefault(uri, []).append(typ)
-    closure = ancestor_closure(parents, classes, hops)
-    where, complete = "", True
-    if ids is not None:
-        got = cur.execute(
-            "SELECT uri FROM entities WHERE id IN (SELECT unnest(?::INTEGER[]))",
-            [[int(i) for i in ids]],
-        ).fetchall()
-        if not any(u in classes for (u,) in got):
-            where = f"AND t.entity IN ({', '.join(str(int(i)) for i in ids) or 'NULL'})"
-            complete = False
-    ix = {c: i for i, c in enumerate(vocab)}
-    out: dict[int, set[int]] = {}
-    for e, typ in cur.execute(
-        "SELECT t.entity, t.type FROM types t JOIN entities e ON e.id = t.entity "  # noqa: S608 (integer ids and constants)
-        f"WHERE e.uri NOT IN (SELECT DISTINCT type FROM types) {where}"
-    ).fetchall():
-        out.setdefault(e, set()).update(ix[c] for c in closure.get(typ, {typ}) if c in ix)
-    return {e: sorted(s) for e, s in out.items() if s}, complete
-
-
 # ----- fine-grained type index (multi-hot over a class vocabulary) ------------------------------
 def build_type_index(
     kb: KnowledgeBase,

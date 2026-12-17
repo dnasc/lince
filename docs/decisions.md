@@ -5,6 +5,51 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-16: The refresh path streams `fine_type_rows` on the bounded instance when it needs every row
+
+Status: active
+
+Question (#230): does the refresh path's `fine_type_rows` fit in memory when a refreshed entity
+is a class and every row is needed? Decided: not as it was. It fetched every `types` row as a
+tuple and built a set per entity, and on 41.3M synthetic rows the guard stopped it at 6.57 GiB
+after 3.2 s. That path now uses `InstanceTypes` on a `Bounded` instance next to the KB file:
+every row comes back as a CSR from Arrow batches (`TypeRows.csr`), and the refresh finds the
+changed rows by comparing it with the stored CSR in numpy (`refresh._changed_rows`, about 32
+bytes per stored index while it runs, after the bounded instance has closed; measured with
+tracemalloc at 200k indices in review, so about 1.3 GB at 41M). When no touched id is a class,
+the common case, the rows are read on the KB connection as before: the class `DISTINCT`, a join
+with the class entities and the touched ids' rows. Each of those holds the classes or the
+touched rows, never a full table. A bounded instance fed by streams was tried for this case and
+took 3.6 s at 2.12 GiB against 0.13 s at 0.38 GiB for the old queries at 41.3M rows
+(`bench/results/type_ids_bounded.json`), so it was dropped. Unlike the old queries, a `NULL` in
+`types.type` no longer empties every row.
+
+Evidence: `tests/test_type_stream.py` compares `fine_type_rows` with the old tuple version (a
+frozen reference, as is `old_rows` in `bench/type_build.py`) on the synthetic KB under three
+vocabulary settings and on the toy KB. It covers instance ids, no ids, untyped ids, a class among
+the ids, and all rows. Rows match, and the CSRs match byte for byte. A `NULL` type leaves the
+rows as they were. `_changed_rows` is checked against a row-by-row comparison, including rows
+past the old end. The refresh tests in `tests/test_incremental_refresh.py` pass unchanged.
+`bench/type_build.py --builds rows-old,rows-new` (every row, root class touched, own lock, 6 GiB
+guard; `bench/results/type_rows.json`):
+
+| `types` rows | old s | old peak GiB | new s | new peak GiB |
+|---:|---:|---:|---:|---:|
+| 11.5M | 7.68 | 3.69 | 1.70 | 1.42 |
+| 41.3M | stopped by the guard at 6.57 GiB after 3.2 s | | 6.13 | 4.04 |
+
+At 11.5M rows both wrote the same digest. With every DuckDB connection capped at 3GB, the guard
+stopped the old path at the same point (7.0 GiB after 3.2 s, `type_rows_capped.json`); the likely
+reading is that the Python tuples, not DuckDB, set its peak. The few-ids case with the shipped
+code (`--builds ids-old,ids-new`, five touched instances, `bench/results/type_ids.json`): 0.06 s
+at 0.26 GiB against 0.05 s at 0.21 GiB at 11.5M rows, and 0.17 s at 0.58 GiB against 0.12 s at
+0.38 GiB at 41.3M, with the same digests. A first run, whose class filter lacked a `DISTINCT`,
+took 0.53 s at 0.80 GiB at 41.3M.
+
+Reopen if: a refresh that touches a class on the real DBpedia KB passes about 5 GiB, or a
+touched class changes so many rows that the published patch itself no longer fits, or the
+few-ids queries on the KB connection pass about 1 GiB on a real KB.
+
 ## 2026-12-16: Bounded DuckDB steps run on an instance of their own, not on the KB connection
 
 Status: active (amends the two entries below on where the 4GB, 2-thread bound applies)

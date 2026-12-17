@@ -3,6 +3,10 @@
     uv run python bench/type_build.py --rows 1000000,10000000,36000000 \
         --out bench/results/type_build.json
 
+``--builds rows-old,rows-new`` measures ``fine_type_rows`` instead, with every row asked for (a
+refresh touching the root class), before #230 (tuples, kept here) and streamed;
+``--builds ids-old,ids-new`` the same for a refresh touching five instances, the common case.
+
 No KB is needed: for each size a DuckDB file under ``--work`` gets a 4-ary class tree of
 ``--classes`` classes (each class typed by its parent, as a subclass table) and instances typed
 with a class and all its ancestors (DBpedia's ``instance_types_transitive``), about 5.7 rows per
@@ -34,6 +38,7 @@ from worker_scale import memory_free
 from kb_lock import hold, lock_path
 
 FILES = ("vocab.json", "indptr.npy", "indices.npy")
+FAMILIES = (("old", "new"), ("rows-old", "rows-new"), ("ids-old", "ids-new"))
 
 
 def generate(path: Path, rows: int, classes: int) -> dict:
@@ -95,6 +100,73 @@ def old_build(kb, out: Path) -> None:
     np.save(out / "indices.npy", indices)
 
 
+def old_rows(kb, vocab: list[str], ids: list[int]) -> tuple[dict[int, list[int]], bool]:
+    """``fine_type_rows`` before #230 (hops 4): every row fetched as a tuple."""
+    from lince.artefacts.types import ancestor_closure
+
+    cur = kb.con.cursor()
+    classes = {r[0] for r in cur.execute("SELECT DISTINCT type FROM types").fetchall()}
+    parents: dict[str, list[str]] = {}
+    for uri, typ in cur.execute(
+        "SELECT e.uri, t.type FROM types t JOIN entities e ON e.id = t.entity "
+        "WHERE e.uri IN (SELECT DISTINCT type FROM types)"
+    ).fetchall():
+        parents.setdefault(uri, []).append(typ)
+    closure = ancestor_closure(parents, classes, 4)
+    got = cur.execute(
+        "SELECT uri FROM entities WHERE id IN (SELECT unnest(?::INTEGER[]))", [ids]
+    ).fetchall()
+    where, complete = "", True
+    if not any(u in classes for (u,) in got):
+        where = f"AND t.entity IN ({', '.join(str(int(i)) for i in ids) or 'NULL'})"
+        complete = False
+    ix = {c: i for i, c in enumerate(vocab)}
+    out: dict[int, set[int]] = {}
+    for e, typ in cur.execute(
+        "SELECT t.entity, t.type FROM types t JOIN entities e ON e.id = t.entity "  # noqa: S608 (integer ids)
+        f"WHERE e.uri NOT IN (SELECT DISTINCT type FROM types) {where}"
+    ).fetchall():
+        out.setdefault(e, set()).update(ix[c] for c in closure.get(typ, {typ}) if c in ix)
+    return {e: sorted(s) for e, s in out.items() if s}, complete
+
+
+def rows_build(kb, out: Path, build: str) -> None:
+    """Fine-type rows as a refresh asks for them, written as a CSR over all classes. ``rows-*``
+    touch the root class, so every row comes back; ``ids-*`` touch five instances. ``*-old`` is
+    the tuple version, ``*-new`` ``fine_type_rows``."""
+    import numpy as np
+
+    from lince.artefacts.types import fine_type_rows
+
+    cur = kb.con.cursor()
+    vocab = sorted(r[0] for r in cur.execute("SELECT DISTINCT type FROM types").fetchall())
+    n = kb.n_entities()
+    if build.startswith("rows-"):
+        ids = [cur.execute("SELECT id FROM entities WHERE uri = 'http://x/c0'").fetchall()[0][0]]
+    else:
+        ids = [1, n // 5, n // 3, n // 2, n - len(vocab) - 1]
+    csr = None
+    if build.endswith("-old"):
+        rows, complete = old_rows(kb, vocab, ids)
+        assert complete is build.startswith("rows-")
+    else:
+        rows, csr = fine_type_rows(kb, vocab, 4, ids)
+        assert (csr is not None) is build.startswith("rows-")
+    if csr is not None:
+        indptr, indices = csr
+    else:
+        sizes = np.zeros(n + 1, dtype=np.int64)
+        for e, r in rows.items():
+            sizes[e] = len(r)
+        indptr = np.zeros(n + 2, dtype=np.int64)
+        np.cumsum(sizes, out=indptr[1:])
+        indices = np.fromiter((i for e in sorted(rows) for i in rows[e]), np.int16, int(indptr[-1]))
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "vocab.json").write_text(json.dumps(vocab))
+    np.save(out / "indptr.npy", indptr)
+    np.save(out / "indices.npy", indices)
+
+
 def child(db: Path, build: str, out: Path, duckdb_memory: str | None) -> None:
     import duckdb
 
@@ -113,6 +185,8 @@ def child(db: Path, build: str, out: Path, duckdb_memory: str | None) -> None:
     try:
         if build == "old":
             old_build(kb, out)
+        elif build in ("rows-old", "rows-new", "ids-old", "ids-new"):
+            rows_build(kb, out, build)
         else:
             build_type_index(kb, out)
     finally:
@@ -219,7 +293,9 @@ def main() -> None:
             done = [b for b in results if "stopped" not in results[b]]
             sha = {b: digest(work / b) for b in done}
             run = {"requested_rows": rows, **size, "builds": results, "sha256": sha}
-            run["identical"] = len(set(sha.values())) == 1 if len(sha) > 1 else None
+            pairs = [[sha[b] for b in fam if b in sha] for fam in FAMILIES]
+            pairs = [p for p in pairs if len(p) > 1]
+            run["identical"] = all(len(set(p)) == 1 for p in pairs) if pairs else None
             report["runs"].append(run)
             args.out.write_text(json.dumps(report, indent=1) + "\n")
             shutil.rmtree(work)

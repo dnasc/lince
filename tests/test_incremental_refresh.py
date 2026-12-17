@@ -416,15 +416,15 @@ def test_removed_type_and_deleted_entity_publish_only_their_empty_rows(work):
 
 
 def test_touching_a_class_recomputes_its_instances(work):
-    from lince.artefacts.build import fine_type_rows
+    from lince.artefacts.types import fine_type_rows
 
     vocab = TypeIndex.load(work.path("types")).vocab
     pessoa = vocab.index(C + "Pessoa")
     clube, santos = ids_of(work, C + "Clube")[C + "Clube"], ids_of(work, SANTOS)[SANTOS]
     kb = work.kb(load_index=False)
     try:
-        assert fine_type_rows(kb, vocab, ids=[santos])[1] is False
-        assert fine_type_rows(kb, vocab, ids=[clube])[1] is True
+        assert fine_type_rows(kb, vocab, ids=[santos]).csr is None
+        assert fine_type_rows(kb, vocab, ids=[clube]).csr is not None
     finally:
         kb.close()
     before = _fine_rows(work)
