@@ -458,9 +458,9 @@ version log, and a batch already there is not applied again.
 
 ```bash
 lince --project build/toy delta --add kg/delta.nt --note "novo clube" --batch-id club-1
-#   {"version": 1, "batch_id": "club-1", "duplicate": false, "added_triples": 6, ...}
+#   {"version": 2, "batch_id": "club-1", "duplicate": false, "added_triples": 6, ...}
 lince --project build/toy delta --add kg/delta.nt --note "novo clube" --batch-id club-1
-#   {"version": 1, "batch_id": "club-1", "duplicate": true}     no new version, nothing applied
+#   {"version": 2, "batch_id": "club-1", "duplicate": true}     no new version, nothing applied
 ```
 
 Without `--batch-id`, running it again with the same file applies it again as a new version (on
