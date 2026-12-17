@@ -48,8 +48,8 @@ on the same Parquet (p to a relative 1e-12, a parallel sum). Benchmarks, each ho
 - `synth_scale.py prior` at 1M (2.50M alias pairs), one run per side per round
   (`bench/results/prior_instance.json`). First round (`514f15f`): merge 2.45 s at 1.89 GiB,
   against 2.95 s at 1.84 GiB on main. Second round (`ca83ddc`, the index after the instance
-  closes): 3.67 s at 1.94 GiB, against 8.92 s at 1.61 GiB on main. Timings move a lot between
-  rounds on this shared machine. The peak is 0.05 to 0.33 GiB higher than main's. In both rounds
+  closes): 3.67 s at 1.81 GiB, against 8.92 s at 1.50 GiB on main. Timings move a lot between
+  rounds on this shared machine. The peak is 0.06 to 0.31 GiB higher than main's. In both rounds
   `bench/prior_parity.py` finds the same 2,500,795 prior and pem rows, with the largest p
   difference 5.1e-16 and 5.7e-16.
 
