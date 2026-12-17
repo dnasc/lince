@@ -15,6 +15,9 @@ AIDA_PRIOR_NOTE = (
     'whose "AIDA means" source could not be checked for the CoNLL annotations, so a leak of '
     "testa/testb gold into the prior is neither shown nor ruled out ([decisions.md, 2026-12-15]"
     "(../../docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown))."
+    " Its effect is bounded: ReFinED's prior is worth about 0.2 to 0.7 points of config D's testb over an"
+    " AIDA-free Wikipedia prior ([decisions.md, 2026-12-17](../../docs/decisions.md#2026-12-17-refineds-prior-is-"
+    "worth-at-most-about-07-points-of-config-ds-testb-over-a-wikipedia-one))."
 )
 
 

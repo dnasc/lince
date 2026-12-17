@@ -13,7 +13,7 @@ CatBoost {"iterations": 1500, "depth": 6, "learning_rate": 0.05, "loss": "YetiRa
 | noprune | 52 | 70.82 ± 0.00 (-0.06) | 70.23 ± 0.13 (-0.01) | 48.58 ± 1.50 (+2.13) | 78.43 ± 0.11 (+0.73) | 72.89 ± 0.19 (+0.99) |
 | gate_off | 52 | 82.19 ± 0.06 (+11.31) | 83.01 ± 0.03 (+12.77) | 56.03 ± 1.00 (+9.57) | 79.89 ± 0.11 (+2.18) | 75.46 ± 0.09 (+3.55) |
 
-AIDA numbers here use the KB's prior `pem`; on the shared Wikidata5M KB that is ReFinED's, whose "AIDA means" source could not be checked for the CoNLL annotations, so a leak of testa/testb gold into the prior is neither shown nor ruled out ([decisions.md, 2026-12-15](../../docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown)).
+AIDA numbers here use the KB's prior `pem`; on the shared Wikidata5M KB that is ReFinED's, whose "AIDA means" source could not be checked for the CoNLL annotations, so a leak of testa/testb gold into the prior is neither shown nor ruled out ([decisions.md, 2026-12-15](../../docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown)). Its effect is bounded: ReFinED's prior is worth about 0.2 to 0.7 points of config D's testb over an AIDA-free Wikipedia prior ([decisions.md, 2026-12-17](../../docs/decisions.md#2026-12-17-refineds-prior-is-worth-at-most-about-07-points-of-config-ds-testb-over-a-wikipedia-one)).
 
 Columns removed relative to base:
 - noprune: -0
