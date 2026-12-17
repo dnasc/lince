@@ -339,7 +339,7 @@ class KnowledgeBase:
     ) -> dict:
         """Load anchor statistics (mention, qid, count[, p]) as p(e|m) over normalised keys.
 
-        Mentions are grouped by ``label_key`` (case, accents and punctuation folded); per key
+        Mentions are grouped by ``KEY_SQL`` (``sql_key``: case, accents and punctuation folded); per key
         only the raw anchor with most entities is kept, since summing rare variants
         ("bill.", "a-p-p-l-e") distorts the distribution. Only entities in the KB are kept.
         Replaces any previous prior; the in-memory index must be reloaded afterwards.

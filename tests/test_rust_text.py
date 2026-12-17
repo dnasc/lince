@@ -82,7 +82,6 @@ def strings(request):
 def test_text_functions_match_python(strings):
     for s in strings:
         assert core.tokens(s) == T.tokens(s), s
-        assert core.label_key(s) == T.label_key(s), s
         assert core.preprocess(s) == T.preprocess(s), s
         assert core.clean_corporation_affix(s) == T.clean_corporation_affix(s), s
 

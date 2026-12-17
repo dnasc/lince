@@ -81,7 +81,7 @@ MIGRATIONS = (
 
 # Lucene LiteralAnalyzer equivalent inside DuckDB: letters only, lower-cased, accents stripped.
 TOKENS_SQL = r"regexp_split_to_array(strip_accents(lower({col})), '[^\p{{L}}]+')"
-# Exact-match key: accents stripped, lower-cased, only letters and digits (see text.label_key).
+# Exact-match key: accents stripped, lower-cased, only letters and digits (text.sql_key).
 KEY_SQL = r"regexp_replace(lower(strip_accents({col})), '[^\p{{L}}\p{{N}}]+', '', 'g')"
 
 
