@@ -13,7 +13,7 @@ Question (#229): `core.text.label_key` (NFKD) and `KEY_SQL` (DuckDB `strip_accen
 NFD) disagree on compatibility characters: "ﬁsh", "m²", "Ⅻ", fullwidth "ＡＢＣ１", "™", "ǅ".
 Which is right? Decided: `KEY_SQL`, computed in Python by `sql_key` and in Rust by
 `duck_key_impl`. Every stored key already uses it: `labels.key` (ingest and versions), the `pem`
-table (`load_pem`), the alias prior (2026-12-16 entry above) and the index hashes the Python and
+table (`load_pem`), the alias prior (2026-12-16 entry below) and the index hashes the Python and
 Rust lookups probe. After #228 nothing called `label_key` but its own parity test, so it is
 removed from `core/text.py` and from `lince_core` (`py_label_key`, the binding and the stub),
 not changed. No stored key changes and nothing needs a rebuild.
