@@ -30,9 +30,9 @@ from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 
-from lince.artefacts.build import description_rows, fine_type_rows, team_ids, write_team_flags
+from lince.artefacts.build import description_rows, team_ids, write_team_flags
 from lince.artefacts.patches import pack_rows, write_array
-from lince.artefacts.types import built_by_script
+from lince.artefacts.types import built_by_script, fine_type_rows
 from lince.graph.signals import graph_fingerprint
 
 if TYPE_CHECKING:
@@ -267,18 +267,40 @@ def script_types_kept(t: Path, kb) -> dict:
     return {"rows": 0, "stale": int(stale), "status": SCRIPT_TYPES_KEPT}
 
 
+def _changed_rows(
+    indptr: np.ndarray, indices: np.ndarray, new_ptr: np.ndarray, new_idx: np.ndarray
+) -> dict[int, list[int]]:
+    """The rows of CSR (``new_ptr``, ``new_idx``) that differ from (``indptr``, ``indices``)."""
+    rows = len(new_ptr) - 1
+    old_len = np.zeros(rows, dtype=np.int64)
+    k = min(rows, len(indptr) - 1)
+    old_len[:k] = np.diff(indptr)[:k]
+    new_len = np.diff(new_ptr)
+    differ = old_len != new_len
+    same = np.flatnonzero(~differ & (new_len > 0))
+    lens = new_len[same]
+    total = int(lens.sum())
+    if total:
+        offset = np.arange(total) - np.repeat(np.cumsum(lens) - lens, lens)
+        a = new_idx[np.repeat(new_ptr[same], lens) + offset]
+        b = indices[np.repeat(indptr[same], lens) + offset]
+        owner = np.repeat(np.arange(len(same)), lens)
+        differ[same[np.unique(owner[a != b])]] = True
+    return {int(e): new_idx[new_ptr[e] : new_ptr[e + 1]].tolist() for e in np.flatnonzero(differ)}
+
+
 def _refresh_fine_types(t: Path, hops: int, kb, touched: list[int], n: int) -> tuple[dict, dict]:
     vocab = json.loads((t / "vocab.json").read_text())
     indptr, indices = np.load(t / "indptr.npy"), np.load(t / "indices.npy")
-    fresh, complete = fine_type_rows(kb, vocab, hops, touched)
-    cand = set(touched) | set(fresh)
-    if complete:
-        cand |= set(np.flatnonzero(np.diff(indptr)).tolist())
-    changed = {}
-    for e in cand:
-        old = indices[indptr[e] : indptr[e + 1]].tolist() if e + 1 < len(indptr) else []
-        if fresh.get(e, []) != old:
-            changed[e] = fresh.get(e, [])
+    fresh = fine_type_rows(kb, vocab, hops, touched, n)
+    if fresh.csr is not None:
+        changed = _changed_rows(indptr, indices, *fresh.csr)
+    else:
+        changed = {}
+        for e in set(touched) | set(fresh.rows):
+            old = indices[indptr[e] : indptr[e + 1]].tolist() if e + 1 < len(indptr) else []
+            if fresh.rows.get(e, []) != old:
+                changed[e] = fresh.rows.get(e, [])
     new_ptr, new_idx = _splice_csr(indptr, indices, changed, n)
     for name, arr in (("indptr.npy", new_ptr), ("indices.npy", new_idx)):
         tmp = t / (name + ".tmp")

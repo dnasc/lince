@@ -116,6 +116,16 @@ def test_ingest_wikidata5m(tmp_path, capsys):
     assert stats["entities"] == 2
 
 
+def test_delta_retry_with_the_same_batch_id_applies_nothing(kb_file, tmp_path, capsys):
+    add = tmp_path / "add.nt"
+    add.write_text(NEW_NT, encoding="utf-8")
+    argv = ["--kb", kb_file, "delta", "--add", str(add), "--batch-id", "b1"]
+    first = run(argv, capsys)
+    assert (first["version"], first["batch_id"], first["duplicate"]) == (1, "b1", False)
+    assert run(argv, capsys) == {"version": 1, "batch_id": "b1", "duplicate": True}
+    assert run(["--kb", kb_file, "stats"], capsys)["version"] == 1
+
+
 def test_kb_command_errors(kb_file, tmp_path):
     with pytest.raises(SystemExit, match="--wikidata applies to --kb files"):
         main(["--project", str(tmp_path), "--wikidata", "stats"])

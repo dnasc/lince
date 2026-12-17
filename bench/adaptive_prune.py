@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import fcntl
 import hashlib
 import json
 import random
@@ -15,7 +14,7 @@ from pathlib import Path
 
 from combo_eval import CORPORA, load, settings_of
 
-from kb_lock import lock_path
+from kb_lock import hold, lock_path
 from lince.features.cache import FeatureStore
 from lince.kb.adapters import WIKIDATA
 from lince.kb.store import KnowledgeBase
@@ -141,8 +140,7 @@ def main() -> None:
         "select": "testa",
         "results": {},
     }
-    with args.lock.open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with hold(args.lock):
         kb = KnowledgeBase(args.kb, WIKIDATA, read_only=True)
         try:
             store = FeatureStore(kb)

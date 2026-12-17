@@ -46,9 +46,146 @@ Reopen if: a later dump or another anchor normalisation moves the `noprune` test
 three or more seeds put the `base` gap outside its band, or the prior is shown to see AIDA text
 some other way (Wikipedia articles quoting the CoNLL news are not excluded).
 
-## 2026-12-16: The fine-type index is built by streaming a DuckDB join, not from row tuples
+## 2026-12-16: The refresh path streams `fine_type_rows` on the bounded instance when it needs every row
 
 Status: active
+
+Question (#230): does the refresh path's `fine_type_rows` fit in memory when a refreshed entity
+is a class and every row is needed? Decided: not as it was. It fetched every `types` row as a
+tuple and built a set per entity, and on 41.3M synthetic rows the guard stopped it at 6.57 GiB
+after 3.2 s. That path now uses `InstanceTypes` on a `Bounded` instance next to the KB file:
+every row comes back as a CSR from Arrow batches (`TypeRows.csr`), and the refresh finds the
+changed rows by comparing it with the stored CSR in numpy (`refresh._changed_rows`, about 32
+bytes per stored index while it runs, after the bounded instance has closed; measured with
+tracemalloc at 200k indices in review, so about 1.3 GB at 41M). When no touched id is a class,
+the common case, the rows are read on the KB connection as before: the class `DISTINCT`, a join
+with the class entities and the touched ids' rows. Each of those holds the classes or the
+touched rows, never a full table. A bounded instance fed by streams was tried for this case and
+took 3.6 s at 2.12 GiB against 0.13 s at 0.38 GiB for the old queries at 41.3M rows
+(`bench/results/type_ids_bounded.json`), so it was dropped. Unlike the old queries, a `NULL` in
+`types.type` no longer empties every row.
+
+Evidence: `tests/test_type_stream.py` compares `fine_type_rows` with the old tuple version (a
+frozen reference, as is `old_rows` in `bench/type_build.py`) on the synthetic KB under three
+vocabulary settings and on the toy KB. It covers instance ids, no ids, untyped ids, a class among
+the ids, and all rows. Rows match, and the CSRs match byte for byte. A `NULL` type leaves the
+rows as they were. `_changed_rows` is checked against a row-by-row comparison, including rows
+past the old end. The refresh tests in `tests/test_incremental_refresh.py` pass unchanged.
+`bench/type_build.py --builds rows-old,rows-new` (every row, root class touched, own lock, 6 GiB
+guard; `bench/results/type_rows.json`):
+
+| `types` rows | old s | old peak GiB | new s | new peak GiB |
+|---:|---:|---:|---:|---:|
+| 11.5M | 7.68 | 3.69 | 1.70 | 1.42 |
+| 41.3M | stopped by the guard at 6.57 GiB after 3.2 s | | 6.13 | 4.04 |
+
+At 11.5M rows both wrote the same digest. With every DuckDB connection capped at 3GB, the guard
+stopped the old path at the same point (7.0 GiB after 3.2 s, `type_rows_capped.json`); the likely
+reading is that the Python tuples, not DuckDB, set its peak. The few-ids case with the shipped
+code (`--builds ids-old,ids-new`, five touched instances, `bench/results/type_ids.json`): 0.06 s
+at 0.26 GiB against 0.05 s at 0.21 GiB at 11.5M rows, and 0.17 s at 0.58 GiB against 0.12 s at
+0.38 GiB at 41.3M, with the same digests. A first run, whose class filter lacked a `DISTINCT`,
+took 0.53 s at 0.80 GiB at 41.3M.
+
+Reopen if: a refresh that touches a class on the real DBpedia KB passes about 5 GiB, or a
+touched class changes so many rows that the published patch itself no longer fits, or the
+few-ids queries on the KB connection pass about 1 GiB on a real KB.
+
+## 2026-12-16: Bounded DuckDB steps run on an instance of their own, not on the KB connection
+
+Status: active (amends the two entries below on where the 4GB, 2-thread bound applies)
+
+Question (#231): may the prior merge and the fine-type build bound DuckDB by setting
+`memory_limit` and `threads` on the KB connection and restoring them? Decided: no. DuckDB keeps
+both settings per instance, so during the step every connection to the KB, serving included,
+ran with 4GB and 2 threads; two overlapping steps restored each other's saved values; and the
+restore was approximate ("3GB" reads back as "2.7 GiB"). `kb.limits.Bounded` now opens a
+file-backed DuckDB instance in a temporary directory with its own limit, 2 threads and a spill
+directory, and the joins, sorts and aggregates run there. The KB file cannot be attached by a
+second instance in the same process (DuckDB refuses: "Unique file handle conflict"), so KB
+tables arrive as Arrow streams of plain scans run on the KB connection. Nothing is set on the KB
+connection, so there is nothing to restore. The prior's `pem` rows are computed on the bounded
+instance (`ingest.pem_query`) and streamed into the KB (`ingest.store_pem`).
+
+One step stays on the KB instance: `CREATE INDEX idx_pem_key`, run after the bounded instance
+has closed. An ART index build cannot spill, so a limit on it only turns a large index into an
+error. `bench/pem_index.py` (`bench/results/pem_index.json`, DuckDB 2.0.1, synthetic keys of 10
+to 17 bytes, 2 threads, own lock):
+- 3M keys under a 100MB limit fail with "failed to pin block".
+- 12.5M keys (the `pem` size of the 5M synthetic KB): 2.2 s, 1.15 GiB over the peak before the
+  index.
+- 24M keys (Wikidata5M's `pem` size): 4.5 s, 2.23 GiB.
+
+Not measured: the peak with a real KB loaded. The KB instance keeps its own limit (DuckDB's
+default, 80% of RAM) next to the bounded instance's 4GB, so the two add rather than share one
+bound. The bounded instance's disk use is not capped (no `max_temp_directory_size`) or recorded;
+it holds a copy of `types` and `entities` for the type build. A process killed during a step
+leaves a `.bounded*` directory beside the prior or the type index; nothing removes it.
+
+Evidence: `tests/test_kb_limits.py` checks that the KB connection and a second cursor keep their
+own settings while a bounded instance runs, that an exception leaves no files and closes the
+instance, and that overlapping and concurrent instances keep their own limits.
+`tests/test_type_stream.py` and `tests/test_prior.py` read the settings inside the build from both
+sides: on the code before this change the KB connection saw `('3.7 GiB', 2)`, now its own
+`('5.5 GiB', 3)`. `tests/test_prior.py` also compares the `pem` table with `KnowledgeBase.load_pem`
+on the same Parquet (p to a relative 1e-12, a parallel sum). Benchmarks, each holding the KB lock:
+- `bench/type_build.py --rows 36000000 --builds new` (41.3M rows): 13.1 s, 4.24 GiB peak, the same
+  digest as before (`bench/results/type_build_instance.json`; 14.7 s, 4.14 GiB on the KB connection).
+- `synth_scale.py prior` at 1M (2.50M alias pairs), one run per side per round
+  (`bench/results/prior_instance.json`). First round (`514f15f`): merge 2.45 s at 1.89 GiB,
+  against 2.95 s at 1.84 GiB on main. Second round (`ca83ddc`, the index after the instance
+  closes): 3.67 s at 1.81 GiB, against 8.92 s at 1.50 GiB on main. Timings move a lot between
+  rounds on this shared machine. The peak is 0.06 to 0.31 GiB higher than main's. In both rounds
+  `bench/prior_parity.py` finds the same 2,500,795 prior and pem rows, with the largest p
+  difference 5.1e-16 and 5.7e-16.
+
+Reopen if: DuckDB gains per-connection memory or thread limits, or allows a second instance to
+read the KB file, or the `pem` index build on Wikidata5M passes about 3 GiB (the 2.23 GiB of 24M
+synthetic keys plus a third, since real keys are longer and less regular), or a step with the
+real KB loaded pushes the 16 GB machine into swap.
+
+## 2026-12-16: Config D's out-of-domain gap is recall on Reuters-128 and short documents on KORE50, not NER tags
+
+Status: active
+
+Finding (#216): on Reuters-128, 10.66 of the 20.03 error points are golds that never reach the
+ranker (testa: 1.11); with the gold scored, D ranks it wrong in 10.5% of mentions against 6.9% on
+testa. KORE50 loses 17.02 points to recall and ranks 30.3% wrong. The share of mean |SHAP| per
+feature group moves by at most 1.5 points except `gnn_coh` on KORE50 (+4.4) and `mention` (-2.3
+on KORE50, -2.8 on Reuters-128: the NER tag, which testa with its tags hidden reproduces, -3.3).
+KORE50's golds have lower collective support than testa's (`ppr` -1.93 sd, `gnn_coh_w` -1.82 sd).
+Hiding every NER tag on testa costs 0.32
+points, so the tag-free OOD input is not the cause. Evidence:
+`docs/spikes/2026-12-16-config-d-ood-transfer.md`, `bench/results/ood_shift/report.md`
+(`bench/ood_shift.py`). Follow-ups #237 (short training windows) and #238 (company-suffix retry).
+
+Reopen if: a change to candidate generation or the prior moves Reuters-128's recall misses, or a
+model other than config D becomes the default.
+
+## 2026-12-16: The exact-match key is `KEY_SQL` / `sql_key`; `label_key` is removed
+
+Status: active
+
+Question (#229): `core.text.label_key` (NFKD) and `KEY_SQL` (DuckDB `strip_accents`, canonical
+NFD) disagree on compatibility characters: "ﬁsh", "m²", "Ⅻ", fullwidth "ＡＢＣ１", "™", "ǅ".
+Which is right? Decided: `KEY_SQL`, computed in Python by `sql_key` and in Rust by
+`duck_key_impl`. Every stored key already uses it: `labels.key` (ingest and versions), the `pem`
+table (`load_pem`), the alias prior (2026-12-16 entry below) and the index hashes the Python and
+Rust lookups probe. After #228 nothing called `label_key` but its own parity test, so it is
+removed from `core/text.py` and from `lince_core` (`py_label_key`, the binding and the stub),
+not changed. No stored key changes and nothing needs a rebuild.
+
+Evidence: `tests/test_text_key.py` checks `sql_key` and `sql_tokens` against DuckDB's `KEY_SQL`
+and `TOKENS_SQL` on those characters ("ﬁsh" stays "ﬁsh", "™" gives "", "ǅ" gives "ǆ"). The same
+test with the old `label_key` in place of `sql_key` fails on ﬁsh, m², Ⅻ, ＡＢＣ１, ™, Acme™ and ǅ.
+
+Reopen if: lookup should fold compatibility characters (a query "fish" finding a label "ﬁsh").
+That changes `KEY_SQL`, so `labels.key`, `pem`, the prior and the index must all be rebuilt.
+
+## 2026-12-16: The fine-type index is built by streaming a DuckDB join, not from row tuples
+
+Status: active (the bound is amended by 2026-12-16 "Bounded DuckDB steps run on an instance of
+their own, not on the KB connection")
 
 Question (#190): does `build_type_index` fit in 16 GB on the full DBpedia KB (36.4M `types`
 rows)? Decided: yes on a synthetic table of that size; no real DBpedia build was measured.
@@ -94,7 +231,8 @@ tuples, and every row when a refreshed entity is itself a class (#230).
 
 ## 2026-12-16: The alias prior is merged in DuckDB, keyed by `labels.key`
 
-Status: active
+Status: active (the bound is amended by 2026-12-16 "Bounded DuckDB steps run on an instance of
+their own, not on the KB connection")
 
 Question (#187): must the alias prior be built in Python dicts? Decided: no. `load_prior` writes
 the alias part (one row per label and entity, `labels.key` as the key) to Parquet with DuckDB.

@@ -8,8 +8,8 @@ corpus observation outweighs it. The result is loaded into the KB table ``pem`` 
 
 The merge runs in DuckDB, since the alias part has one row per distinct label and entity (24M
 on Wikidata5M). Keys are ``labels.key`` (``KEY_SQL``), the key that ``load_pem`` stores and that
-queries compute with ``sql_key``; ``label_key`` (NFKD) also folds compatibility characters
-("ﬁ", "²", fullwidth forms), which these keys keep apart. The representative surface of a key is
+queries compute with ``sql_key``; compatibility characters ("ﬁ", "²", fullwidth forms) keep
+their own key. The representative surface of a key is
 the one with the largest summed count (rounded to 1e-9, so a parallel sum cannot break a tie),
 ties broken by the smallest string.
 """
@@ -17,6 +17,7 @@ ties broken by the smallest string.
 from __future__ import annotations
 
 import tempfile
+import time
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -26,29 +27,28 @@ import pyarrow as pa
 
 from lince.core.document import Document
 from lince.core.text import sql_str
-from lince.kb.limits import MEMORY_LIMIT, bounded
+from lince.kb.ingest import index_pem, pem_query, store_pem
+from lince.kb.limits import BATCH, MEMORY_LIMIT, Bounded, bounded
 from lince.kb.schema import KEY_SQL
 from lince.kb.store import KnowledgeBase
 
 
-def write_aliases(kb: KnowledgeBase, weight: float, path: str | Path) -> int:
+def write_aliases(b: Bounded, weight: float, path: str | Path) -> int:
     """Parquet (key, surface, uri, n): every label / alias of the KB with its pseudo-count."""
-    con = kb.con.cursor()
-    deg = kb.in_degree()
+    deg = b.kb.in_degree()
     w = weight * (1.0 + np.log1p(deg.astype(np.float64)))
-    con.register("prior_deg", pa.table({"entity": np.arange(len(w), dtype=np.int32), "n": w}))
+    b.con.register("prior_deg", pa.table({"entity": np.arange(len(w), dtype=np.int32), "n": w}))
+    b.stream("labels", "SELECT key, label, entity FROM labels")
+    b.stream("entities", "SELECT id, uri FROM entities")
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    try:
-        return con.execute(f"""
-            COPY (
-              SELECT l.key, l.label AS surface, e.uri, any_value(d.n) AS n
-              FROM labels l JOIN entities e ON e.id = l.entity JOIN prior_deg d ON d.entity = l.entity
-              WHERE {weight} > 0
-              GROUP BY l.key, l.label, e.uri
-            ) TO {sql_str(Path(path).as_posix())} (FORMAT parquet)
-        """).fetchall()[0][0]  # noqa: S608 (a float and a sql_str literal)
-    finally:
-        con.close()
+    return b.con.execute(f"""
+        COPY (
+          SELECT l.key, l.label AS surface, e.uri, any_value(d.n) AS n
+          FROM labels l JOIN entities e ON e.id = l.entity JOIN prior_deg d ON d.entity = l.entity
+          WHERE {weight} > 0
+          GROUP BY l.key, l.label, e.uri
+        ) TO {sql_str(Path(path).as_posix())} (FORMAT parquet)
+    """).fetchall()[0][0]  # noqa: S608 (a float and a sql_str literal)
 
 
 def corpus_counts(docs: Iterable[Document]) -> Counter:
@@ -61,9 +61,8 @@ def corpus_counts(docs: Iterable[Document]) -> Counter:
     return c
 
 
-def write_prior(kb: KnowledgeBase, aliases: str | Path, corpus: Counter, path: str | Path) -> int:
+def write_prior(b: Bounded, aliases: str | Path, corpus: Counter, path: str | Path) -> int:
     """Parquet (mention, qid = full entity URI, count), one representative mention per key."""
-    con = kb.con.cursor()
     rows = pa.table(
         {
             "surface": pa.array([s for s, _ in corpus], pa.string()),
@@ -71,41 +70,48 @@ def write_prior(kb: KnowledgeBase, aliases: str | Path, corpus: Counter, path: s
             "n": pa.array(list(corpus.values()), pa.float64()),
         }
     )
-    con.register("prior_corpus", rows)
+    b.con.register("prior_corpus", rows)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    try:
-        return con.execute(f"""
-            COPY (
-              WITH parts AS (
-                SELECT key, surface, uri, n, 0 AS part
-                FROM read_parquet({sql_str(Path(aliases).as_posix())})
-                UNION ALL
-                SELECT {KEY_SQL.format(col="surface")}, surface, uri, n, 1 FROM prior_corpus
-              ), canon AS (
-                SELECT key, first(surface ORDER BY n DESC, surface) AS mention FROM (
-                  SELECT key, surface, round(sum(n), 9) AS n
-                  FROM parts WHERE key <> '' GROUP BY key, surface)
-                GROUP BY key
-              ), by_part AS (  -- aliases summed first, then the corpus counts
-                SELECT key, uri, part, sum(n) AS n FROM parts WHERE key <> '' GROUP BY key, uri, part
-              )
-              SELECT canon.mention, b.uri AS qid, sum(b.n ORDER BY b.part) AS count
-              FROM by_part b JOIN canon USING (key)
-              GROUP BY b.key, canon.mention, b.uri
-              ORDER BY b.key, b.uri
-            ) TO {sql_str(Path(path).as_posix())} (FORMAT parquet)
-        """).fetchall()[0][0]  # noqa: S608 (constants and sql_str literals)
-    finally:
-        con.close()
+    return b.con.execute(f"""
+        COPY (
+          WITH parts AS (
+            SELECT key, surface, uri, n, 0 AS part
+            FROM read_parquet({sql_str(Path(aliases).as_posix())})
+            UNION ALL
+            SELECT {KEY_SQL.format(col="surface")}, surface, uri, n, 1 FROM prior_corpus
+          ), canon AS (
+            SELECT key, first(surface ORDER BY n DESC, surface) AS mention FROM (
+              SELECT key, surface, round(sum(n), 9) AS n
+              FROM parts WHERE key <> '' GROUP BY key, surface)
+            GROUP BY key
+          ), by_part AS (  -- aliases summed first, then the corpus counts
+            SELECT key, uri, part, sum(n) AS n FROM parts WHERE key <> '' GROUP BY key, uri, part
+          )
+          SELECT canon.mention, b.uri AS qid, sum(b.n ORDER BY b.part) AS count
+          FROM by_part b JOIN canon USING (key)
+          GROUP BY b.key, canon.mention, b.uri
+          ORDER BY b.key, b.uri
+        ) TO {sql_str(Path(path).as_posix())} (FORMAT parquet)
+    """).fetchall()[0][0]  # noqa: S608 (constants and sql_str literals)
 
 
 def _load(
-    kb: KnowledgeBase, docs: Iterable[Document], path: Path, alias_weight: float, aliases: Path
+    kb: KnowledgeBase, docs: Iterable[Document], path: Path, aliases: Path, memory_limit: str
 ) -> dict:
     cc = corpus_counts(docs)
-    n = write_prior(kb, aliases, cc, path)
-    out = kb.load_pem(path, prefix="")
-    out.update(rows=n, corpus_mentions=int(sum(cc.values())), alias_weight=alias_weight)
+    t0 = time.time()
+    with bounded(kb, memory_limit, path.parent) as b:
+        n = write_prior(b, aliases, cc, path)
+        b.stream("entities", "SELECT id, uri FROM entities")
+        rows = b.con.sql(pem_query(b.con, path, 0, "")).to_arrow_reader(BATCH)
+        cur = kb.con.cursor()
+        try:
+            store_pem(cur, rows)
+        finally:
+            cur.close()
+    # after the bounded instance is gone: the ART index cannot spill, so a bound only fails it
+    out = index_pem(kb.con, t0)
+    out.update(rows=n, corpus_mentions=int(sum(cc.values())))
     return out
 
 
@@ -116,20 +122,19 @@ def load_prior(
     alias_weight: float = 0.1,
     memory_limit: str = MEMORY_LIMIT,
 ) -> dict:
-    """Build the merged prior from ``docs`` and load it into ``kb``, under ``memory_limit``.
+    """Build the merged prior from ``docs`` and load it into ``kb``, the merge on ``Bounded``
+    instances under ``memory_limit``.
 
     Returns the ``load_pem`` stats plus the number of linked mentions that went in. The in-memory
     index must be reloaded afterwards (``kb.load_index(cache=None)``).
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with (
-        bounded(kb, memory_limit),
-        tempfile.TemporaryDirectory(dir=path.parent, prefix=".aliases") as tmp,
-    ):
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".aliases") as tmp:
         aliases = Path(tmp) / "aliases.parquet"
-        write_aliases(kb, alias_weight, aliases)
-        return _load(kb, docs, path, alias_weight, aliases)
+        with bounded(kb, memory_limit, path.parent) as b:
+            write_aliases(b, alias_weight, aliases)
+        return _load(kb, docs, path, aliases, memory_limit) | {"alias_weight": alias_weight}
 
 
 def fold_priors(
@@ -138,11 +143,9 @@ def fold_priors(
     """``load_prior`` for each document set in turn, with the alias part computed once."""
     aliases = path.with_name(f".{path.stem}_aliases.parquet")
     try:
-        with bounded(kb):
-            write_aliases(kb, alias_weight, aliases)
+        with bounded(kb, tmp_dir=path.parent) as b:
+            write_aliases(b, alias_weight, aliases)
         for docs in doc_sets:
-            with bounded(kb):
-                out = _load(kb, docs, path, alias_weight, aliases)
-            yield out
+            yield _load(kb, docs, path, aliases, MEMORY_LIMIT) | {"alias_weight": alias_weight}
     finally:
         aliases.unlink(missing_ok=True)

@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
 import numpy as np
 
 if TYPE_CHECKING:
+    from lince.kb.limits import Bounded
     from lince.kb.store import KnowledgeBase
 
 # classes that say nothing about what a mention is (entity, abstract object, ...)
@@ -67,7 +68,8 @@ def ancestor_closure(
 
 
 class InstanceTypes:
-    """The (instance, class or ancestor) pairs of the KB ``types`` table, joined in DuckDB.
+    """The (instance, class or ancestor) pairs of the KB ``types`` table, joined in DuckDB on the
+    ``Bounded`` instance ``b``, into which ``types`` and ``entities`` are copied.
 
     Only the classes and their parents come into Python (for ``ancestor_closure``); the instance
     rows (36M on DBpedia, over 7 GB as tuples) stay in DuckDB and the CSR arrives in Arrow batches.
@@ -80,10 +82,12 @@ class InstanceTypes:
         JOIN type_closure c ON c.type = t.type
         WHERE e.uri NOT IN (SELECT type FROM type_closure)"""
 
-    def __init__(self, kb: KnowledgeBase, hops: int = 4):
+    def __init__(self, b: Bounded, hops: int = 4):
         import pyarrow as pa
 
-        self.cur = kb.con.cursor()
+        b.copy("types", "SELECT entity, type FROM types")
+        b.copy("entities", "SELECT id, uri FROM entities")
+        self.cur = b.con.cursor()
         self.classes = [
             r[0]
             for r in self.cur.execute(
@@ -132,6 +136,88 @@ class InstanceTypes:
 
     def close(self) -> None:
         self.cur.close()
+
+
+class TypeRows(NamedTuple):
+    """``rows``: the non-empty rows of the ids asked for; ``csr``: every row instead, when one of
+    them is a class."""
+
+    rows: dict[int, list[int]]
+    csr: tuple[np.ndarray, np.ndarray] | None
+
+
+def fine_type_rows(
+    kb: KnowledgeBase,
+    vocab: Sequence[str],
+    hops: int = 4,
+    ids: Sequence[int] | None = None,
+    n: int | None = None,
+) -> TypeRows:
+    """Vocabulary indices of each instance's classes and their ancestors, with the vocabulary fixed.
+
+    Same rule as ``build_type_index`` (instances only, closure over ``hops``), so a row equals the
+    one a rebuild gives whenever the rebuilt vocabulary holds the same classes. ``ids`` limits the
+    rows; when one of them is itself a class its instances may change too, so every row 0..``n``
+    (default: ``kb.n_entities()``, which no entity id reaches) comes back as a CSR, built on a
+    ``Bounded`` instance next to the KB file.
+    """
+    from lince.kb.limits import bounded
+
+    if ids is not None:
+        rows = _rows_of(kb, vocab, hops, [int(i) for i in ids])
+        if rows is not None:
+            return TypeRows(rows, None)
+    n = kb.n_entities() if n is None else n
+    with bounded(kb, tmp_dir=None if kb.path == ":memory:" else Path(kb.path).parent) as b:
+        inst = InstanceTypes(b, hops)
+        try:
+            return TypeRows({}, inst.csr(list(vocab), n))
+        finally:
+            inst.close()
+
+
+def _rows_of(
+    kb: KnowledgeBase, vocab: Sequence[str], hops: int, ids: list[int]
+) -> dict[int, list[int]] | None:
+    """The non-empty rows of ``ids``, or None when one of them is a class.
+
+    On the KB connection, as before #230: at 41.3M rows these queries took 0.13 s, and the same
+    rows from a bounded instance fed by streams 3.6 s (bench/results/type_ids_bounded.json). Each
+    step holds the classes or the rows of ``ids``, never a full table (the class ``DISTINCT``, a
+    join with the class entities).
+    """
+    cur = kb.con.cursor()
+    try:
+        classes = [
+            r[0]
+            for r in cur.execute(
+                "SELECT DISTINCT type FROM types WHERE type IS NOT NULL"
+            ).fetchall()
+        ]
+        known = set(classes)
+        got = cur.execute(
+            "SELECT uri FROM entities WHERE id IN (SELECT unnest(?::INTEGER[]))", [ids]
+        ).fetchall()
+        if any(u in known for (u,) in got):
+            return None
+        parents: dict[str, list[str]] = {}
+        for uri, typ in cur.execute(
+            "SELECT e.uri, t.type FROM types t JOIN entities e ON e.id = t.entity "
+            "WHERE t.type IS NOT NULL AND e.uri IN (SELECT DISTINCT type FROM types WHERE type IS NOT NULL)"
+        ).fetchall():
+            parents.setdefault(uri, []).append(typ)
+        closure = ancestor_closure(parents, classes, hops)
+        ix = {c: i for i, c in enumerate(vocab)}
+        out: dict[int, set[int]] = {}
+        for e, typ in cur.execute(
+            "SELECT t.entity, t.type FROM types t JOIN entities e ON e.id = t.entity "
+            "WHERE t.type IS NOT NULL AND t.entity IN (SELECT unnest(?::INTEGER[]))",
+            [ids],
+        ).fetchall():
+            out.setdefault(e, set()).update(ix[c] for c in closure.get(typ, {typ}) if c in ix)
+    finally:
+        cur.close()
+    return {e: sorted(s) for e, s in out.items() if s}
 
 
 def choose_vocab(

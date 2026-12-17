@@ -19,7 +19,6 @@ __all__ = [
     "duck_tokens",
     "h2f_selftest",
     "heuristic_expansion",
-    "label_key",
     "ngram_similarity",
     "postings_and",
     "preprocess",
@@ -145,8 +144,6 @@ def heuristic_expansion(seen: list, label: builtins.str) -> builtins.str:
     r"""
     Mutates `seen` in place like the Python version.
     """
-
-def label_key(text: builtins.str) -> builtins.str: ...
 
 def ngram_similarity(source: builtins.str, target: builtins.str, n: builtins.int = ...) -> builtins.float: ...
 

@@ -1,7 +1,7 @@
 """Peak RSS and wall time of N-Triples ingest: DuckDB's PARSE_NT against the Rust ``NtReader``.
 
-Each job runs in its own process (peak RSS from ``wait4``), one after the other, under a blocking
-``flock`` on the KB lock. Two kinds of job:
+Each job runs in its own process (peak RSS from ``wait4``), one after the other, under
+``kb_lock.hold`` on the KB lock. Two kinds of job:
 
 - ``stage``: N-Triples -> Parquet, the parse alone (``COPY (PARSE_NT) TO`` vs ``write_parquet``);
 - ``kb``: ``KnowledgeBase.ingest(files, parser=...)`` into a fresh DuckDB file.
@@ -16,7 +16,6 @@ shows the two parsers produced the same rows and the same KB.
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import os
 import platform
@@ -26,7 +25,7 @@ import sys
 import time
 from pathlib import Path
 
-from kb_lock import lock_path
+from kb_lock import hold, lock_path
 
 VERSIONS = "(SELECT * EXCLUDE (created) FROM versions)"
 TABLES = (
@@ -142,8 +141,36 @@ def main() -> None:
     if args.kind:
         print(json.dumps(job(args)))
         return
-    lock = args.lock.open("a")  # noqa: SIM115 (held for the whole run)
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    with hold(args.lock):
+        runs = run_jobs(args, work)
+    shutil.rmtree(work, ignore_errors=True)
+    identical = {}
+    for kind in dict.fromkeys(r["kind"] for r in runs):
+        fps = [r.get("fingerprint") for r in runs if r["kind"] == kind]
+        identical[kind] = None if None in fps else fps[0] == fps[1]
+    print("identical", identical)
+    commit = subprocess.run(  # noqa: S603
+        ["/usr/bin/git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+    ).stdout.strip()
+    result = {
+        "command": " ".join(sys.argv),
+        "commit": commit,
+        "host": {
+            "machine": platform.machine(),
+            "system": platform.platform(),
+            "cpus": os.cpu_count(),
+        },
+        "files": [{"name": Path(f).name, "bytes": Path(f).stat().st_size} for f in args.files],
+        "threads": args.threads,
+        "memory_limit": args.memory_limit,
+        "identical": identical,
+        "runs": runs,
+    }
+    if args.out:
+        Path(args.out).write_text(json.dumps(result, indent=1) + "\n")
+
+
+def run_jobs(args: argparse.Namespace, work: Path) -> list[dict]:
     runs = []
     for kind in args.kinds.split(","):
         for parser in ("duckdb", "rust"):
@@ -183,31 +210,7 @@ def main() -> None:
             res.update(kind=kind, parser=parser, host_before=before, load_avg_after=os.getloadavg())
             print(json.dumps(res), flush=True)
             runs.append(res)
-    shutil.rmtree(work, ignore_errors=True)
-    identical = {}
-    for kind in dict.fromkeys(r["kind"] for r in runs):
-        fps = [r.get("fingerprint") for r in runs if r["kind"] == kind]
-        identical[kind] = None if None in fps else fps[0] == fps[1]
-    print("identical", identical)
-    commit = subprocess.run(  # noqa: S603
-        ["/usr/bin/git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
-    ).stdout.strip()
-    result = {
-        "command": " ".join(sys.argv),
-        "commit": commit,
-        "host": {
-            "machine": platform.machine(),
-            "system": platform.platform(),
-            "cpus": os.cpu_count(),
-        },
-        "files": [{"name": Path(f).name, "bytes": Path(f).stat().st_size} for f in args.files],
-        "threads": args.threads,
-        "memory_limit": args.memory_limit,
-        "identical": identical,
-        "runs": runs,
-    }
-    if args.out:
-        Path(args.out).write_text(json.dumps(result, indent=1) + "\n")
+    return runs
 
 
 if __name__ == "__main__":
