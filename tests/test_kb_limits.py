@@ -1,6 +1,7 @@
 """``Bounded``: heavy steps get their own DuckDB instance, and the KB connection keeps its settings."""
 
 import threading
+from typing import cast
 
 import duckdb
 import pytest
@@ -95,7 +96,7 @@ def test_close_removes_the_directory_when_a_cursor_fails(kb, tmp_path):
             raise RuntimeError("cursor")
 
     b = Bounded(kb, "1GB", tmp_path)
-    b._cursors.append(Broken())  # noqa: SLF001 (a cursor that fails to close)
+    b._cursors.append(cast(duckdb.DuckDBPyConnection, Broken()))  # noqa: SLF001 (a cursor that fails to close)
     with pytest.raises(RuntimeError, match="cursor"):
         b.close()
     assert not list(tmp_path.glob(".bounded*"))
