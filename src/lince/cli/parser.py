@@ -219,6 +219,12 @@ def _add_kb_parsers(sub: _Sub) -> None:
     p.add_argument("--remove", nargs="*", default=[])
     p.add_argument("--note", default="")
     p.add_argument(
+        "--batch-id",
+        default=None,
+        help="apply once: a batch id already in the version log applies nothing and reports "
+        "its original version with duplicate true",
+    )
+    p.add_argument(
         "--refresh",
         action="store_true",
         help="with --project: refresh the derived artefacts of the touched entities too",
