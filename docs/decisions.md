@@ -21,10 +21,20 @@ tables arrive as Arrow streams of plain scans run on the KB connection. Nothing 
 connection, so there is nothing to restore. The prior's `pem` rows are computed on the bounded
 instance (`ingest.pem_query`) and streamed into the KB (`ingest.store_pem`).
 
-One step stays on the KB instance: `CREATE INDEX idx_pem_key`. An ART index build cannot spill: on
-3M keys under a 100MB limit DuckDB 2.0.1 fails with "failed to pin block", so a limit on it only
-turns a large index into an error. Measured outside the gate, it took 1.05 GiB over the process
-baseline for 12.5M synthetic string keys (the `pem` size of the 5M synthetic KB); Wikidata5M's 24M keys are unmeasured.
+One step stays on the KB instance: `CREATE INDEX idx_pem_key`, run after the bounded instance
+has closed. An ART index build cannot spill, so a limit on it only turns a large index into an
+error. `bench/pem_index.py` (`bench/results/pem_index.json`, DuckDB 2.0.1, synthetic keys of 10
+to 17 bytes, 2 threads, own lock):
+- 3M keys under a 100MB limit fail with "failed to pin block".
+- 12.5M keys (the `pem` size of the 5M synthetic KB): 2.2 s, 1.15 GiB over the peak before the
+  index.
+- 24M keys (Wikidata5M's `pem` size): 4.5 s, 2.23 GiB.
+
+Not measured: the peak with a real KB loaded. The KB instance keeps its own limit (DuckDB's
+default, 80% of RAM) next to the bounded instance's 4GB, so the two add rather than share one
+bound. The bounded instance's disk use is not capped (no `max_temp_directory_size`) or recorded;
+it holds a copy of `types` and `entities` for the type build. A process killed during a step
+leaves a `.bounded*` directory beside the prior or the type index; nothing removes it.
 
 Evidence: `tests/test_kb_limits.py` checks that the KB connection and a second cursor keep their
 own settings while a bounded instance runs, that an exception leaves no files and closes the
@@ -35,12 +45,18 @@ sides: on the code before this change the KB connection saw `('3.7 GiB', 2)`, no
 on the same Parquet (p to a relative 1e-12, a parallel sum). Benchmarks, each holding the KB lock:
 - `bench/type_build.py --rows 36000000 --builds new` (41.3M rows): 13.1 s, 4.24 GiB peak, the same
   digest as before (`bench/results/type_build_instance.json`; 14.7 s, 4.14 GiB on the KB connection).
-- `synth_scale.py prior` at 1M (2.50M alias pairs): merge 2.45 s at 1.89 GiB against 2.95 s at
-  1.84 GiB on main; `bench/prior_parity.py` finds the same 2,500,795 prior and pem rows, largest p
-  difference 5.1e-16 (`bench/results/prior_instance.json`).
+- `synth_scale.py prior` at 1M (2.50M alias pairs), one run per side per round
+  (`bench/results/prior_instance.json`). First round (`514f15f`): merge 2.45 s at 1.89 GiB,
+  against 2.95 s at 1.84 GiB on main. Second round (`ca83ddc`, the index after the instance
+  closes): 3.67 s at 1.94 GiB, against 8.92 s at 1.61 GiB on main. Timings move a lot between
+  rounds on this shared machine. The peak is 0.05 to 0.33 GiB higher than main's. In both rounds
+  `bench/prior_parity.py` finds the same 2,500,795 prior and pem rows, with the largest p
+  difference 5.1e-16 and 5.7e-16.
 
 Reopen if: DuckDB gains per-connection memory or thread limits, or allows a second instance to
-read the KB file, or the `pem` index build at 24M keys passes about 3 GiB.
+read the KB file, or the `pem` index build on Wikidata5M passes about 3 GiB (the 2.23 GiB of 24M
+synthetic keys plus a third, since real keys are longer and less regular), or a step with the
+real KB loaded pushes the 16 GB machine into swap.
 
 ## 2026-12-16: The fine-type index is built by streaming a DuckDB join, not from row tuples
 
