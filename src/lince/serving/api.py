@@ -154,8 +154,8 @@ class _Routes:
         self.writable = writable
         self.refresher = refresher
         # Reads need no lock: they use immutable snapshots (CSR graph, in-memory index) and
-        # thread-local scratch state. Writes, and stats (which queries DuckDB on the shared
-        # connection), are serialised.
+        # thread-local scratch state. Compaction is serialised; delta jobs queue in DeltaJobs, and
+        # stats reads DuckDB through a cursor of its own.
         self.write_lock = threading.Lock()
         self.read_lock = threading.Lock() if serialize else nullcontext()
         self.jobs = DeltaJobs(kb, refresher=refresher)
@@ -328,8 +328,7 @@ class _Routes:
 
     def stats(self) -> dict:
         self.kb.refresh()
-        with self.write_lock:
-            return self.kb.stats()
+        return self.kb.stats()
 
 
 def create_app(
