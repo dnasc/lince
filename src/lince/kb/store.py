@@ -463,27 +463,33 @@ class KnowledgeBase:
         return int(self.con.execute("SELECT coalesce(max(id), -1) + 1 FROM entities").fetchone()[0])
 
     def stats(self) -> dict:
-        if self._released and self._con is None:  # no SQL: answer from the served snapshot
+        # A follower answers from the served snapshot even when its connection is open for a
+        # reload: release_connection would close a cursor under this query.
+        if self._released:
             g = self.graph
             return {"entities": g.n, "graph_edges": g.n_edges(), "version": g.version}
-        q = functools.partial(scalar, self.con)
-        has_refresh = q(
-            "SELECT count(*) FROM duckdb_columns() WHERE database_name = current_database() "
-            "AND schema_name = current_schema() AND table_name = 'versions' AND column_name = 'refreshed'"
-        )
-        return {
-            "entities": self.n_entities(),
-            "labels": q("SELECT count(*) FROM labels"),
-            "edges_typed": q("SELECT count(*) FROM edges"),
-            "graph_edges": self.graph.n_edges(),
-            "redirects": q("SELECT count(*) FROM redirects"),
-            "version": self.graph.version,
-            "refreshed_version": (
-                q("SELECT max(version) FROM versions WHERE refreshed IS NOT NULL")
-                if has_refresh
-                else None
-            ),
-        }
+        # A cursor of its own: DuckDB refuses a second call on a connection a delta is using
+        # ("connection is busy"), and the delta job then fails (audit 2026-12-18, A1).
+        with self.con.cursor() as cur:
+            q = functools.partial(scalar, cur)
+            has_refresh = q(
+                "SELECT count(*) FROM duckdb_columns() WHERE database_name = current_database() "
+                "AND schema_name = current_schema() AND table_name = 'versions' "
+                "AND column_name = 'refreshed'"
+            )
+            return {
+                "entities": q("SELECT coalesce(max(id), -1) + 1 FROM entities"),
+                "labels": q("SELECT count(*) FROM labels"),
+                "edges_typed": q("SELECT count(*) FROM edges"),
+                "graph_edges": self.graph.n_edges(),
+                "redirects": q("SELECT count(*) FROM redirects"),
+                "version": self.graph.version,
+                "refreshed_version": (
+                    q("SELECT max(version) FROM versions WHERE refreshed IS NOT NULL")
+                    if has_refresh
+                    else None
+                ),
+            }
 
     def close(self) -> None:
         if self._con is not None:
