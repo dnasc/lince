@@ -428,10 +428,22 @@ prior computed without that document (`prior_folds` cross-fitting, default 3); o
 would learn to trust a table that memorised its answers. Dev documents found among the sources
 (always the case for the automatic every-5th-document split) are taken out of every prior the
 training run measures with, so dev accuracy is not inflated by their own labels. Overlap is matched
-by document content (text and annotations), not by file, so a subset or copy of a source counts;
-the sources must still be on disk unchanged. The model card records the counts under
-`train.prior_overlap`. The served prior keeps every source: `lince evaluate` on a corpus that is
-part of the prior is still optimistic.
+by document content (text plus each mention's span and gold, in any order), not by file, so a
+subset or copy of a source counts. A document that differs in anything else (whitespace, one more
+or one fewer mention, another URI form of the same gold) is not matched, and its labels stay in
+the prior without a warning. The model card records the counts under `train.prior_overlap`. The
+served prior keeps every source: `lince evaluate` on a corpus that is part of the prior is still
+optimistic (#262).
+
+Training reads every prior source again. A source whose fingerprint equals the training or dev
+file's is taken from that file; any other source must be at its recorded absolute path,
+unchanged. Otherwise `lince train` stops, even when that source has nothing to do with the
+training corpus, and after moving the project to another directory or machine. Rebuild the prior
+from the corpora as they are now, then train again:
+
+```sh
+lince prior DIR train.jsonl other-source.jsonl ...
+```
 
 Set `artefacts.team: true` to build sports-team flags from project descriptions with the English
 team-description rule. Trained project rankers use the flags when this artefact exists. Incremental

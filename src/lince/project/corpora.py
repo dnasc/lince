@@ -21,9 +21,11 @@ from lince.project.project import Project, ProjectError
 
 
 def doc_key(d: Document) -> str:
-    """Content identity of an annotated document, whatever file it was read from."""
-    payload = json.dumps([d.text, [[m.start, m.end, m.gold] for m in d.mentions]])
-    return hashlib.sha256(payload.encode()).hexdigest()
+    """Content identity of an annotated document, whatever file it was read from or the order of
+    its mentions. Any other difference (whitespace, one more mention, another URI form of the
+    same gold) makes another key, and that document's labels are not held out."""
+    spans = sorted((m.start, m.end, m.gold or "") for m in d.mentions)
+    return hashlib.sha256(json.dumps([d.text, spans]).encode()).hexdigest()
 
 
 def drop_tags(docs: list[Document], rate: float, seed: int = 0) -> list[Document]:
@@ -55,17 +57,23 @@ class Corpora:
         return {"train_docs": self.train_overlap, "dev_docs": self.dev_overlap}
 
 
-def _prior_docs(project: Project) -> list[Document]:
+def _prior_docs(project: Project, given: dict[str, list[Document]]) -> list[Document]:
+    """The documents behind the prior. A source with the fingerprint of a corpus in ``given``
+    (this run's train or dev file) is taken from it, so a moved project still trains when its
+    prior came from the training file; any other source must be on disk unchanged."""
     docs: list[Document] = []
     for s in project.manifest.prior_sources():
         path = Path(s["path"])
-        if not path.exists() or corpus_fingerprint(path) != s["sha256"]:
+        if s["sha256"] in given:
+            docs += given[s["sha256"]]
+        elif path.exists() and corpus_fingerprint(path) == s["sha256"]:
+            docs += read_corpus(path)
+        else:
             raise ProjectError(
                 f"prior source {path} is missing or changed since `lince prior`: training needs "
-                "the exact documents behind the prior to keep held-out labels out of it; rebuild "
-                "the prior"
+                "the documents behind the prior to keep held-out labels out of it. Rebuild the "
+                f"prior from the corpora as they are now: lince prior {project.root} CORPUS..."
             )
-        docs += read_corpus(path)
     return docs
 
 
@@ -74,14 +82,16 @@ def read_corpora(
 ) -> Corpora:
     train_docs = read_corpus(train_path)
     train_sha = corpus_fingerprint(train_path)
+    given = {train_sha: train_docs}
     if dev_path:
         dev_docs = read_corpus(dev_path)
+        given[corpus_fingerprint(dev_path)] = dev_docs
     else:  # no dev corpus: hold out every 5th training document for early stopping
         dev_docs = train_docs[::5]
         train_docs = [d for i, d in enumerate(train_docs) if i % 5]
     if not any(m.gold for d in train_docs for m in d.mentions):
         raise ProjectError(f"{train_path} has no linked mentions (entity: null everywhere)")
-    prior_docs = _prior_docs(project)
+    prior_docs = _prior_docs(project, given)
     prior_keys = [doc_key(d) for d in prior_docs]
     known = set(prior_keys)
     dev_keys = {doc_key(d) for d in dev_docs}

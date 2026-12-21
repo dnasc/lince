@@ -10,7 +10,7 @@ from lince.corpus.format import write_jsonl
 from lince.project.builder import build_project
 from lince.project.config import TrainConfig
 from lince.project.corpora import read_corpora
-from lince.project.project import Project
+from lince.project.project import Project, ProjectError
 from lince.project.training import build_prior, train_project
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
@@ -88,3 +88,27 @@ def test_a_prior_from_other_data_is_not_cross_fitted(project, tmp_path):
     c = read_corpora(project, TrainConfig(prior_folds=2), train, None)
     assert not c.crossfit
     assert (c.train_overlap, c.dev_overlap) == (0, 0)
+
+
+def test_mention_order_does_not_hide_an_overlap(project, tmp_path):
+    two = [Mention(0, 6, "Santos", CLUB), Mention(10, 16, "Santos", CITY)]
+    doc = Document("a", "Santos or Santos", two)
+    prior, train = tmp_path / "prior.jsonl", tmp_path / "train.jsonl"
+    write_jsonl([doc], prior)
+    write_jsonl([Document("b", doc.text, two[::-1])] + _docs()[1:5], train)
+    build_prior(project, [prior], alias_weight=0)
+    c = read_corpora(project, TrainConfig(prior_folds=2), train, None)
+    assert (c.train_overlap, c.dev_overlap) == (0, 1)
+
+
+def test_a_missing_source_is_read_from_the_training_file_with_its_fingerprint(project, tmp_path):
+    docs = _docs()
+    source, moved = tmp_path / "source.jsonl", tmp_path / "moved.jsonl"
+    write_jsonl(docs, source)
+    build_prior(project, [source], alias_weight=0)
+    source.rename(moved)
+    assert read_corpora(project, TrainConfig(prior_folds=2), moved, None).crossfit
+    other = tmp_path / "other.jsonl"
+    write_jsonl(docs[:20], other)
+    with pytest.raises(ProjectError, match="lince prior"):
+        read_corpora(project, TrainConfig(prior_folds=2), other, None)
