@@ -423,10 +423,15 @@ records the policy in the model card that serving reads. This policy uses Python
 
 Model cards are written next to the models and referenced in the manifest.
 
-Leakage control: if the training file is one of the prior's sources, each training document's features
-use a prior computed without that document (`prior_folds` cross-fitting, default 3); otherwise a ranker
-would learn to trust a table that memorised its answers. The dev documents see the full prior, so
-dev accuracy is optimistic if dev is part of the prior corpus: build the prior from `train` only.
+Leakage control: if training documents are among the prior's sources, each one's features use a
+prior computed without that document (`prior_folds` cross-fitting, default 3); otherwise a ranker
+would learn to trust a table that memorised its answers. Dev documents found among the sources
+(always the case for the automatic every-5th-document split) are taken out of every prior the
+training run measures with, so dev accuracy is not inflated by their own labels. Overlap is matched
+by document content (text and annotations), not by file, so a subset or copy of a source counts;
+the sources must still be on disk unchanged. The model card records the counts under
+`train.prior_overlap`. The served prior keeps every source: `lince evaluate` on a corpus that is
+part of the prior is still optimistic.
 
 Set `artefacts.team: true` to build sports-team flags from project descriptions with the English
 team-description rule. Trained project rankers use the flags when this artefact exists. Incremental
