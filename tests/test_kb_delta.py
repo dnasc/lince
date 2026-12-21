@@ -507,3 +507,23 @@ def test_a_kb_opened_with_the_default_config_reads_the_ingested_one(tmp_path):
     kb = KnowledgeBase(tmp_path / "kb.duckdb", read_only=True)
     assert kb.config == Config()
     kb.close()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"added": None},
+        {"added": True},
+        {"removed": 1},
+        {"added": "/one/path.nt"},
+        {"added": ["/ok.nt", 3]},
+        {"added": [], "batch_id": 7},
+    ],
+    ids=["added-null", "added-true", "removed-int", "added-str", "added-int-item", "batch-id-int"],
+)
+def test_malformed_path_form_is_400_without_a_job(client, body):
+    r = client.post("/kb/delta", json=body)
+    assert r.status_code == 400, r.text
+    jobs = client.kb.delta_dir / "jobs"
+    assert not jobs.exists() or not any(jobs.glob("*.json"))
+    assert client.get("/kb/stats").json()["version"] == 0
