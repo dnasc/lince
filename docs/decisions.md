@@ -26,7 +26,11 @@ Chosen (`src/lince/kb/publication.py`):
   No record is written for the missing versions; a follower finds none and reloads from DuckDB,
   the path it already takes for a pruned record.
 - A publication that raises after the commit is returned, not raised: `published: false` and
-  `publish_error` in the result, job status `done`. `failed` keeps meaning the KB is unchanged.
+  `publish_error` in the result, job status `done`; `lince delta` prints it on stderr and exits 4.
+  `failed` means the KB is unchanged, with one exception: an error in the in-memory steps between
+  the commit and the record (`_gone`, `index_parts`, the graph and index swap) still ends the job
+  `failed` with the delta committed. The same repair publishes it on the next delta, retry or
+  writer open; `lince refresh DIR` rebuilds derived artefacts a crash may have left stale.
 
 Evidence: `tests/test_kb_delta.py::test_a_writer_that_dies_between_commit_and_publish_is_repaired_on_restart`
 (a child process exits with 73 inside `publish`; after a writer reopens, the follower refreshes to

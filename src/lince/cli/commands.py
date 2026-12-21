@@ -306,9 +306,16 @@ def delta(args) -> None:
         args.add, args.remove, args.note, batch_id=args.batch_id, refresher=refresher
     )
     print(json.dumps(out, indent=1))
+    # 3 and 4 are distinct from 1 (the delta failed): the delta is committed in both
     if "error" in out.get("refresh", {}):
-        # distinct from 1 (the delta failed): the delta is committed, only the refresh is not
         sys.stderr.write(f"error: refresh failed: {out['refresh']['error']}\n")
+    if out.get("published") is False:
+        sys.stderr.write(
+            f"error: committed but not published, workers keep the old version until the next "
+            f"delta or writer open: {out['publish_error']}\n"
+        )
+        raise SystemExit(4)
+    if "error" in out.get("refresh", {}):
         raise SystemExit(3)
 
 
