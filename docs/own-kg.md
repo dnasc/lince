@@ -421,7 +421,11 @@ in the project configuration. The first value reserves slots, the middle defines
 per-document budget as fixed-width pruning, and the last caps any one mention. Training
 records the policy in the model card that serving reads. This policy uses Python inference.
 
-Model cards are written next to the models and referenced in the manifest.
+Model cards are written next to the models and referenced in the manifest. Each `lince train` run
+writes its prune model, ranker and cards to a new `models/<bundle>/` directory, and saving the
+manifest is what switches serving to it: a run that fails or is killed leaves the previous models
+in use. The bundle the manifest named before stays one more run, since a server started on it may
+still read its files; older bundles and leftovers of failed runs are removed after a successful run.
 
 Leakage control: if the training file is one of the prior's sources, each training document's features
 use a prior computed without that document (`prior_folds` cross-fitting, default 3); otherwise a ranker
