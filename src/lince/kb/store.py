@@ -15,10 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import glob
 import json
-import shutil
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
@@ -27,7 +24,7 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
-from lince.core.text import sql_list, sql_str
+from lince.core.text import sql_list
 from lince.graph.csr import GraphVersion
 from lince.index.memindex import MemIndex
 from lince.kb import ingest, sql_lookup, versions
@@ -99,9 +96,8 @@ class KnowledgeBase:
         self._write_lock = threading.Lock()
         self._refresh_lock = threading.Lock()
         self._fingerprint_lock = threading.RLock()
-        # The graph and the index of one published version, swapped as one reference: a reader
-        # pairing them separately could take a newer index's labels and report the older graph's
-        # version (audit 2026-12-18, A7).
+        # Graph and index of one published version, swapped as one reference: a reader pairing
+        # them separately could report a version older than its labels (audit 2026-12-18, A7).
         self._state: tuple[GraphVersion | None, MemIndex | None] = (None, None)
         self.mmap = False  # set by load_index(mmap=...); also used for the CSR cache
         self._released = False
@@ -119,28 +115,18 @@ class KnowledgeBase:
     def _graph(self) -> GraphVersion | None:
         return self._state[0]
 
-    @_graph.setter
-    def _graph(self, g: GraphVersion | None) -> None:
-        self._state = (g, self._state[1])
-
     @property
     def _index(self) -> MemIndex | None:
         return self._state[1]
 
-    @_index.setter
-    def _index(self, idx: MemIndex | None) -> None:
-        self._state = (self._state[0], idx)
-
     def pinned(self, graph: GraphVersion | None = None) -> KnowledgeBase:
-        """This KB with the graph and index of one published version fixed, for one request.
+        """This KB with lookups, ``graph`` and ``index`` fixed to one published version, for one
+        request; ``graph`` overrides the pinned graph."""
+        from lince.kb.pinned import PinnedKB
 
-        Lookups, ``graph``, ``index`` and ``in_degree`` answer from that version while deltas
-        publish newer ones; everything else is this KB's. ``graph`` replaces the pinned graph
-        (the caller's own pinned version)."""
-        if self._state[0] is None:
-            _ = self.graph
+        _ = self.graph  # built on first use
         g, idx = self._state
-        return _Pinned(self, graph or g or self.graph, idx)
+        return PinnedKB(self, graph or g or self.graph, idx)
 
     @property
     def con(self) -> duckdb.DuckDBPyConnection:
@@ -161,7 +147,7 @@ class KnowledgeBase:
         ``cache="auto"`` memory-maps ``<db>.index/`` when its fingerprint matches the KB
         and writes it otherwise. Only snapshots are cached; deltas live in the overlay.
         """
-        self._index = idx = self._open_index(cache, mmap)
+        self._state = (self._state[0], idx := self._open_index(cache, mmap))
         return idx
 
     def _open_index(self, cache: str | Path | None = "auto", mmap: bool = False) -> MemIndex:
@@ -222,22 +208,8 @@ class KnowledgeBase:
             return self.ingest_query(PARSE_NT.format(src=sql_list(files)), note)
         if parser != "rust":
             raise ValueError(f"parser must be 'duckdb' or 'rust', not {parser!r}")
-        from lince.kb.nt_stream import write_parquet
-
-        where, prefix = None, ".nt-stage-"
-        if self.path != ":memory:":
-            where, prefix = Path(self.path).parent, f".{Path(self.path).name}.nt-stage-"
-            # Left by a killed ingest of this KB (several GB for a full dump); DuckDB's write
-            # lock on the KB file means no live ingest owns them.
-            for stale in where.glob(glob.escape(prefix) + "*"):
-                shutil.rmtree(stale, ignore_errors=True)
-        with tempfile.TemporaryDirectory(dir=where, prefix=prefix) as tmp:
-            staged = Path(tmp) / "triples.parquet"
-            write_parquet(files, staged)
-            return self.ingest_query(
-                f"SELECT s, p, o, is_lit FROM read_parquet({sql_str(staged.as_posix())})",  # noqa: S608 (sql_str literal)
-                note,
-            )
+        with ingest.rust_staged(self.path, files) as select_sql:
+            return self.ingest_query(select_sql, note)
 
     def ingest_query(self, select_sql: str, note: str = "initial load") -> dict:
         """Bulk-load from any SQL returning (s, p, o, is_lit): the adapter seam.
@@ -255,7 +227,7 @@ class KnowledgeBase:
             "INSERT INTO versions (version, created, added, removed, note) VALUES (0, now(), ?, 0, ?)",
             [n_raw, note],
         )
-        self._graph = self._build_graph(version=0)
+        self._state = (self._build_graph(version=0), self._index)
         stats = self.stats()
         stats["seconds"] = round(time.time() - t0, 2)
         stats["triples_read"] = n_raw
@@ -266,10 +238,11 @@ class KnowledgeBase:
 
     @property
     def graph(self) -> GraphVersion:
-        if self._graph is None:
+        g = self._graph
+        if g is None:
             v = self.con.execute("SELECT coalesce(max(version), 0) FROM versions").fetchone()[0]
-            self._graph = self._build_graph(version=v)
-        return self._graph
+            self._state = (g := self._build_graph(version=v), self._index)
+        return g
 
     @property
     def version(self) -> int:
@@ -516,34 +489,3 @@ class KnowledgeBase:
         if self._con is not None:
             self._con.close()
             self._con = None
-
-
-class _Pinned(KnowledgeBase):
-    """``KnowledgeBase.pinned``: the KB's methods over one fixed (graph, index) pair.
-
-    Not initialised as a KB: attributes it does not set itself (connection, config, locks, caches)
-    are the KB's, so it opens nothing and holds nothing beyond the two references."""
-
-    def __init__(self, kb: KnowledgeBase, graph: GraphVersion, index: MemIndex | None) -> None:  # pyright: ignore[reportMissingSuperCall]
-        self._kb = kb
-        self._state = (graph, index)
-
-    def __getattr__(self, name: str):
-        return getattr(self._kb, name)
-
-    @property
-    def con(self) -> duckdb.DuckDBPyConnection:
-        return self._kb.con
-
-    def pinned(self, graph: GraphVersion | None = None) -> KnowledgeBase:
-        g, idx = self._state
-        return self if graph is None or graph is g else _Pinned(self._kb, graph, idx)
-
-    def in_degree(self, graph: GraphVersion | None = None) -> np.ndarray:
-        return self._kb.in_degree(graph or self.graph)
-
-    def coarse_types(self) -> np.ndarray:
-        return self._kb.coarse_types()
-
-    def release_connection(self) -> None:
-        self._kb.release_connection()
