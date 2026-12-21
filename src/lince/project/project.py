@@ -31,6 +31,7 @@ from lince.kb.schema import ALT, Config
 from lince.kb.store import KnowledgeBase
 from lince.project.config import ConfigError, ProjectConfig
 from lince.project.manifest import Manifest, ManifestError, RefreshEntry
+from lince.project.prior import FOLD_PRIOR_MARKER, restore_full_prior
 from lince.project.sources import kb_config
 
 PROFILE_NAMES = ("classic", "fast", "quality")
@@ -107,9 +108,23 @@ class Project:
                 self.kb_path, self.kb_config(), read_only=read_only, lock_timeout=lock_timeout
             )
         )
+        if (self.path("prior") / FOLD_PRIOR_MARKER).exists():
+            try:
+                self._restore_prior(kb, read_only)
+            except BaseException:
+                kb.close()
+                raise
         if load_index:
             kb.load_index(mmap=mmap)
         return kb
+
+    def _restore_prior(self, kb: KnowledgeBase, read_only: bool) -> None:
+        if read_only:
+            raise ProjectError(
+                "a training run stopped while a cross-fitting fold prior was in the KB; open the "
+                "project writable (lince train or lince prior) to restore the full prior"
+            )
+        restore_full_prior(kb, self.path("prior"))
 
     def has(self, name: str) -> bool:
         a = self.manifest.artefacts.get(name)

@@ -31,7 +31,7 @@ from lince.corpus.format import stats as corpus_stats
 from lince.kb.store import ALT, KnowledgeBase
 from lince.project.config import TrainConfig
 from lince.project.manifest import now
-from lince.project.prior import MEMORY_LIMIT, fold_priors, load_prior
+from lince.project.prior import MEMORY_LIMIT, fold_priors, full_prior_after, load_prior
 from lince.project.project import Project, ProjectError, core_fingerprint
 from lince.ranking.disambiguate import Disambiguator, Settings, model_card_path
 
@@ -268,11 +268,10 @@ class _Trainer:
         helds = [{d.id for d in train[f::folds]} for f in range(folds)]
         fold_docs = (others + [d for d in train if d.id not in h] for h in helds)
         fold_path = project.path("prior") / "fold.parquet"
-        for held, _ in zip(helds, fold_priors(kb, fold_docs, fold_path, aw), strict=True):
-            kb.load_index(cache=None)
-            parts.append(collect(make(), kb, [d for d in docs_train if d.id in held], stage))
-        kb.load_pem(project.path("prior") / "prior.parquet", prefix="")  # full prior for dev
-        kb.load_index(cache=None)
+        with full_prior_after(kb, project.path("prior")):
+            for held, _ in zip(helds, fold_priors(kb, fold_docs, fold_path, aw), strict=True):
+                kb.load_index(cache=None)
+                parts.append(collect(make(), kb, [d for d in docs_train if d.id in held], stage))
         xtr = np.vstack([p[0] for p in parts if len(p[0])])
         ytr = np.concatenate([p[1] for p in parts])
         return xtr, ytr, [g for p in parts for g in p[2]]

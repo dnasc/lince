@@ -427,6 +427,10 @@ Leakage control: if the training file is one of the prior's sources, each traini
 use a prior computed without that document (`prior_folds` cross-fitting, default 3); otherwise a ranker
 would learn to trust a table that memorised its answers. The dev documents see the full prior, so
 dev accuracy is optimistic if dev is part of the prior corpus: build the prior from `train` only.
+Fold priors replace the KB's prior table while training runs; the full prior is loaded back when
+training ends, also when it fails. If the process is killed in between, `prior/fold.active` stays:
+the next writable open of the project (`lince train`, `lince prior`) restores the full prior, and a
+read-only open (`lince serve`, `lince annotate`) refuses until then.
 
 Set `artefacts.team: true` to build sports-team flags from project descriptions with the English
 team-description rule. Trained project rankers use the flags when this artefact exists. Incremental
