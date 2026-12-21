@@ -99,9 +99,11 @@ class KnowledgeBase:
         self._write_lock = threading.Lock()
         self._refresh_lock = threading.Lock()
         self._fingerprint_lock = threading.RLock()
-        self._graph: GraphVersion | None = None
+        # The graph and the index of one published version, swapped as one reference: a reader
+        # pairing them separately could take a newer index's labels and report the older graph's
+        # version (audit 2026-12-18, A7).
+        self._state: tuple[GraphVersion | None, MemIndex | None] = (None, None)
         self.mmap = False  # set by load_index(mmap=...); also used for the CSR cache
-        self._index: MemIndex | None = None
         self._released = False
 
     def _stored_config(self) -> Config | None:
@@ -112,6 +114,33 @@ class KnowledgeBase:
             return None
         row = c.execute("SELECT value FROM kb_meta WHERE key = 'config'").fetchone()
         return None if row is None else config_from_json(row[0])
+
+    @property
+    def _graph(self) -> GraphVersion | None:
+        return self._state[0]
+
+    @_graph.setter
+    def _graph(self, g: GraphVersion | None) -> None:
+        self._state = (g, self._state[1])
+
+    @property
+    def _index(self) -> MemIndex | None:
+        return self._state[1]
+
+    @_index.setter
+    def _index(self, idx: MemIndex | None) -> None:
+        self._state = (self._state[0], idx)
+
+    def pinned(self, graph: GraphVersion | None = None) -> KnowledgeBase:
+        """This KB with the graph and index of one published version fixed, for one request.
+
+        Lookups, ``graph``, ``index`` and ``in_degree`` answer from that version while deltas
+        publish newer ones; everything else is this KB's. ``graph`` replaces the pinned graph
+        (the caller's own pinned version)."""
+        if self._state[0] is None:
+            _ = self.graph
+        g, idx = self._state
+        return _Pinned(self, graph or g or self.graph, idx)
 
     @property
     def con(self) -> duckdb.DuckDBPyConnection:
@@ -132,6 +161,10 @@ class KnowledgeBase:
         ``cache="auto"`` memory-maps ``<db>.index/`` when its fingerprint matches the KB
         and writes it otherwise. Only snapshots are cached; deltas live in the overlay.
         """
+        self._index = idx = self._open_index(cache, mmap)
+        return idx
+
+    def _open_index(self, cache: str | Path | None = "auto", mmap: bool = False) -> MemIndex:
         self.mmap = mmap
         path = None if cache is None else Path(self.path + ".index" if cache == "auto" else cache)
         fp = self.fingerprint()
@@ -141,7 +174,6 @@ class KnowledgeBase:
             if path is not None:
                 with contextlib.suppress(OSError):  # read-only location: serve without a cache
                     idx.save(path, fp)
-        self._index = idx
         return idx
 
     def fingerprint(self) -> dict:
@@ -323,10 +355,9 @@ class KnowledgeBase:
             g = self.graph
             fresh = self._build_graph(version=g.version, use_cache=True)
             same = (fresh.base != g.to_csr()).nnz == 0
-            self._graph = fresh
-            if self._index is not None:
-                self._index = None
-                self.load_index()  # fingerprint changed: rebuilds and re-caches
+            # fingerprint changed: rebuilds and re-caches
+            idx = None if self._index is None else self._open_index(mmap=self.mmap)
+            self._state = (fresh, idx)
             return {
                 "version": fresh.version,
                 "edges": fresh.n_edges(),
@@ -435,9 +466,10 @@ class KnowledgeBase:
     def _sql_uris(self, ids: Iterable[int]) -> dict[int, str]:
         return sql_lookup.uris(self.con, ids)
 
-    def in_degree(self) -> np.ndarray:
-        """In-degree per entity for the current graph version (popularity prior, cached)."""
-        g = self.graph
+    def in_degree(self, graph: GraphVersion | None = None) -> np.ndarray:
+        """In-degree per entity for ``graph`` (default: the current version), cached for one
+        version (popularity prior)."""
+        g = graph or self.graph
         if getattr(self, "_deg_version", None) != (id(g), g.version):
             self._deg = np.rint(g.matvec_operator().rmatvec(np.ones(g.n))).astype(np.int64)
             self._deg_version = (id(g), g.version)
@@ -484,3 +516,34 @@ class KnowledgeBase:
         if self._con is not None:
             self._con.close()
             self._con = None
+
+
+class _Pinned(KnowledgeBase):
+    """``KnowledgeBase.pinned``: the KB's methods over one fixed (graph, index) pair.
+
+    Not initialised as a KB: attributes it does not set itself (connection, config, locks, caches)
+    are the KB's, so it opens nothing and holds nothing beyond the two references."""
+
+    def __init__(self, kb: KnowledgeBase, graph: GraphVersion, index: MemIndex | None) -> None:  # pyright: ignore[reportMissingSuperCall]
+        self._kb = kb
+        self._state = (graph, index)
+
+    def __getattr__(self, name: str):
+        return getattr(self._kb, name)
+
+    @property
+    def con(self) -> duckdb.DuckDBPyConnection:
+        return self._kb.con
+
+    def pinned(self, graph: GraphVersion | None = None) -> KnowledgeBase:
+        g, idx = self._state
+        return self if graph is None or graph is g else _Pinned(self._kb, graph, idx)
+
+    def in_degree(self, graph: GraphVersion | None = None) -> np.ndarray:
+        return self._kb.in_degree(graph or self.graph)
+
+    def coarse_types(self) -> np.ndarray:
+        return self._kb.coarse_types()
+
+    def release_connection(self) -> None:
+        self._kb.release_connection()

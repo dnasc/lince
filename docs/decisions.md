@@ -2089,3 +2089,25 @@ threads under a 5 GB cap the DuckDB ingest runs out of memory and the Rust path 
 
 Reopen if: a KB built with `parser="rust"` differs from the DuckDB one, or the Rust path is to
 become the default (then `PARSE_NT`'s callers in deltas and `stage_triples` move too).
+
+## 2026-12-21: A request reads one published (graph, index) pair, pinned for its whole run
+
+Status: active
+
+The 2026-12-18 audit (Discussion #255, A7) found Python inference reporting an older KB version
+than its labels: `Disambiguator.run` took the graph once but candidate lookups read the live
+index, which a delta can replace in between. A one-worker HTTP run with batches of 128 returned
+4,608 entity results out of 298,112 with labels from a version newer than the one reported. The
+Rust wrapper had the same window: `VersionedEngine._make` recorded the graph and index, then the
+build read `kb.index` and `kb.graph` again, so a delta during a rebuild gave an engine on the new
+version labelled with the old one (`tests/test_pinned_state.py`, failing on `2fd0b29`).
+
+`KnowledgeBase` now keeps graph and index as one tuple, `_state`, swapped by a single assignment
+wherever a version is published (delta, follower replay, reload, compaction).
+`KnowledgeBase.pinned()` returns the KB's methods over one such pair; `Disambiguator.run`, a
+Python batch (`Linker.many`) and every Rust engine build (`VersionedEngine(kb, build)`, where
+`build` now takes the pinned KB) read only from it. SQL lookups without the in-memory index still
+read the committed tables, not a pinned version.
+
+Reopen if: serving without the in-memory index must also be version-consistent, or derived
+artefacts (dense, KGE, types) need to be pinned with the same pair (A5 covers mmap-backed ones).

@@ -36,6 +36,7 @@ from lince.kb.schema import (
     REDIRECT,
     SKOS_ALT,
     Config,
+    scalar,
 )
 
 if TYPE_CHECKING:
@@ -105,10 +106,11 @@ def apply_delta(
         gone = _gone(c, rem_pairs)
         n_now = kb.n_entities()
         parts = index_parts(kb, n_before, bool(added), had_remove)
-        if kb._graph is not None:
-            kb._graph = kb._graph.apply(add=add_pairs, remove=gone, n=n_now)
-        if kb._index is not None:
-            kb._index = kb._index.with_delta(**parts)
+        g, idx = kb._state
+        kb._state = (
+            None if g is None else g.apply(add=add_pairs, remove=gone, n=n_now),
+            None if idx is None else idx.with_delta(**parts),
+        )
         patch, refresh = _run_refresher(kb, refresher, new_version, n_now)
         publish(kb.delta_dir, new_version, batch_id, n_now, add_pairs, gone, parts, patch)
         if patch:
@@ -483,7 +485,7 @@ def refresh(kb: KnowledgeBase, on_patch: PatchHook, on_reset: ResetHook) -> bool
                 {int(k): (f[0], bool(f[1]), f[2]) for k, f in ix["facts"].items()},
                 {int(k): u for k, u in ix["uris"].items()},
             )
-            kb._index, kb._graph = idx, g
+            kb._state = (g, idx)
             if rec.get("artefacts"):
                 on_patch(kb, rec["artefacts"])
         return True
@@ -491,11 +493,9 @@ def refresh(kb: KnowledgeBase, on_patch: PatchHook, on_reset: ResetHook) -> bool
 
 def reload(kb: KnowledgeBase) -> None:
     had_index = kb._index is not None
-    kb._graph = None
-    _ = kb.con  # reopens read-only, retrying while a writer holds the file
+    c = kb.con  # reopens read-only, retrying while a writer holds the file
     try:
-        _ = kb.graph
-        if had_index:
-            kb.load_index(mmap=kb.mmap)
+        g = kb._build_graph(version=scalar(c, "SELECT coalesce(max(version), 0) FROM versions"))
+        kb._state = (g, kb._open_index(mmap=kb.mmap) if had_index else None)
     finally:
         kb.release_connection()

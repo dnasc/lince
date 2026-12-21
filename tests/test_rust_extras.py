@@ -189,7 +189,7 @@ def test_rebuilt_engine_serves_refreshed_rows(setup):
     from lince.engines.rust import VersionedEngine
 
     kb, s, model_dir = setup
-    ve = VersionedEngine(kb, lambda: engine(kb, s, model_dir))
+    ve = VersionedEngine(kb, lambda pinned: engine(pinned, s, model_dir))
     eng0 = ve.get()
     before = compare(kb, s, eng0)
     n = kb.graph.n
