@@ -38,14 +38,14 @@ follow `language` in `.github/flow.toml`. The owner chats in Portuguese.
   for a private repo (403), and Actions is unavailable, so the guard is local: the `pre-push`
   hook refuses `main`, `commit-msg` runs `scripts/process_policy.py`, and every PR is merged only
   after `ci-local` passes `make check` on its head. Admin `gh` actions (transfer, visibility,
-  collaborators) are an accepted risk; the owner's `gh` login doesn't carry `delete_repo`. See the
-  README, "What guards `main`".
-- **Merging goes through the Dev Kit merge guard** (`github-flow@lince-dev-kit`, a PreToolUse
-  hook; decision 2026-12-14). It refuses `gh pr merge` unless the PR is open, mergeable, not
-  behind `main`, has a milestone, `Closes #N`, a `**State**` comment, no unresolved threads, and a
-  favorable review of the exact head from a collaborator (not a bot): an approval from another
-  login, or a comment review with the lines `Reviewed head: <sha>`, `Independent review: yes`
-  and `Verdict: ready to merge`. A `Verdict: changes requested` blocks until the same reviewer
+  collaborators) are an accepted risk; the owner's `gh` login doesn't carry `delete_repo`. See
+  CONTRIBUTING.md, "What guards `main`".
+- **A PR merges only after a review of its exact head** (decisions 2026-12-14 and 2026-12-21):
+  it is open, mergeable, not behind `main`, has a milestone, `Closes #N`, a `**State**` comment,
+  no unresolved threads, and a favorable review of the exact head from a collaborator (not a
+  bot): an approval from another login, or a comment review with the lines
+  `Reviewed head: <sha>`, `Independent review: yes` and `Verdict: ready to merge`. A merge guard
+  hook in the maintainer's own agent settings may enforce this; the rule holds without it. A `Verdict: changes requested` blocks until the same reviewer
   posts a favorable review of the new head. The command is
   `gh pr merge <N> --squash --delete-branch --match-head-commit <sha> --subject "..."
   --body-file .tmp/squash.md`, run from this checkout.
@@ -110,20 +110,11 @@ directory: branch and index are shared state.
 
 ## Picking work
 
-Use the Dev Kit backlog planner with `.github/flow.toml`. Fetch the pinned helper once per
-checkout with GitHub CLI:
-
-```sh
-mkdir -p .tmp/plan-backlog
-gh api 'repos/dnasc/dev-kit/contents/workflows/github-flow/skills/plan-backlog/plan_backlog.py?ref=dc19eab34ccaa130058112866d98bc453f255a9d' -H 'Accept: application/vnd.github.raw+json' > .tmp/plan-backlog/plan_backlog.py
-python3 .tmp/plan-backlog/plan_backlog.py plan
-```
-
-Take the first issue in dispatch order whose blockers are closed and whose lane is free. Replan
-when starting a wave or when the mix of work across lanes changes. Only a `p1` or an issue that
-blocks current work may jump the queue. Use `plan --scope` to propose milestone membership and
-apply its digest only after the owner confirms. Keep the KB lock for the entire KB-heavy job.
-The scheduler serializes the gate and estimates dispatch effort. Its hours are provisional.
+The open milestone is the queue; `.github/flow.toml` (`[plan]`) holds the lanes and agent
+count. Take the first issue whose blockers are closed and whose lane (`lane:` label) is free.
+Replan when starting a wave or when the mix of work across lanes changes. Only a `p1` or an
+issue that blocks current work may jump the queue. Milestone membership changes only after the
+owner confirms. Keep the KB lock for the entire KB-heavy job, and run one gate at a time.
 
 ## Session handoff
 
