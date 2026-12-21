@@ -105,13 +105,7 @@ class KnowledgeBase:
         self._index: MemIndex | None = None
         self._released = False
         if not read_only:
-            self._repair_publication()
-
-    def _repair_publication(self) -> None:
-        # A writer that died between commit and publish left HEAD behind. Best effort here:
-        # apply_delta repairs again and reports the error if the disk still refuses.
-        with contextlib.suppress(OSError), versions.file_lock(self.delta_dir):
-            publication.repair_publication(self)
+            publication.repair_on_open(self)
 
     def _stored_config(self) -> Config | None:
         """The config the KB was ingested with: a caller passing the default ``Config()`` (a

@@ -11,8 +11,6 @@ overlays a record's refreshed rows, ``on_reset(kb)`` drops every loaded copy aft
 
 from __future__ import annotations
 
-import contextlib
-import fcntl
 import json
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
@@ -24,7 +22,13 @@ from lince.core.text import sql_list, sql_str, truncate_description
 from lince.kb import sql_lookup
 from lince.kb.ingest import load_from_raw
 from lince.kb.mapping import canonical_sql, removal_sql
-from lince.kb.publication import committed_version, head, publish, repair_publication
+from lince.kb.publication import (
+    committed_version,
+    file_lock,
+    head,
+    publish,
+    repair_publication,
+)
 from lince.kb.schema import (
     ALT,
     DISAMB,
@@ -52,21 +56,6 @@ def ignore_patch(kb: KnowledgeBase, patch: dict) -> None:
 
 def ignore_reset(kb: KnowledgeBase) -> None:
     """Default ``on_reset``."""
-
-
-@contextlib.contextmanager
-def file_lock(d: Path | None):
-    """Serialises writers across processes (the DuckDB lock alone only fails the loser)."""
-    if d is None:
-        yield
-        return
-    d.mkdir(parents=True, exist_ok=True)
-    with open(d / "write.lock", "a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def apply_delta(

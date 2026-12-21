@@ -7,6 +7,8 @@ finds no record for the missing versions and reloads from DuckDB.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -24,6 +26,21 @@ def atomic_write(path: Path, text: str) -> None:
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(text)
     tmp.replace(path)
+
+
+@contextlib.contextmanager
+def file_lock(d: Path | None):
+    """Serialises writers across processes (the DuckDB lock alone only fails the loser)."""
+    if d is None:
+        yield
+        return
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / "write.lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def publish(d: Path | None, version, batch_id, n, add_pairs, gone, parts, artefacts=None) -> None:
@@ -62,14 +79,28 @@ def committed_version(c: duckdb.DuckDBPyConnection) -> int:
     return row[0] if row else 0
 
 
+def unpublished(kb: KnowledgeBase) -> bool:
+    """Whether HEAD is behind the committed version (version 0 needs no record)."""
+    d = kb.delta_dir
+    return d is not None and head(d) < committed_version(kb.con) > 0
+
+
 def repair_publication(kb: KnowledgeBase) -> bool:
     """Move HEAD up to the committed version; call it holding the writer's file lock."""
     d = kb.delta_dir
-    if d is None:
-        return False
-    v = committed_version(kb.con)
-    if v == 0 or head(d) >= v:
+    if d is None or not unpublished(kb):
         return False
     d.mkdir(parents=True, exist_ok=True)
-    atomic_write(d / "HEAD", str(v))
+    atomic_write(d / "HEAD", str(committed_version(kb.con)))
     return True
+
+
+def repair_on_open(kb: KnowledgeBase) -> None:
+    """A writer opening the KB repairs a publication its predecessor left behind.
+
+    Best effort: ``apply_delta`` repairs again and reports the error if the disk still refuses.
+    The lock file is made only when needed, so a KB on a read-only mount still opens."""
+    if not unpublished(kb):
+        return
+    with contextlib.suppress(OSError), file_lock(kb.delta_dir):
+        repair_publication(kb)
