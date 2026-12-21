@@ -549,9 +549,12 @@ dictionary (ids are append-only). A malformed body is a `400` before any job exi
 
 `batch_id` makes a retry safe: it is stored in the `versions` table, and a batch that is already there
 is not applied again; the job finishes `done` with the original `version` and `"duplicate": true`.
-Jobs run one at a time; a failed job leaves the KB unchanged. Job records are files under
-`<kb>.duckdb.deltas/jobs/`, so any worker answers for any job (the 500 newest are kept; a record left
-`running` by a killed process stays `running`).
+Jobs run one at a time; a failed job leaves the KB unchanged. A job whose delta committed but whose
+record could not be written (a full disk) finishes `done` with `"published": false` and a
+`publish_error`: the delta is in, and workers pick it up after the next delta, its retry with the same
+`batch_id`, or a writer restart. A writer killed between the commit and the record is repaired the
+same way. Job records are files under `<kb>.duckdb.deltas/jobs/`, so any worker answers for any job
+(the 500 newest are kept; a record left `running` by a killed process stays `running`).
 
 With `--workers N` every worker serves the new version on its next request: the writer publishes the
 delta under `<kb>.duckdb.deltas/` and the workers replay it (design: `docs/decisions.md`, 2026-12-09

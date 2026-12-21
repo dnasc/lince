@@ -30,8 +30,9 @@ import numpy as np
 from lince.core.text import sql_list, sql_str
 from lince.graph.csr import GraphVersion
 from lince.index.memindex import MemIndex
-from lince.kb import ingest, sql_lookup, versions
+from lince.kb import ingest, publication, sql_lookup, versions
 from lince.kb.mapping import config_from_json, config_json
+from lince.kb.publication import KEEP_RECORDS
 from lince.kb.schema import (
     ALT,
     DISAMB,
@@ -50,7 +51,7 @@ from lince.kb.schema import (
     connect,
     scalar,
 )
-from lince.kb.versions import KEEP_RECORDS, PatchHook, ResetHook
+from lince.kb.versions import PatchHook, ResetHook
 
 __all__ = [
     "ALT",
@@ -103,6 +104,14 @@ class KnowledgeBase:
         self.mmap = False  # set by load_index(mmap=...); also used for the CSR cache
         self._index: MemIndex | None = None
         self._released = False
+        if not read_only:
+            self._repair_publication()
+
+    def _repair_publication(self) -> None:
+        # A writer that died between commit and publish left HEAD behind. Best effort here:
+        # apply_delta repairs again and reports the error if the disk still refuses.
+        with contextlib.suppress(OSError), versions.file_lock(self.delta_dir):
+            publication.repair_publication(self)
 
     def _stored_config(self) -> Config | None:
         """The config the KB was ingested with: a caller passing the default ``Config()`` (a
@@ -267,6 +276,9 @@ class KnowledgeBase:
         refreshed rows of the derived artefacts (published inside the same record, so a worker
         adopts both at once) and a summary kept in the version log. A refresher that raises does
         not undo the delta: the record goes out without a patch and the error is returned.
+        Nor does a publication that fails: the result says ``published: false`` with
+        ``publish_error``, and the next writer open or delta (a retry of the same batch
+        included) moves HEAD so followers reload.
         """
         return versions.apply_delta(
             self, added, removed, note, batch_id, delete_entities, refresher, self.on_patch
@@ -312,7 +324,8 @@ class KnowledgeBase:
 
         One small file read when nothing changed. The new graph and index are published by
         reference swap, one version at a time. A missing record (pruned, or a crash between
-        commit and publish) is repaired by reloading from DuckDB.
+        commit and publish once a writer has moved HEAD past it) is repaired by reloading from
+        DuckDB.
         """
         return versions.refresh(self, self.on_patch, self.on_reset)
 
