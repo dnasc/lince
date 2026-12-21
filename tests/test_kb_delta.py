@@ -571,3 +571,23 @@ def test_a_failed_publication_reports_the_commit_and_a_retry_publishes_it(tmp_pa
     assert writer.apply_delta(batch_id="b1")["duplicate"]
     assert versions.head(writer.delta_dir) == 1
     writer.close()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"added": None},
+        {"added": True},
+        {"removed": 1},
+        {"added": "/one/path.nt"},
+        {"added": ["/ok.nt", 3]},
+        {"added": [], "batch_id": 7},
+    ],
+    ids=["added-null", "added-true", "removed-int", "added-str", "added-int-item", "batch-id-int"],
+)
+def test_malformed_path_form_is_400_without_a_job(client, body):
+    r = client.post("/kb/delta", json=body)
+    assert r.status_code == 400, r.text
+    jobs = client.kb.delta_dir / "jobs"
+    assert not jobs.exists() or not any(jobs.glob("*.json"))
+    assert client.get("/kb/stats").json()["version"] == 0
