@@ -159,6 +159,8 @@ ignore_imports = [
     "lince.index.candidates -> lince.kb.store",
     "lince.kb.store -> lince.index.memindex",
     "lince.kb.store -> lince.graph.csr",
+    "lince.kb.pinned -> lince.index.memindex",
+    "lince.kb.pinned -> lince.graph.csr",
     "lince.kb.ingest -> lince.graph.csr",
     # Type profile construction and feature extraction still reach up to their callers.
     "lince.graph.signals -> lince.artefacts.types",
