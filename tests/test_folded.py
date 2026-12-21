@@ -272,3 +272,13 @@ def test_fingerprint_lets_a_follower_release_the_file(toy):
     assert kb.fingerprint()["version"] == 0
     assert kb._con is None
     kb.close()
+
+
+@pytest.mark.parametrize("n", [3, 4])
+def test_a_persisted_row_leaves_mapped_readers_on_their_generation(tmp_path, n):
+    d = _artefact(tmp_path)
+    held = np.load(d / "vectors.npy", mmap_mode="r")
+    patches.write_array(d / "vectors.npy", np.array([1]), np.ones((1, 2), np.float16), n)
+    assert held.tolist() == [[0.0, 0.0]] * 3
+    assert np.load(d / "vectors.npy")[1].tolist() == [1.0, 1.0]
+    assert sorted(p.name for p in d.iterdir()) == ["card.json", "has.npy", "vectors.npy"]
