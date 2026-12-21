@@ -24,9 +24,9 @@ issues in the table below. Claims checked in [claims.md](claims.md).
 | A9 | medium | malformed path fields in a delta body return 500, not 400 | [#252](https://github.com/dnasc/lince/issues/252) |
 | A10 | high | a failed retraining breaks the previous model bundle | [#253](https://github.com/dnasc/lince/issues/253) |
 
-Severity rates the defect. Wave membership is set by the milestone. Each fix issue lands its
-own synthetic regression test under `tests/` and shows it failing on 2fd0b29. This review does
-not copy those tests. The decision entry is `docs/decisions.md`, 2026-12-18, "The execution audit
+Severity rates the defect. Wave membership is set by the milestone. Each fix PR must add its
+own synthetic regression test under `tests/` and show it failing on 2fd0b29 before the fix. This
+review does not copy those tests. The decision entry is `docs/decisions.md`, 2026-12-18, "The execution audit
 of 2fd0b29...".
 
 ## Setup
@@ -47,7 +47,7 @@ of 2fd0b29...".
 | Check | Command (scratch harness) | Result |
 |---|---|---|
 | gate | `make check` under the KB lock (`run_gate.py`) | exit 0; 1,015 passed, 1 skipped; coverage 96.24% |
-| skipped test | `pytest tests/test_gnn.py` | 7 passed, 1 skipped: `torch_geometric` not installed |
+| skipped test | `pytest tests/test_gnn.py` | 7 passed, 1 skipped: `torch_geometric` not installed. `gate.log` does not name the gate's skipped test; this reason is inferred from the separate availability run |
 | dependencies | `make audit` | pip-audit: no known vulnerabilities; cargo-deny: advisories, bans, licenses, sources ok; warnings for duplicate crates and the missing license field of `model2vec-rs` |
 | CLI on the toy | `cli_smoke.py`: `build`, `prior`, `train`, `evaluate`, `disambiguate` | all five exit 0 |
 | stateful deltas vs SQL | `stateful_fuzz.py`, seeds 1000 to 1778, 1,200 s | 779 seeds, 27,251 mutation steps, 35,037 SQL/index comparisons, 0 failures |

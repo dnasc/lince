@@ -5,7 +5,7 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
-## 2026-12-18: The execution audit of 2fd0b29 found ten defects that the gate passes; each is fixed under its own issue
+## 2026-12-18: The execution audit of 2fd0b29 found ten defects that the gate passes; each has its own fix issue
 
 Status: active
 
@@ -14,7 +14,8 @@ targeted runs on synthetic KBs reproduced ten defects. Review:
 [docs/reviews/2026-12-18-execution-audit/report.md](reviews/2026-12-18-execution-audit/report.md),
 with each claim checked in `claims.md` beside it. Discussion #255 has the summary.
 
-Measured defects, each with a fix issue that adds a regression test, seen failing on 2fd0b29:
+Measured defects, each with a fix issue. Each fix PR must add a synthetic regression test and
+show it failing on 2fd0b29 before the fix:
 A1 stats and delta writes share a DuckDB connection (#244); A2 a stale cached index after the
 prior weights change (#245); A3 a fold prior left after a cross-fitting failure (#246); A4 a
 committed delta never published (#247); A5 a memory-mapped Rust snapshot changes under a file
