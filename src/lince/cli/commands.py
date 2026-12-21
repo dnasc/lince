@@ -301,22 +301,18 @@ def delta(args) -> None:
     bad = unreadable_delta_input([*args.add, *args.remove])
     if bad:
         raise SystemExit(f"error: {bad}")
-    kb = _kb(args)
-    out = kb.apply_delta(
-        args.add, args.remove, args.note, batch_id=args.batch_id, refresher=refresher
+    out = _kb(args).apply_delta(
+        args.add, args.remove, args.note, args.batch_id, refresher=refresher
     )
     print(json.dumps(out, indent=1))
     # 3 and 4 are distinct from 1 (the delta failed): the delta is committed in both
-    if "error" in out.get("refresh", {}):
-        sys.stderr.write(f"error: refresh failed: {out['refresh']['error']}\n")
-    if out.get("published") is False:
-        sys.stderr.write(
-            f"error: committed but not published, workers keep the old version until the next "
-            f"delta or writer open: {out['publish_error']}\n"
-        )
-        raise SystemExit(4)
-    if "error" in out.get("refresh", {}):
-        raise SystemExit(3)
+    refresh_error, unpublished = out.get("refresh", {}).get("error"), out.get("published") is False
+    if refresh_error:
+        sys.stderr.write(f"error: refresh failed: {refresh_error}\n")
+    if unpublished:
+        sys.stderr.write(f"error: not published until the next delta: {out['publish_error']}\n")
+    if refresh_error or unpublished:
+        raise SystemExit(4 if unpublished else 3)
 
 
 @kb_command
