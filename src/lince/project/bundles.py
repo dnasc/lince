@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import re
 import secrets
 import shutil
 import time
@@ -21,6 +22,10 @@ from pathlib import Path
 from lince.project.manifest import now
 from lince.project.project import Project
 from lince.ranking.disambiguate import model_card_path
+
+BUNDLE_NAME = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{6}")
+# the flat layout before bundles: still loads, and goes like a bundle once two runs replaced it
+LEGACY_FILES = ("prune.cbm", "prune.cbm.json", "ranker.cbm", "ranker.cbm.json")
 
 
 def write_model(model, path: Path, card: dict) -> dict:
@@ -38,7 +43,7 @@ def staged_bundle(project: Project) -> Iterator[str]:
     models = project.path("models")
     before = dict(project.manifest.models)
     keep = {m.path.split("/")[1] for m in before.values()}
-    name = f"{time.strftime('%Y%m%dT%H%M%S')}-{secrets.token_hex(3)}"
+    name = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{secrets.token_hex(3)}"
     try:
         yield name
         project.save()
@@ -47,11 +52,17 @@ def staged_bundle(project: Project) -> Iterator[str]:
         project.manifest.models.clear()
         project.manifest.models.update(before)
         raise
-    keep.add(name)
+    _drop_old(models, keep | {name})
+
+
+def _drop_old(models: Path, keep: set[str]) -> None:
+    """Delete bundles and legacy model files not in ``keep``; nothing else in ``models/``. The
+    run is already published, so a file that will not go is left for the next run."""
     for child in models.iterdir():
         if child.name in keep or child.name.removesuffix(".json") in keep:
             continue
-        if child.is_dir():
-            shutil.rmtree(child, ignore_errors=True)
-        else:
-            child.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            if child.is_dir() and BUNDLE_NAME.fullmatch(child.name):
+                shutil.rmtree(child)
+            elif child.is_file() and child.name in LEGACY_FILES:
+                child.unlink()

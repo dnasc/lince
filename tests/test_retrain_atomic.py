@@ -81,3 +81,27 @@ def test_a_retraining_publishes_a_new_bundle_and_keeps_one_behind(root):
     third = _snapshot(root)[0]
     assert not any((root / m["path"]).exists() for m in first.values())
     assert all((root / m["path"]).exists() for m in (*second.values(), *third.values()))
+
+
+def test_a_flat_layout_project_loads_retrains_and_drops_its_flat_files(root):
+    proj = Project.open(root)
+    for name, entry in proj.manifest.models.items():
+        flat = f"models/{name}.cbm"
+        shutil.move(root / entry.path, root / flat)
+        shutil.move(root / f"{entry.path}.json", root / f"{flat}.json")
+        proj.manifest.models[name] = entry.model_copy(update={"path": flat, "card": f"{flat}.json"})
+    proj.save()
+    for d in (root / "models").iterdir():
+        if d.is_dir():
+            d.rmdir()
+    (root / "models" / "notes.txt").write_text("not a model")
+    (root / "models" / "mine").mkdir()
+    before = _predict(root)
+    flat = sorted(p.name for p in (root / "models").glob("*.cbm*"))
+    assert len(flat) == 4
+    train_project(Project.open(root), TRAIN, DEV, log=lambda _m: None, **FIT)
+    assert sorted(p.name for p in (root / "models").glob("*.cbm*")) == flat
+    assert len(_predict(root)) == len(before)
+    train_project(Project.open(root), TRAIN, DEV, log=lambda _m: None, **FIT)
+    assert not list((root / "models").glob("*.cbm*"))
+    assert (root / "models" / "notes.txt").exists() and (root / "models" / "mine").is_dir()

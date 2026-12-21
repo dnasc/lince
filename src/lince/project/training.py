@@ -443,7 +443,7 @@ def train_project(
         f"train: {len(c.train)} docs, dev {len(c.dev)} docs, dense={bool(base.dense_path)} "
         f"kge={bool(base.kge_path)}, prior cross-fitting={crossfit}"
     )
-    kb = project.kb(read_only=False, load_index=True)
+    kb = project.kb(read_only=False, load_index=True)  # DuckDB lets one process write: one trainer
     with staged_bundle(project) as bundle:
         t = _Trainer(project, cfg, kb, c, log, bundle=bundle)
         try:

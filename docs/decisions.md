@@ -5,6 +5,31 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-21: Trained models live in per-run bundles; the previous bundle is kept one run
+
+Status: active
+
+Decision (#253): `lince train` writes the prune model, ranker and their cards to a new
+`models/<UTC time>Z-<6 hex>/` directory and publishes them by saving the manifest (an atomic
+replace). A failed or interrupted run deletes its directory and leaves the manifest, and the
+bundle it names, untouched. After a successful run the bundle the manifest named before is kept,
+because a server started on it may still read its files: the Rust engine reads the ranker lazily.
+Older bundle directories (by name pattern) and the legacy flat `models/{prune,ranker}.cbm[.json]`
+files are deleted then. Nothing else in `models/` is deleted.
+
+Evidence: the 2026-12-18 audit (Discussion #255, A10). A failure after the new prune model was
+written left it paired with the old ranker and card, and inference refused the project ("stage-1
+pruning model differs"). `tests/test_retrain_atomic.py` injects failures at every boundary:
+before pruning, after the prune model, `KeyboardInterrupt`, and after both cards before the
+manifest save.
+
+Limit: retention is one generation. A server that started on bundle N-2 and is still running
+when two more trainings finish can lose the ranker file its Rust engine reads lazily. It falls
+back to Python under `LINCE_BATCH_ENGINE=auto`, or fails under `rust`, until it restarts.
+
+Reopen if: servers reload models while running, or long-lived servers routinely outlast two
+retrainings; either calls for reference counting or an explicit `lince gc`.
+
 ## 2026-12-17: ReFinED's prior is worth at most about 0.7 points of config D's testb over a Wikipedia one
 
 Status: active
