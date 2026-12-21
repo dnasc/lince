@@ -95,13 +95,24 @@ def spec_from_ops(body: dict) -> DeltaSpec:
     return spec
 
 
+def _paths(body: dict, key: str) -> list[str]:
+    # A bare string would be iterated per character: "/" made DuckDB glob the whole filesystem.
+    value = body.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(p, str) and p for p in value):
+        raise ValueError(f"'{key}' must be a list of file paths")
+    return value
+
+
 def spec_from_paths(body: dict) -> DeltaSpec:
     """The original body: server-side N-Triples file paths."""
+    batch_id = body.get("batch_id")
+    if batch_id is not None and not isinstance(batch_id, str):
+        raise ValueError("batch_id must be a string")
     return DeltaSpec(
-        added_files=[str(p) for p in body.get("added", [])],
-        removed_files=[str(p) for p in body.get("removed", [])],
+        added_files=_paths(body, "added"),
+        removed_files=_paths(body, "removed"),
         note=str(body.get("note", "")),
-        batch_id=body.get("batch_id"),
+        batch_id=batch_id,
         refresh=_flag(body.get("refresh")),
     )
 
