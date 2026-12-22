@@ -445,9 +445,10 @@ def test_aida_testb_coref_parity(real_kb, tmp_path, links):
         pair = _pair_model(real_kb, read_aida("testb")[:40], tmp_path / "pair.cbm")
         settings |= {"coref_model_path": pair, "coref_threshold": 0.45}
     fields = {f.name for f in dataclasses.fields(Settings)}
-    s = Settings(
-        **{k: tuple(v) if isinstance(v, list) else v for k, v in settings.items() if k in fields}
-    )
+    kw: dict[str, Any] = {
+        k: tuple(v) if isinstance(v, list) else v for k, v in settings.items() if k in fields
+    }
+    s = Settings(**kw)
     feats = list(feature_columns(s))
     assert set(feats) == {*card["features"], *extra}
     prune_card = json.loads(Path(PRUNE + ".json").read_text())
