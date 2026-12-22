@@ -2,20 +2,36 @@
 //! MemIndex arrays. Reproduces `Disambiguator._candidates` for the base snapshot (no overlay).
 use super::{facts, Engine, Out, Row, F_EXACT, F_FUZZY, F_PRIOR, TYPE_OTHER};
 use crate::perf;
-use crate::text::{duck_hash_bytes, duck_key_impl, duck_tokens_impl};
+use crate::text::{
+    clean_affix_impl, duck_hash_bytes, duck_key_impl, duck_tokens_impl, expand_impl, ngram_impl,
+    preprocess_impl,
+};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 
-/// Processing order of the mentions (#271 specification, section 3).
-fn processing_order(_surf: &[&str]) -> Vec<usize> {
-    unimplemented!("#271: reimplement from the specification")
+/// Longest surface (in code points) first, ties in document order: `Candidates._processing_order`.
+fn processing_order(surf: &[&str]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..surf.len()).collect();
+    order.sort_by_key(|&i| Reverse(surf[i].chars().count()));
+    order
 }
 
-/// The mention label of each mention, indexed like `surf` (#271 specification, section 6).
-fn mention_labels(_surf: &[&str], _order: &[usize], _expand: bool) -> Vec<String> {
-    unimplemented!("#271: reimplement from the specification")
+/// The search label of each mention, indexed like `surf`: `Candidates._labels` with affix removal
+/// and preprocessing on (the engine refuses them off).
+fn mention_labels(surf: &[&str], order: &[usize], expand: bool) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = vec![String::new(); surf.len()];
+    for &i in order {
+        let label = if expand {
+            expand_impl(&mut seen, surf[i])
+        } else {
+            surf[i].to_string()
+        };
+        out[i] = preprocess_impl(&clean_affix_impl(&label));
+    }
+    out
 }
 
 impl Engine {
@@ -135,8 +151,14 @@ impl Engine {
 
     /// One label's search with the retry of the #271 specification (8.3); returns the rows and
     /// the query label they answer.
-    fn search_fallback(&self, _label: &str, _kind: i8, _exact: bool) -> (Vec<Row>, String) {
-        unimplemented!("#271: reimplement from the specification")
+    fn search_fallback(&self, label: &str, kind: i8, exact: bool) -> (Vec<Row>, String) {
+        let rows = self.search(label, kind, exact);
+        if rows.is_empty() {
+            if let Some(cut) = label.strip_suffix("'s").or_else(|| label.strip_suffix('s')) {
+                return (self.search(cut, kind, exact), cut.to_string());
+            }
+        }
+        (rows, label.to_string())
     }
 
     pub(super) fn prior(&self, q: &str, k: usize) -> Vec<(i32, f64)> {
@@ -156,8 +178,29 @@ impl Engine {
     /// One search phase (exact or fuzzy) for a label: accepted targets with their similarity, in
     /// row order (#271 specification, 8.4). Duplicates may be kept: the caller keeps the best
     /// similarity.
-    fn phase_candidates(&self, _label: &str, _kind: i8, _exact: bool) -> Arc<[(i32, f64)]> {
-        unimplemented!("#271: reimplement from the specification")
+    fn phase_candidates(&self, label: &str, kind: i8, exact: bool) -> Arc<[(i32, f64)]> {
+        let cfg = &self.cfg;
+        let (rows, query) = self.search_fallback(label, kind, exact);
+        let mut out = Vec::new();
+        for (e, kb_label) in rows {
+            let sim = ngram_impl(&preprocess_impl(kb_label), &query, 3);
+            let pass = if exact {
+                sim == 1.0
+            } else {
+                sim >= cfg.threshold
+            };
+            if !pass {
+                continue;
+            }
+            // the filters read the redirect target, not the entity the label belongs to
+            let target = facts(&self.a, e).0;
+            let (_, disamb, tflag) = facts(&self.a, target);
+            if disamb || (!cfg.common_entities && tflag == TYPE_OTHER) {
+                continue;
+            }
+            out.push((target, sim));
+        }
+        out.into()
     }
 
     /// Prior candidates of the cleaned label and of the raw surface, merged (max p per target), filtered.
