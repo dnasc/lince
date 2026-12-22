@@ -6,13 +6,13 @@ import pytest
 
 from lince.artefacts.build import build_team_flags
 from lince.artefacts.patches import team_flags
-from lince.core.document import Document
 from lince.engines.annotate import make_rust_engine
 from lince.engines.rust import VersionedEngine, annotate_args, make_engine
 from lince.project.builder import build_project
 from lince.project.project import Project
 from lince.project.training import train_project
 from lince.ranking.disambiguate import Disambiguator
+from tests import marks
 from tests.test_incremental_refresh import DESC, LABEL, R
 from tests.test_project import TOY
 
@@ -100,7 +100,7 @@ def _exercise_team_path_override(p):
 def _exercise_refresh(p, settings, tmp_path):
     kb = p.kb(read_only=False)
     try:
-        engine = VersionedEngine(kb, lambda: make_rust_engine(p, kb, settings, None))
+        engine = VersionedEngine(kb, lambda pinned: make_rust_engine(p, pinned, settings, None))
         dis = p.disambiguator(kb, "fast")
         assert isinstance(dis, Disambiguator)
         dis.warm()
@@ -122,7 +122,7 @@ def _exercise_refresh(p, settings, tmp_path):
         build_team_flags(kb, p.path("descriptions"), rebuilt)
         assert np.array_equal(flags, team_flags(rebuilt))
 
-        doc = Document.from_annotated("<entity>Harbor FC</entity>")
+        doc = marks.doc("<entity>Harbor FC</entity>")
         results, _ = dis.run(doc)
         native = engine.get().annotate_batch([annotate_args(doc)], 1)[0]
         assert [engine.get().uri(e) for e, _ in native] == [r.uri for r in results] == [CLUB]
@@ -218,9 +218,9 @@ s = dataclasses.replace(proj.settings("fast"), model_path=model, team_path=str(p
 kb = proj.kb(read_only=True)
 dis = Disambiguator(kb, s)
 dis.warm()
-ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, s, None))
+ve = VersionedEngine(kb, lambda pinned: make_rust_engine(proj, pinned, s, None))
 held = ve.get()
-doc = Document.from_annotated("<entity>Harbor FC</entity>")
+doc = Document.from_offsets("Harbor FC", [(0, 9)])
 
 
 def state(eng):

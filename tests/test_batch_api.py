@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from lince.core.env import AnnotationEnv, EnvError, read
 from lince.kb.store import KnowledgeBase
 from lince.serving.api import create_app, project_batch_engine
+from tests import marks
 from tests.test_concurrency import docs as random_docs
 from tests.test_kb import BASE, R, nt
 from tests.test_memindex import make_kb
@@ -15,6 +16,7 @@ TEXTS = [
     "<entity>Obama</entity> visited <entity>Japan</entity>.",
     "No marks at all.",
 ]
+BAD = {"text": "Berlin", "mentions": [{"start": 0, "end": 7}]}  # end past the text: 400
 
 
 @pytest.fixture
@@ -27,29 +29,37 @@ def kb(tmp_path):
     kb.close()
 
 
+def _body(t):
+    """A request: ``t`` written with ``<entity>`` marks (tests.marks), or already a body."""
+    return t if isinstance(t, dict) else marks.body(t)
+
+
 def batch(client, texts, ids=None):
     documents = [
-        {"text": t} if ids is None else {"id": i, "text": t} for t, i in zip(texts, ids or texts)
+        _body(t) if ids is None else {"id": i, **_body(t)} for t, i in zip(texts, ids or texts)
     ]
     return client.post("/disambiguate/batch", json={"documents": documents})
 
 
 def singles(client, texts):
-    return [client.post("/disambiguate", json={"text": t}).json() for t in texts]
+    return [client.post("/disambiguate", json=_body(t)).json() for t in texts]
 
 
-def test_mention_offsets_match_inline_marks_for_single_and_batch(kb):
+def test_offsets_count_code_points_and_answers_follow_request_order(kb):
     client = TestClient(create_app(kb, writable=False))
-    marked = "🙂 À <entity>Berlin</entity>, <entity>Angela Merkel</entity>."
     plain = "🙂 À Berlin, Angela Merkel."
     offsets = {
         "text": plain,
         "mentions": [{"start": 12, "end": 25}, {"start": 4, "end": 10}],
     }
-    expected = singles(client, [marked])[0]
-    assert [e["start"] for e in expected["entities"]] == [4, 12]
     single = client.post("/disambiguate", json=offsets)
-    assert single.status_code == 200 and single.json() == expected
+    assert single.status_code == 200
+    expected = single.json()
+    assert [(e["start"], e["end"], e["surface"]) for e in expected["entities"]] == [
+        (12, 25, "Angela Merkel"),
+        (4, 10, "Berlin"),
+    ]
+    assert expected["entities"][1]["entity"] == R + "Berlin"
     result = client.post(
         "/disambiguate/batch", json={"documents": [offsets, {"text": plain, "mentions": []}]}
     )
@@ -84,7 +94,7 @@ def test_mention_offset_errors_stay_per_document(kb, text, spans, status):
     assert response.status_code == 200
     bad, good = response.json()["results"]
     assert bad["error"]["status"] == status
-    assert good["entities"][0]["disambiguatedURL"] == R + "Berlin"
+    assert good["entities"][0]["entity"] == R + "Berlin"
 
 
 @pytest.mark.parametrize("start", ["0", 0.0, False])
@@ -92,7 +102,7 @@ def test_mention_offsets_require_json_integers(kb, start):
     client = TestClient(create_app(kb, writable=False))
     invalid = {"text": "Berlin", "mentions": [{"start": start, "end": 6}]}
     assert client.post("/disambiguate", json=invalid).status_code == 422
-    documents = [{"text": "<entity>Berlin</entity>"}, invalid]
+    documents = [marks.body("<entity>Berlin</entity>"), invalid]
     assert client.post("/disambiguate/batch", json={"documents": documents}).status_code == 422
 
 
@@ -108,7 +118,7 @@ def test_mentions_over_the_cap_are_counted_before_parsing(kb):
     assert r.status_code == 200
     bad, good = r.json()["results"]
     assert bad["error"]["status"] == 413
-    assert good["entities"][0]["disambiguatedURL"] == R + "Berlin"
+    assert good["entities"][0]["entity"] == R + "Berlin"
     at_cap = {"text": "Berlin y", "mentions": [*spans[:1], {"start": "x"}]}
     assert client.post("/disambiguate", json=at_cap).status_code == 422
 
@@ -119,23 +129,21 @@ def test_offsets_accept_literal_entity_tags_in_plain_text(kb):
     r = client.post("/disambiguate", json={"text": text, "mentions": [{"start": 10, "end": 16}]})
     assert r.status_code == 200
     (entity,) = r.json()["entities"]
-    assert (entity["namedEntity"], entity["start"]) == ("Berlin", 10)
-    assert entity["disambiguatedURL"] == R + "Berlin"
+    assert (entity["surface"], entity["start"], entity["end"]) == ("Berlin", 10, 16)
+    assert entity["entity"] == R + "Berlin"
 
 
 def test_single_routes_share_the_character_cap(kb):
     client = TestClient(create_app(kb, writable=False, limits=AnnotationEnv(batch_max_chars=30)))
     for text, status in [("x" * 30, 200), ("x" * 31, 413)]:
-        single = client.post("/disambiguate", json={"text": text})
-        legacy = client.post("/AGDISTIS", data={"text": text, "type": "agdistis"})
-        assert (single.status_code, legacy.status_code) == (status, status)
+        single = client.post("/disambiguate", json={"text": text, "mentions": []})
+        assert single.status_code == status
     assert "LINCE_BATCH_MAX_CHARS" in single.json()["detail"]
-    assert "LINCE_BATCH_MAX_CHARS" in legacy.json()["detail"]
 
 
 def test_batch_equals_single_requests_with_errors_in_place(kb):
     client = TestClient(create_app(kb, writable=False))
-    texts = [*TEXTS[:2], "<entity>open", TEXTS[2]]
+    texts = [*TEXTS[:2], BAD, TEXTS[2]]
     r = batch(client, texts)
     assert r.status_code == 200
     body = r.json()
@@ -144,11 +152,11 @@ def test_batch_equals_single_requests_with_errors_in_place(kb):
     assert [x["id"] for x in body["results"]] == ["0", "1", "2", "3"]
     assert body["results"][2] == {
         "id": "2",
-        "error": {"status": 400, "detail": "unclosed <entity> tag"},
+        "error": {"status": 400, "detail": "invalid mention offsets (0, 7) for text of length 6"},
     }
     want = singles(client, [t for k, t in enumerate(texts) if k != 2])
     assert [{k: v for k, v in x.items() if k != "id"} for x in ok] == want
-    assert ok[0]["entities"][1]["disambiguatedURL"] == R + "Berlin"
+    assert ok[0]["entities"][1]["entity"] == R + "Berlin"
     named = batch(client, TEXTS[:1], ids=["a/1"]).json()["results"]
     assert named[0]["id"] == "a/1"
 
@@ -205,14 +213,13 @@ def test_limits_from_the_environment(monkeypatch, kb):
 
 
 @pytest.mark.parametrize("rust", [False, True])
-def test_mention_limit_applies_to_single_legacy_and_batch(kb, monkeypatch, rust):
+def test_mention_limit_applies_to_single_and_batch(kb, monkeypatch, rust):
     monkeypatch.setenv("LINCE_MAX_MENTIONS", "1")
     engine = FakeRust() if rust else None
     with TestClient(create_app(kb, writable=False, batch_engine=engine)) as client:
-        single = client.post("/disambiguate", json={"text": TEXTS[0]})
-        legacy = client.post("/AGDISTIS", data={"text": TEXTS[0]})
+        single = client.post("/disambiguate", json=marks.body(TEXTS[0]))
         grouped = batch(client, [TEXTS[0], "<entity>Berlin</entity>"])
-    assert single.status_code == legacy.status_code == 413
+    assert single.status_code == 413
     assert "LINCE_MAX_MENTIONS" in single.json()["detail"]
     assert grouped.status_code == 200
     first, second = grouped.json()["results"]
@@ -228,7 +235,7 @@ def test_annotation_body_limit_runs_before_json_parsing(kb, monkeypatch):
         oversized = client.post(
             "/disambiguate", content=b"{" * 33, headers={"content-type": "application/json"}
         )
-        assert client.post("/disambiguate", json={"text": ""}).status_code == 200
+        assert client.post("/disambiguate", json={"text": "", "mentions": []}).status_code == 200
     assert oversized.status_code == 413
     assert "LINCE_MAX_REQUEST_BYTES" in oversized.json()["detail"]
 
@@ -293,9 +300,9 @@ def test_toy_project_rust_and_python_batches_equal_single_requests(toy, tmp_path
         "rust": TestClient(create_app(kb, disambiguator=dis, batch_engine=rust)),
         "python": TestClient(create_app(kb, disambiguator=dis)),
     }
-    texts = [*TEXTS, *REFRESH_TEXTS, "<entity>Santos</entity> venceu.", "<entity>"]
+    texts = [*TEXTS, *REFRESH_TEXTS, "<entity>Santos</entity> venceu.", BAD]
     for version in (0, 1):
-        want = _items(singles(apps["python"], [t for t in texts if t != "<entity>"]))
+        want = _items(singles(apps["python"], texts[:-1]))
         for name, client in apps.items():
             res = batch(client, texts).json()["results"]
             assert res[-1]["error"]["status"] == 400, name
@@ -373,7 +380,7 @@ def test_serve_card_uses_ranker_and_rust_batch(toy, monkeypatch, workers):
             str(workers),
         ]
     )
-    assert got and "santos" in got[0]["disambiguatedURL"].lower()
+    assert got and "santos" in got[0]["entity"].lower()
 
 
 def test_serve_card_rejects_conflicting_inputs(tmp_path, monkeypatch):
@@ -422,7 +429,7 @@ def test_a_failing_document_on_the_rust_path_does_not_fail_the_batch(kb):
     assert body["kb_version"] == 7
     res = body["results"]
     assert res[1] == {"id": "1", "error": {"status": 500, "detail": "engine fault"}}
-    assert [e["disambiguatedURL"] for e in res[0]["entities"]] == ["urn:x", "urn:x"]
+    assert [e["entity"] for e in res[0]["entities"]] == ["urn:x", "urn:x"]
     assert res[2]["entities"] == []
     assert fake.calls == [3, 1, 1, 1]  # the batch, then each document on the same engine
 
@@ -439,7 +446,7 @@ def test_an_engine_that_cannot_be_built(kb, caplog):
     fake = FakeRust(build_error="no artefacts")
     auto = TestClient(create_app(kb, writable=False, batch_engine=fake))
     res = batch(auto, TEXTS[:1]).json()["results"]
-    assert res[0]["entities"][1]["disambiguatedURL"] == R + "Berlin"  # the Python pool answered
+    assert res[0]["entities"][1]["entity"] == R + "Berlin"  # the Python pool answered
     assert "Python engine from now on (no artefacts)" in caplog.text
     forced = create_app(
         kb, writable=False, batch_engine=fake, limits=AnnotationEnv(batch_engine="rust")
@@ -460,7 +467,7 @@ def test_versioned_engine_builds_once_for_concurrent_callers(tmp_path):
     builds = []
     gate = threading.Event()
 
-    def build():
+    def build(_kb):
         builds.append(1)
         gate.wait(5)
         time.sleep(0.05)
@@ -476,19 +483,13 @@ def test_versioned_engine_builds_once_for_concurrent_callers(tmp_path):
     assert len(builds) == 1 and len(got) == 1
 
 
-def test_a_document_without_marks_or_mentions_gets_a_warning(kb):
+def test_no_mentions_is_an_empty_answer_and_nil_stays(kb):
     client = TestClient(create_app(kb, writable=False))
-    bare = client.post("/disambiguate", json={"text": "Berlin is big."}).json()
-    assert bare["entities"] == [] and "no <entity>…</entity> marks" in bare["warnings"][0]
     empty = client.post("/disambiguate", json={"text": "Berlin is big.", "mentions": []}).json()
     assert empty == {"kb_version": 0, "entities": []}
-    marked = client.post("/disambiguate", json={"text": "<entity>Berlin</entity>."}).json()
-    assert "warnings" not in marked
-    docs = [
-        {"text": "Berlin."},
-        {"text": "Berlin.", "mentions": []},
-        {"text": "<entity>Xyzzy Qwv</entity>"},
-    ]
+    docs = [{"text": "Berlin.", "mentions": []}, marks.body("<entity>Xyzzy Qwv</entity>")]
     results = client.post("/disambiguate/batch", json={"documents": docs}).json()["results"]
-    assert ["warnings" in r for r in results] == [True, False, False]
-    assert results[2]["entities"][0]["disambiguatedURL"] is None  # NIL stays in the answer
+    assert results[0] == {"id": "0", "kb_version": 0, "entities": []}
+    assert results[1]["entities"][0]["entity"] is None  # NIL stays in the answer
+    missing = {"documents": [{"text": "Berlin."}]}
+    assert client.post("/disambiguate/batch", json=missing).status_code == 422

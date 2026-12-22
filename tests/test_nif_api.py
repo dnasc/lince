@@ -59,7 +59,7 @@ def test_round_trip_keeps_offsets_and_links_like_the_json_route(kb, ctype):
     assert [TEXT[b:e] for b, e in spans] == ["Berlin", "Angela Merkel", "Xyzzy"]
     plain = {"text": TEXT, "mentions": [{"start": b, "end": e} for b, e in spans]}
     expected = client.post("/disambiguate", json=plain).json()["entities"]
-    links = [e["disambiguatedURL"] for e in expected]
+    links = [e["entity"] for e in expected]
     assert links[0] is not None and links[1] is not None and links[2] is None
 
     g = Graph().parse(data=response.text, format="turtle")
@@ -201,7 +201,10 @@ def test_nif_byte_cap_applies_before_parsing(kb):
     assert response.status_code == 413
     assert "LINCE_NIF_MAX_BYTES" in response.json()["detail"]
     # the JSON routes keep LINCE_MAX_REQUEST_BYTES
-    assert TestClient(over).post("/disambiguate", json={"text": TEXT * 10}).status_code == 200
+    assert (
+        TestClient(over).post("/disambiguate", json={"text": TEXT * 10, "mentions": []}).status_code
+        == 200
+    )
 
 
 def test_nif_byte_cap_reads_its_variable(monkeypatch):

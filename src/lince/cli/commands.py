@@ -256,12 +256,28 @@ def ingest(args) -> None:
     print(json.dumps(out, indent=1))
 
 
+def _disambiguate_request(arg: str):
+    """The request of ``lince disambiguate``: JSON as the argument, a file, or ``-`` for stdin."""
+    from pydantic import ValidationError
+
+    from lince.serving.schemas import DisambiguateIn
+
+    try:
+        raw = sys.stdin.read() if arg == "-" else arg
+        if arg != "-" and not arg.lstrip().startswith("{"):
+            raw = Path(arg).read_text(encoding="utf-8")
+        body = DisambiguateIn.model_validate_json(raw)
+        return body, Document.from_offsets(body.text, [(m.start, m.end) for m in body.mentions])
+    except (OSError, ValidationError, ValueError) as exc:
+        raise SystemExit(f"error: {exc}") from exc
+
+
 @kb_command
 def disambiguate(args) -> None:
-    text = sys.stdin.read() if args.text == "-" else args.text
-    doc = Document.from_annotated(text)
-    if not doc.mentions:
-        print("lince: no <entity>…</entity> marks in the text: nothing to link", file=sys.stderr)
+    from lince.serving.linking import entity
+    from lince.serving.schemas import request_order
+
+    body, doc = _disambiguate_request(args.request)
     kb = _kb(args, read_only=True)
     if args.project:
         kb.load_index()
@@ -269,26 +285,9 @@ def disambiguate(args) -> None:
     else:
         dis = Disambiguator(kb, _settings(args))
     results, trace = dis.run(doc)
-    print(
-        json.dumps(
-            {
-                "kb_version": trace.kb_version,
-                "entities": [
-                    {
-                        "surface": r.mention.surface,
-                        "start": r.mention.start,
-                        "uri": r.uri,
-                        "score": round(r.score, 6),
-                        "candidates": len(r.candidates),
-                    }
-                    for r in results
-                ],
-                "ms": round(trace.ms_candidates + trace.ms_graph + trace.ms_rank, 2),
-            },
-            indent=1,
-            ensure_ascii=False,
-        )
-    )
+    entities = request_order(body, [entity(r.mention, r.uri, r.score) for r in results])
+    out = {"kb_version": trace.kb_version, "entities": entities}
+    print(json.dumps(out, indent=1, ensure_ascii=False))
 
 
 @kb_command

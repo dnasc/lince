@@ -24,6 +24,71 @@ Alternative not taken: the token-suffix rule proposed for #271. It misses acrony
 Reopen if: testb under #274 (full config D, refitted prune model, two seeds) does not keep the
 model at or above the AGDISTIS rewrite, or the Rust port cannot match Python.
 
+## 2026-12-21: Annotation requests carry JSON offsets only; marks and `/AGDISTIS` are removed
+
+Status: active
+
+Decision (#270, the owner's): `/disambiguate`, each document of `/disambiguate/batch` and
+`lince disambiguate` take `{"text", "mentions": [{"start", "end"}]}`. `mentions` is required
+(`[]` is a document without mentions); offsets are zero-based code points with exclusive ends,
+nonempty, disjoint and within the text (`400` otherwise, per document in a batch); a mention with
+an unknown key is a schema error (`422`), so fields can be added to mentions later on purpose. An
+answer entity is `{"start", "end", "surface", "entity", "score"}` in the request's mention order,
+`entity: null` for NIL; `kb_version`, batch `id` and `error` are unchanged. The CLI takes the same
+JSON as an argument, a file or stdin and prints the same answer, so its own `uri`, `candidates`
+and `ms` keys are gone. Removed: `POST /AGDISTIS` (now
+`404`), `<entity>` parsing (`Document.from_annotated`, API and CLI), the no-marks warning and its
+`warnings` key, and the AGDISTIS wire names `namedEntity`, `offset` and `disambiguatedURL`. NIF
+and `/disambiguate/nif` stay.
+
+Why: two request forms meant two parsers, a warning for the form that silently linked nothing,
+and HTML or XML text that could not be sent with marks. Offsets carry the text once and are what
+NER models and spotters produce. The response keeps `surface` and both ends so an answer can be
+read without the request; `offset` (a length) and `disambiguatedURL` were AGDISTIS's names, kept
+only for its form API.
+
+Evidence: `tests/test_api.py::test_request_validation` (missing or null `mentions`, an unknown
+key, a missing or string offset, out of range, empty, overlapping) and `test_api_roundtrip` (the
+full answer for mentions out of text order, `/AGDISTIS` 404). Both engines answer the same in
+request order: `tests/test_single_rust.py::test_toy_project_single_routes_on_rust_equal_python`
+sends every document with its mentions reversed to the Rust and Python apps, before and after a
+delta. Tests still write mentions inline for readability; `tests/marks.py` converts them, and
+`src` has no parser (`git grep "<entity>" -- src` is empty). Breaking change: there is no
+compatibility path; clients send offsets.
+
+Reopen if: a client needs mentions in another unit (bytes, UTF-16, as NIF has), or optional
+per-mention fields (a type hint, a candidate list) are wanted: they go in the mention object.
+
+## 2026-12-21: A killed cross-fit leaves `prior/fold.active`; a writable open restores the full prior, a read-only open refuses
+
+Status: active
+
+Decision (#246): cross-fitting and the dev prior without the dev documents (#249) replace the KB's
+`pem` table with temporary priors. `prior.full_prior_after` writes `prior/fold.active` before the
+first one and, in `finally`, reloads `prior/prior.parquet` and deletes the marker. So an exception
+or `KeyboardInterrupt` always leaves the full prior. A killed process leaves the marker. The next
+writable `Project.kb` (`lince train`, refresh) restores the full prior and deletes the marker. A
+read-only open (`lince serve`, `lince annotate`, `lince evaluate`, experiments) raises
+`ProjectError` naming the marker, so nothing serves a temporary prior. `lince prior` does not
+restore first: it replaces `pem` and then deletes the marker. That makes it the way out when
+`prior.parquet` is gone, a case where every other writable open stops with an error naming
+`lince prior`.
+
+Evidence: the 2026-12-18 audit (Discussion #255, A3). An exception injected into feature
+extraction during cross-fitting left the fold prior persisted: two 0.5 entries for "Santos" became
+one 1.0 entry, also after reopening. `tests/test_crossfit_restore.py` pins the exception path
+(fold prior and dev prior), the killed-run refusal and restore, and the `lince prior` recovery
+without `prior.parquet`.
+
+Not taken: fold priors in a scratch table, or in a copy of the KB, so that `pem` is never
+replaced. The in-memory index reads `pem` by name through its own cursor (`MemIndex.build`), and
+a DuckDB transaction is not seen across cursors, so that path needs the index to take the table
+name. A copy of the 5 GB Wikidata5M KB per training run is too large.
+
+Reopen if: `MemIndex.build` can read a prior table by name (then fold priors move out of `pem`),
+or the read-only refusal blocks serving in practice (for example, a project copied while a
+training run was in flight).
+
 ## 2026-12-21: The Dev Kit integration is optional and lives outside the repo
 
 Status: active (supersedes the installation part of 2026-12-14 "Agent merges pass the Dev Kit merge
@@ -690,7 +755,7 @@ gives a different ordering.
 
 ## 2026-12-15: `/disambiguate` and `/AGDISTIS` run on the batch route's Rust engine
 
-Status: active
+Status: active for the engine choice; `/AGDISTIS` and the response field names superseded by 2026-12-21 "Annotation requests carry JSON offsets only; marks and `/AGDISTIS` are removed"
 
 Decision (#181): the single-document routes link through the same engine snapshot as
 `/disambiguate/batch` and NIF (`lince.serving.linking.Linker`), as a one-document
@@ -1147,7 +1212,7 @@ triple still states), or a source needs a mapping that ingest applies outside `k
 
 ## 2026-12-14: Annotation limits are checked before the costly parsing, on every route
 
-Status: active
+Status: active; the mentions of `/AGDISTIS` and of marks superseded by 2026-12-21 "Annotation requests carry JSON offsets only; marks and `/AGDISTIS` are removed"
 
 Refines the limits of 2026-12-10 (batch) and 2026-12-11 (bodies and mentions), #133.
 A `mentions` array longer than `LINCE_MAX_MENTIONS` is counted in a wrap validator of the request
@@ -1476,7 +1541,7 @@ before raising the default cap.
 
 ## 2026-12-10: `POST /disambiguate/batch` links a list of documents in one request, on the Rust engine when the profile allows it
 
-Status: active
+Status: active; the request schema, marks and `/AGDISTIS` superseded by 2026-12-21 "Annotation requests carry JSON offsets only; marks and `/AGDISTIS` are removed"
 
 Issue #70. Route and schema: `{"documents": [{"id"?, "text"}]}` in, `{"kb_version", "results"}`
 out. Results are positional (the k-th result is the k-th document); `id` is echoed as given,
@@ -2261,3 +2326,25 @@ threads under a 5 GB cap the DuckDB ingest runs out of memory and the Rust path 
 
 Reopen if: a KB built with `parser="rust"` differs from the DuckDB one, or the Rust path is to
 become the default (then `PARSE_NT`'s callers in deltas and `stage_triples` move too).
+
+## 2026-12-21: A request reads one published (graph, index) pair, pinned for its whole run
+
+Status: active
+
+The 2026-12-18 audit (Discussion #255, A7) found Python inference reporting an older KB version
+than its labels: `Disambiguator.run` took the graph once but candidate lookups read the live
+index, which a delta can replace in between. A one-worker HTTP run with batches of 128 returned
+4,608 entity results out of 298,112 with labels from a version newer than the one reported. The
+Rust wrapper had the same window: `VersionedEngine._make` recorded the graph and index, then the
+build read `kb.index` and `kb.graph` again, so a delta during a rebuild gave an engine on the new
+version labelled with the old one (`tests/test_pinned_state.py`, failing on `2fd0b29`).
+
+`KnowledgeBase` now keeps graph and index as one tuple, `_state`, swapped by a single assignment
+wherever a version is published (delta, follower replay, reload, compaction).
+`KnowledgeBase.pinned()` returns the KB's methods over one such pair; `Disambiguator.run`, a
+Python batch (`Linker.many`) and every Rust engine build (`VersionedEngine(kb, build)`, where
+`build` now takes the pinned KB) read only from it. SQL lookups without the in-memory index still
+read the committed tables, not a pinned version.
+
+Reopen if: serving without the in-memory index must also be version-consistent, or derived
+artefacts (dense, KGE, types) need to be pinned with the same pair (A5 covers mmap-backed ones).

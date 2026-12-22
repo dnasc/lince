@@ -20,18 +20,18 @@ import numpy as np
 from lince.corpus.aida import read_aida
 
 
-def annotate(doc) -> str:
-    out, pos = [], 0
+def annotate(doc) -> dict:
+    """The ``/disambiguate`` request of a corpus document (overlapping mentions dropped)."""
+    mentions, pos = [], 0
     for m in doc.mentions:
         if m.start < pos:
-            continue  # overlapping mention
-        out += [doc.text[pos : m.start], "<entity>", doc.text[m.start : m.end], "</entity>"]
+            continue
+        mentions.append({"start": m.start, "end": m.end})
         pos = m.end
-    out.append(doc.text[pos:])
-    return "".join(out)
+    return {"text": doc.text, "mentions": mentions}
 
 
-async def level(url: str, texts: list[str], conc: int) -> tuple[dict, list]:
+async def level(url: str, texts: list[dict], conc: int) -> tuple[dict, list]:
     sem = asyncio.Semaphore(conc)
     lat: list[float] = [0.0] * len(texts)
     answers: list = [None] * len(texts)
@@ -40,10 +40,10 @@ async def level(url: str, texts: list[str], conc: int) -> tuple[dict, list]:
         async def one(i: int) -> None:
             async with sem:
                 t = time.perf_counter()
-                r = await client.post(f"{url}/disambiguate", json={"text": texts[i]})
+                r = await client.post(f"{url}/disambiguate", json=texts[i])
                 lat[i] = (time.perf_counter() - t) * 1e3
                 r.raise_for_status()
-                answers[i] = [e["disambiguatedURL"] for e in r.json()["entities"]]
+                answers[i] = [e["entity"] for e in r.json()["entities"]]
 
         t0 = time.perf_counter()
         await asyncio.gather(*(one(i) for i in range(len(texts))))

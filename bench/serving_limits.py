@@ -38,11 +38,13 @@ def main() -> None:
         )
         divisor = 2**20 if sys.platform == "darwin" else 2**10
         with TestClient(app) as client:
-            warm = {"documents": [{"text": "<entity>Santos</entity>"}]}
+            warm = {"documents": [{"text": "Santos", "mentions": [{"start": 0, "end": 6}]}]}
             client.post("/disambiguate/batch", json=warm).raise_for_status()
             warm_peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / divisor
-            text = " ".join(["<entity>Santos</entity>"] * args.mentions)
-            response = client.post("/disambiguate/batch", json={"documents": [{"text": text}]})
+            text = " ".join(["Santos"] * args.mentions)
+            mentions = [{"start": 7 * k, "end": 7 * k + 6} for k in range(args.mentions)]
+            document = {"text": text, "mentions": mentions}
+            response = client.post("/disambiguate/batch", json={"documents": [document]})
             response.raise_for_status()
             item = response.json()["results"][0]
             peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / divisor

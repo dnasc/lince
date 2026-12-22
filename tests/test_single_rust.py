@@ -1,4 +1,4 @@
-"""/disambiguate and /AGDISTIS on the batch route's engine (#181): same answers as Python."""
+"""/disambiguate on the batch route's engine (#181): same answers as Python."""
 
 import shutil
 
@@ -7,16 +7,14 @@ from fastapi.testclient import TestClient
 
 from lince.core.env import AnnotationEnv
 from lince.serving.api import create_app, project_batch_engine
+from tests import marks
 from tests.test_batch_api import TEXTS, FakeRust, _items, kb, singles, toy  # noqa: F401
 from tests.test_kb import R
 
 
-def legacy(client, texts):
-    return [{"entities": client.post("/AGDISTIS", data={"text": t}).json()} for t in texts]
-
-
-def _round(rows):
-    return [[{**e, "score": round(e["score"], 6)} for e in r["entities"]] for r in rows]
+def reversed_mentions(marked: str) -> dict:
+    body = marks.body(marked)
+    return {**body, "mentions": body["mentions"][::-1]}
 
 
 def test_toy_project_single_routes_on_rust_equal_python(toy, tmp_path):  # noqa: F811
@@ -40,7 +38,11 @@ def test_toy_project_single_routes_on_rust_equal_python(toy, tmp_path):  # noqa:
         got = {name: _items(singles(c, texts)) for name, c in apps.items()}
         assert got["rust"] == got["python"], version
         assert {x["kb_version"] for x in got["rust"]} == {version}
-        assert _round(legacy(apps["rust"], texts)) == _round(legacy(apps["python"], texts))
+        backwards = [reversed_mentions(t) for t in texts]
+        got = {name: _items(singles(c, backwards)) for name, c in apps.items()}
+        assert got["rust"] == got["python"], version
+        first = got["rust"][0]["entities"]
+        assert [e["surface"] for e in first] == ["Berlin", "Angela Merkel"]
         if version == 0:
             (tmp_path / "delta.nt").write_text(DELTA, encoding="utf-8")
             store.apply_delta([tmp_path / "delta.nt"], refresher=proj.refresher())
@@ -58,34 +60,32 @@ def test_toy_project_single_routes_on_rust_equal_python(toy, tmp_path):  # noqa:
 def test_single_routes_use_the_engine_snapshot(kb):  # noqa: F811
     fake = FakeRust()
     client = TestClient(create_app(kb, writable=False, batch_engine=fake))
-    body = client.post("/disambiguate", json={"text": TEXTS[0]}).json()
+    body = client.post("/disambiguate", json=marks.body(TEXTS[0])).json()
     assert body["kb_version"] == 7
-    assert [e["disambiguatedURL"] for e in body["entities"]] == ["urn:x", "urn:x"]
-    assert client.post("/AGDISTIS", data={"text": TEXTS[0]}).json() == body["entities"]
-    assert client.post("/disambiguate", json={"text": TEXTS[2]}).json()["entities"] == []
-    assert fake.calls == [1, 1, 1]
+    assert [e["entity"] for e in body["entities"]] == ["urn:x", "urn:x"]
+    assert client.post("/disambiguate", json=marks.body(TEXTS[2])).json()["entities"] == []
+    assert fake.calls == [1, 1]
 
 
 def test_an_engine_fault_is_the_single_requests_500(kb):  # noqa: F811
     fake = FakeRust()
     app = create_app(kb, writable=False, batch_engine=fake)
     client = TestClient(app, raise_server_exceptions=False)
-    assert client.post("/disambiguate", json={"text": TEXTS[1]}).status_code == 500
-    assert client.post("/AGDISTIS", data={"text": TEXTS[1]}).status_code == 500
-    assert fake.calls == [1, 1]  # no Python retry: the batch route does not retry on Python
+    assert client.post("/disambiguate", json=marks.body(TEXTS[1])).status_code == 500
+    assert fake.calls == [1]  # no Python retry: the batch route does not retry on Python
 
 
 def test_single_routes_fall_back_like_the_batch_route(kb, caplog):  # noqa: F811
     fake = FakeRust(build_error="no artefacts")
     auto = TestClient(create_app(kb, writable=False, batch_engine=fake))
-    body = auto.post("/disambiguate", json={"text": TEXTS[0]}).json()
-    assert body["kb_version"] == 0 and body["entities"][1]["disambiguatedURL"] == R + "Berlin"
+    body = auto.post("/disambiguate", json=marks.body(TEXTS[0])).json()
+    assert body["kb_version"] == 0 and body["entities"][1]["entity"] == R + "Berlin"
     assert "Python engine from now on (no artefacts)" in caplog.text
     assert fake.calls == []
     forced = create_app(
         kb, writable=False, batch_engine=fake, limits=AnnotationEnv(batch_engine="rust")
     )
-    r = TestClient(forced).post("/disambiguate", json={"text": TEXTS[0]})
+    r = TestClient(forced).post("/disambiguate", json=marks.body(TEXTS[0]))
     assert r.status_code == 500 and "cannot be built: no artefacts" in r.json()["detail"]
 
 
@@ -101,7 +101,7 @@ def test_health_reports_the_engine_and_flips_when_a_build_fails_under_auto(kb): 
         "engine_fallback": None,
     }
     assert fake.calls == []  # the probe neither builds the engine nor annotates
-    client.post("/disambiguate", json={"text": TEXTS[0]})
+    client.post("/disambiguate", json=marks.body(TEXTS[0]))
     after = client.get("/health").json()
     assert (after["engine"], after["engine_fallback"]) == ("python", "artefact gone")
 
@@ -127,7 +127,7 @@ def test_a_ranker_missing_at_the_lazy_build_falls_back_under_auto(toy, tmp_path)
         root / proj.manifest.models["ranker"].path
     ).unlink()  # Python holds the model; the Rust build reads it
     client = TestClient(create_app(store, writable=False, disambiguator=dis, batch_engine=auto))
-    r = client.post("/disambiguate", json={"text": TEXTS[0]})
+    r = client.post("/disambiguate", json=marks.body(TEXTS[0]))
     assert r.status_code == 200 and r.json()["entities"]
     health = client.get("/health").json()
     assert health["engine"] == "python"
@@ -139,6 +139,6 @@ def test_a_ranker_missing_at_the_lazy_build_falls_back_under_auto(toy, tmp_path)
         batch_engine=rust,
         limits=AnnotationEnv(batch_engine="rust"),
     )
-    r = TestClient(forced).post("/disambiguate", json={"text": TEXTS[0]})
+    r = TestClient(forced).post("/disambiguate", json=marks.body(TEXTS[0]))
     assert r.status_code == 500 and "ranker.cbm" in r.json()["detail"]
     store.close()

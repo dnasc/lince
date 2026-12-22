@@ -6,10 +6,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from lince.core.document import Document
 from lince.index.candidates import Candidates
 from lince.kb.store import KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
+from tests import marks
 from tests.test_columns import DIM, _dense_dir
 from tests.test_kb import BASE, R, nt
 
@@ -47,7 +47,7 @@ def _retrieved(kb, dense, monkeypatch, **kw):
     seen = []
     monkeypatch.setattr(Candidates, "_add_dense", lambda self, d, labels, pm: seen.extend(labels))
     s = Settings(prior_k=5, common_entities=True, dense_path=dense, dense_k=2, **kw)
-    Disambiguator(kb, s)._candidates(Document.from_annotated(TEXT))
+    Disambiguator(kb, s)._candidates(marks.doc(TEXT))
     return sorted(seen)
 
 

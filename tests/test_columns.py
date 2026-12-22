@@ -9,12 +9,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from lince.core.document import Document, Mention
+from lince.core.document import Mention
 from lince.features.columns import ColumnResources
 from lince.features.registry import CHEAP_COLUMNS, SECOND_COLUMNS, feature_columns
 from lince.kb.store import KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings, check_model_card
 from lince.ranking.modelcard import load_ranker, load_second_ranker
+from tests import marks
 from tests.test_kb import BASE, nt
 
 DIM = 16
@@ -148,7 +149,7 @@ def _col(s, x, name):
 
 def test_every_group_in_registry_order_with_known_values(kb, art):
     s = _settings(art)
-    doc = Document.from_annotated(TEXT)
+    doc = marks.doc(TEXT)
     pairs, x = Disambiguator(kb, s).features(doc)
     assert x.shape == (len(pairs), len(feature_columns(s))) and np.isfinite(x).all()
     assert pairs == [(0, MERKEL), (1, BERLIN), (1, BERLIN_NH), (2, MERKEL)]
@@ -173,7 +174,7 @@ def test_every_group_in_registry_order_with_known_values(kb, art):
 
 
 def test_fast_graph_mode_gives_the_bfs_coherence(kb, art):
-    doc = Document.from_annotated(TEXT)
+    doc = marks.doc(TEXT)
     bfs = _settings(art)
     fast = dataclasses.replace(bfs, graph_mode="fast")
     _, xb = Disambiguator(kb, bfs).features(doc)
@@ -237,7 +238,7 @@ def ranked(art, tmp_path_factory):
 
 
 def test_ranker_with_pruning_and_second_pass(kb, ranked):
-    doc = Document.from_annotated(TEXT)
+    doc = marks.doc(TEXT)
     d = Disambiguator(kb, ranked)
     results, _ = d.run(doc)
     # prune_k=1 cut Berlin to one candidate; the borrowed coref candidate of "Merkel" survives
@@ -321,14 +322,14 @@ def test_second_pass_team_agreement(kb, art):
 def test_candidate_memos_are_bounded(kb):
     d = Disambiguator(kb, Settings(dense_path=None, partial_names_k=0))
     d._memo.update({("stale", i): [] for i in range(200_001)})
-    d._candidates(Document.from_annotated("<entity>Berlin</entity>"))
+    d._candidates(marks.doc("<entity>Berlin</entity>"))
     assert len(d._memo) < 10 and all(k[0] != "stale" for k in d._memo)
 
 
 def test_dense_pool_cache_is_bounded(kb, art):
     d = Disambiguator(kb, Settings(dense_path=art["dense"], dense_k=2))
     d._pool_cache.update({("stale", i): np.zeros(0) for i in range(50_000)})
-    d._candidates(Document.from_annotated("<entity>Berlin</entity>"))
+    d._candidates(marks.doc("<entity>Berlin</entity>"))
     assert len(d._pool_cache) == 1
 
 

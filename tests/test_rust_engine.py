@@ -19,6 +19,7 @@ from lince.engines import rust as rust_glue
 from lince.engines.rust import make_engine, model_json
 from lince.kb.store import LABEL
 from lince.ranking.disambiguate import Disambiguator, Settings
+from tests import marks
 from tests.kb_lock import refuse
 from tests.test_memindex import WORDS, make_kb
 from tests.tolerances import D_TOL, FLOAT_TOL
@@ -572,7 +573,7 @@ def test_candidates_match_python_through_deltas(tmp_path):
 
     kb, triples, rng = make_kb(tmp_path)
     kb.load_index(cache=None)
-    ve = VersionedEngine(kb, lambda: make_engine(kb, prior_k=30))
+    ve = VersionedEngine(kb, lambda pinned: make_engine(pinned, prior_k=30))
     texts = [
         "Berlin and New York met Saint Louis in Lake City, Paris rivers",
         "Zeta Berlin Hampshire; New Yorks; Nova City River; Saint Zeta; berlin's",
@@ -650,7 +651,7 @@ def _toy_rust(tmp_path, read_only):
     kb = proj.kb(read_only=read_only)
     dis = proj.disambiguator(kb, "fast")
     dis.warm()
-    ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, settings, None))
+    ve = VersionedEngine(kb, lambda pinned: make_rust_engine(proj, pinned, settings, None))
     from tests.test_incremental_refresh import DELTA
 
     (tmp_path / "delta.nt").write_text(DELTA, encoding="utf-8")
@@ -660,7 +661,7 @@ def _toy_rust(tmp_path, read_only):
 def _same_as_python(eng, dis):
     from lince.engines.rust import annotate_args
 
-    docs = [Document.from_annotated(t) for t in REFRESH_TEXTS]
+    docs = [marks.doc(t) for t in REFRESH_TEXTS]
     rust = [
         [(eng.uri(e) if e >= 0 else None, round(s, 6)) for e, s in r]
         for r in eng.annotate_batch([annotate_args(d) for d in docs], 1)
@@ -751,11 +752,11 @@ def test_team_flags_agree_for_entities_added_by_a_delta(tmp_path):
     np.save(team / "flags.npy", flags)
     settings = _team_ranker(proj, proj.settings("fast"), team)
     dis = Disambiguator(kb, settings)
-    ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, settings, None))
+    ve = VersionedEngine(kb, lambda pinned: make_rust_engine(proj, pinned, settings, None))
     res = kb.apply_delta([tmp_path / "delta.nt"], refresher=proj.refresher())
     assert res["refresh"]["mode"] == "incremental"
     assert min(kb.ids([REFRESH_CLUB, REFRESH_ATHLETE]).values()) >= len(flags)
-    docs = [Document.from_annotated(t) for t in REFRESH_TEXTS]
+    docs = [marks.doc(t) for t in REFRESH_TEXTS]
     eng = ve.get()
     rust = [
         [(eng.uri(e) if e >= 0 else None, round(s, 6)) for e, s in r]

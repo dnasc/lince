@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import glob
 import json
+import shutil
+import tempfile
 import time
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -252,3 +257,21 @@ def load_coarse_types(c: duckdb.DuckDBPyConnection, parquet: str | Path, prefix:
         JOIN entities e ON e.uri = {sql_str(prefix)} || t.qid
         WHERE t.coarse IN ('PER', 'LOC', 'ORG', 'MISC') GROUP BY e.id""")  # noqa: S608 (constants and sql_str literals)
     return dict(c.execute("SELECT coarse, count(*) FROM coarse GROUP BY ALL").fetchall())
+
+
+@contextlib.contextmanager
+def rust_staged(kb_path: str, files: Sequence[str | Path]) -> Iterator[str]:
+    """SELECT (s, p, o, is_lit) over ``files`` staged to Parquet by ``nt_stream`` beside the KB."""
+    from lince.kb.nt_stream import write_parquet
+
+    where, prefix = None, ".nt-stage-"
+    if kb_path != ":memory:":
+        where, prefix = Path(kb_path).parent, f".{Path(kb_path).name}.nt-stage-"
+        # Left by a killed ingest of this KB (several GB for a full dump); DuckDB's write
+        # lock on the KB file means no live ingest owns them.
+        for stale in where.glob(glob.escape(prefix) + "*"):
+            shutil.rmtree(stale, ignore_errors=True)
+    with tempfile.TemporaryDirectory(dir=where, prefix=prefix) as tmp:
+        staged = Path(tmp) / "triples.parquet"
+        write_parquet(files, staged)
+        yield f"SELECT s, p, o, is_lit FROM read_parquet({sql_str(staged.as_posix())})"  # noqa: S608 (sql_str literal)

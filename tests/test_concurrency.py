@@ -3,8 +3,8 @@
 import random
 from concurrent.futures import ThreadPoolExecutor
 
-from lince.core.document import Document
 from lince.ranking.disambiguate import Disambiguator, Settings
+from tests import marks
 from tests.test_kb import LABEL as LABEL_P
 from tests.test_kb import R, nt
 from tests.test_memindex import WORDS, make_kb
@@ -23,7 +23,7 @@ def docs(n=200, seed=1):
 
 
 def answers(dis, text):
-    results, _ = dis.run(Document.from_annotated(text))
+    results, _ = dis.run(marks.doc(text))
     return [(r.mention.surface, r.uri, round(r.score, 9)) for r in results]
 
 

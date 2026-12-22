@@ -3,7 +3,7 @@
     lince build config.yaml        # KB, descriptions, dense vectors, types, FastRP, graph aux
     lince prior  DIR corpus.jsonl  # p(e|m) from aliases + an annotated corpus
     lince train  DIR train.jsonl --dev dev.jsonl
-    lince disambiguate --project DIR --profile fast "<entity>Santos</entity> ..."
+    lince disambiguate --project DIR --profile fast request.json  # {"text", "mentions"}
 
 Layout of a project directory::
 
@@ -31,6 +31,7 @@ from lince.kb.schema import ALT, Config
 from lince.kb.store import KnowledgeBase
 from lince.project.config import ConfigError, ProjectConfig
 from lince.project.manifest import Manifest, ManifestError, RefreshEntry
+from lince.project.prior import FOLD_PRIOR_MARKER, restore_full_prior
 from lince.project.sources import kb_config
 
 PROFILE_NAMES = ("classic", "fast", "quality")
@@ -101,15 +102,40 @@ class Project:
         load_index: bool = True,
         mmap: bool = False,
         lock_timeout: float = 0.0,
+        *,
+        restore_prior: bool = True,
     ) -> KnowledgeBase:
         kb = patches.attach(
             KnowledgeBase(
                 self.kb_path, self.kb_config(), read_only=read_only, lock_timeout=lock_timeout
             )
         )
+        if restore_prior and (self.path("prior") / FOLD_PRIOR_MARKER).exists():
+            try:
+                self._restore_prior(kb, read_only)
+            except BaseException:
+                kb.close()
+                raise
         if load_index:
             kb.load_index(mmap=mmap)
         return kb
+
+    def _restore_prior(self, kb: KnowledgeBase, read_only: bool) -> None:
+        marker = self.path("prior") / FOLD_PRIOR_MARKER
+        if read_only:
+            raise ProjectError(
+                f"{marker} exists: a training run stopped while a temporary fold prior was in the "
+                "KB. Open the project writable (lince train or lince prior) to restore the full "
+                "prior"
+            )
+        try:
+            restore_full_prior(kb, self.path("prior"))
+        except Exception as exc:
+            raise ProjectError(
+                f"{marker} exists and the full prior could not be restored from "
+                f"{self.path('prior') / 'prior.parquet'} ({exc}); rebuild it with "
+                f"lince prior {self.root} CORPUS..."
+            ) from exc
 
     def has(self, name: str) -> bool:
         a = self.manifest.artefacts.get(name)
