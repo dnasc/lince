@@ -30,6 +30,33 @@ back to Python under `LINCE_BATCH_ENGINE=auto`, or fails under `rust`, until it 
 Reopen if: servers reload models while running, or long-lived servers routinely outlast two
 retrainings; either calls for reference counting or an explicit `lince gc`.
 
+## 2026-12-21: `lince train` reads the prior's sources and stops when one is missing or changed
+
+Status: active
+
+Decision (#249): to keep held-out labels out of every prior a training run measures with,
+`lince train` must know which documents built the prior. It reads every source the manifest
+records (`prior.sources`: absolute path and sha256) and matches documents by content
+(`lince.project.corpora.doc_key`). A source whose sha256 equals the training or dev file's is
+taken from that file. Any other source that is missing, or whose fingerprint changed, stops
+training with a `ProjectError` naming `lince prior DIR CORPUS...` as the recovery. This holds for
+sources unrelated to the training corpus too, and for projects moved to another directory or
+machine, because paths are absolute.
+
+Evidence: the 2026-12-18 audit (Discussion #255, A6). With the automatic split, the eight held-out
+mentions scored 100% because their own labels were in the prior, and 0 of 8 had a candidate
+without them. A file fingerprint missed a subset of the prior corpus, so cross-fitting turned off.
+`tests/test_training_leakage.py` pins the fixed behaviour. Before, a missing or changed source
+was read only when cross-fitting (the train file's fingerprint matched), and a missing one failed
+there with a bare file error.
+
+Cost: every training run reads and hashes each prior source once more. A run with dev documents
+in the prior also builds one more prior per feature stage (prune and ranker).
+
+Reopen if: the manifest stores per-document keys at `lince prior` time, so training no longer
+needs the source files; or projects are expected to move between machines, which would call for
+paths relative to the project.
+
 ## 2026-12-17: ReFinED's prior is worth at most about 0.7 points of config D's testb over a Wikipedia one
 
 Status: active
