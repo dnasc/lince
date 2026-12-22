@@ -256,7 +256,37 @@ def bfs_subgraph(
 ) -> Subgraph:
     """The document subgraph: the seeds expanded breadth-first to ``max_depth`` along out-edges,
     skipping nodes with more than ``max_out_degree`` out-edges."""
-    raise NotImplementedError("#281: clean-room implementation pending")
+    seeds = np.asarray(seeds, dtype=np.int64)
+    _, first = np.unique(seeds, return_index=True)
+    frontier = seeds[np.sort(first)]
+    parts, levels = [frontier], [np.zeros(len(frontier), dtype=np.int8)]
+    seen = np.sort(frontier)
+    edge_src, edge_dst = [], []
+    for depth in range(max_depth):
+        if not len(frontier):
+            break
+        src, dst = g.out_edges(frontier)
+        if max_out_degree is not None and len(src):
+            _, inv, counts = np.unique(src, return_inverse=True, return_counts=True)
+            keep = counts[inv] <= max_out_degree
+            src, dst = src[keep], dst[keep]
+        edge_src.append(src)
+        edge_dst.append(dst)
+        fresh = dst[~np.isin(dst, seen)]
+        _, first = np.unique(fresh, return_index=True)
+        frontier = fresh[np.sort(first)]
+        parts.append(frontier)
+        levels.append(np.full(len(frontier), depth + 1, dtype=np.int8))
+        seen = np.union1d(seen, frontier)
+    nodes = np.concatenate(parts)
+    level = np.concatenate(levels)
+    order = np.argsort(nodes, kind="stable")
+    sorted_nodes = nodes[order]
+    src = np.concatenate(edge_src) if edge_src else _EMPTY
+    dst = np.concatenate(edge_dst) if edge_dst else _EMPTY
+    ls = order[np.searchsorted(sorted_nodes, src)]
+    ld = order[np.searchsorted(sorted_nodes, dst)]
+    return Subgraph(nodes, level, build_csr(ls, ld, len(nodes)))
 
 
 def hits(
@@ -266,14 +296,53 @@ def hits(
     w_hub: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """(authority, hub) after ``iterations`` HITS updates on ``adj``."""
-    raise NotImplementedError("#281: clean-room implementation pending")
+    n = adj.shape[0]
+    a_out = adj.tocsr()
+    a_out.sort_indices()
+    a_in = adj.T.tocsr()
+    a_in.sort_indices()
+    auth, hub = np.ones(n), np.ones(n)
+    for _ in range(iterations):
+        new_auth = a_in @ hub
+        new_hub = a_out @ auth
+        if w_auth is not None:
+            new_auth = w_auth * new_auth
+        if w_hub is not None:
+            new_hub = w_hub * new_hub
+        auth, hub = _l1(new_auth), _l1(new_hub)
+    return auth, hub
+
+
+def _l1(x: np.ndarray) -> np.ndarray:
+    total = x.sum()
+    return x / total if total != 0 else x
 
 
 def pagerank(
     adj: sp.csr_matrix, max_iterations: int = 50, threshold: float = 0.1, damping: float = 0.85
 ) -> np.ndarray:
     """PageRank of the nodes of ``adj``."""
-    raise NotImplementedError("#281: clean-room implementation pending")
+    n = adj.shape[0]
+    if n == 0:
+        return np.empty(0)
+    a_out = adj.tocsr()
+    outdeg = np.diff(a_out.indptr)
+    dangling = outdeg == 0
+    # The reciprocal out-degree is rounded through float32: the baseline depends on those bits.
+    r = np.zeros(n)
+    r[~dangling] = (np.float32(1) / outdeg[~dangling].astype(np.float32)).astype(np.float64)
+    a_in = adj.T.tocsr()
+    a_in.sort_indices()
+    pr = np.full(n, 1.0 / n)
+    jump = (1 - damping) / n
+    for _ in range(max_iterations):
+        w = pr[dangling].sum() / n
+        new = damping * (a_in @ (pr * r) + w) + jump
+        dist = np.abs(pr - new).sum()
+        pr = new / new.sum()
+        if dist <= threshold:
+            break
+    return pr
 
 
 def global_pagerank(
