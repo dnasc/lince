@@ -207,7 +207,7 @@ def open_engine(
         try:
             from lince.engines.rust import VersionedEngine
 
-            build = lambda: make_rust_engine(proj, kb, settings, model_dir)  # noqa: E731
+            build = lambda pinned: make_rust_engine(proj, pinned, settings, model_dir)  # noqa: E731
             return RustEngine(VersionedEngine(kb, build), threads)
         except ValueError as exc:
             if engine == "rust":

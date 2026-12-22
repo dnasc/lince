@@ -189,7 +189,7 @@ def test_rebuilt_engine_serves_refreshed_rows(setup):
     from lince.engines.rust import VersionedEngine
 
     kb, s, model_dir = setup
-    ve = VersionedEngine(kb, lambda: engine(kb, s, model_dir))
+    ve = VersionedEngine(kb, lambda pinned: engine(pinned, s, model_dir))
     eng0 = ve.get()
     before = compare(kb, s, eng0)
     n = kb.graph.n
@@ -231,7 +231,7 @@ def test_a_held_snapshot_keeps_its_values_while_files_are_rewritten(
     kge = tmp_path / "kge"
     shutil.copytree(s.kge_path, kge)
     s = dataclasses.replace(s, kge_path=kge)
-    ve = VersionedEngine(kb, lambda: engine(kb, s, model_dir))
+    ve = VersionedEngine(kb, lambda pinned: engine(pinned, s, model_dir))
     try:
         _, held = ve.snapshot()
         args = annotate_args(marks.doc(TEXTS[1]))

@@ -61,18 +61,18 @@ class Linker:
 
     def many(self, docs: list[Document]) -> tuple[int, list[list[dict] | Exception]]:
         """The Rust engine's snapshot (one ``annotate_batch`` call on its rayon pool), or one
-        pinned graph version for the Python ``Disambiguator`` on the shared thread pool
-        (sequential under ``serialize`` or without the in-memory index)."""
+        pinned KB version (graph and index) for the Python ``Disambiguator`` on the shared thread
+        pool (sequential under ``serialize`` or without the in-memory index)."""
         if docs:
             got = self._many_rust(docs)
             if got is not None:
                 return got
         self.kb.refresh()
-        g = self.kb.graph
+        kb = self.kb.pinned()
 
         def one(doc: Document) -> list[dict] | Exception:
             try:
-                results, _ = self.dis.run(doc, g)
+                results, _ = self.dis.run(doc, kb)
             except Exception as exc:  # one document must not fail the batch
                 log.exception("batch document %s", doc.id)
                 return exc
@@ -80,9 +80,9 @@ class Linker:
 
         # without the in-memory index lookups run SQL on the one DuckDB connection, which
         # refuses concurrent calls
-        if self.sequential or self.kb.index is None or len(docs) < 2:
-            return g.version, [one(d) for d in docs]
-        return g.version, list(self.pool.map(one, docs))
+        if self.sequential or kb.index is None or len(docs) < 2:
+            return kb.version, [one(d) for d in docs]
+        return kb.version, list(self.pool.map(one, docs))
 
     def _many_rust(self, docs: list[Document]) -> tuple[int, list[list[dict] | Exception]] | None:
         """A failing batch is retried one document at a time on the same engine, so only the

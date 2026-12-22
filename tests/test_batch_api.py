@@ -467,7 +467,7 @@ def test_versioned_engine_builds_once_for_concurrent_callers(tmp_path):
     builds = []
     gate = threading.Event()
 
-    def build():
+    def build(_kb):
         builds.append(1)
         gate.wait(5)
         time.sleep(0.05)

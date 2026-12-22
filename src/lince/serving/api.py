@@ -325,7 +325,7 @@ def project_batch_engine(
             raise ProjectError(f"LINCE_BATCH_ENGINE=rust is not possible: {why}")
         log.warning("annotation routes: Python engine (%s)", why)
         return None
-    build = lambda: make_rust_engine(proj, kb, settings, model_dir)  # noqa: E731
+    build = lambda pinned: make_rust_engine(proj, pinned, settings, model_dir)  # noqa: E731
     return RustEngine(VersionedEngine(kb, build, lazy=True), limits.threads())
 
 

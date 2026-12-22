@@ -25,7 +25,9 @@ def _worker(proj, mmap):
     kb = proj.kb(read_only=True, mmap=mmap)
     dis = proj.disambiguator(kb, "fast")
     dis.warm()
-    ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, proj.settings("fast"), None))
+    ve = VersionedEngine(
+        kb, lambda pinned: make_rust_engine(proj, pinned, proj.settings("fast"), None)
+    )
     ve.get()
     kb.follow()
     return kb, dis, ve

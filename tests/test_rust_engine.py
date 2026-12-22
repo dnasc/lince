@@ -573,7 +573,7 @@ def test_candidates_match_python_through_deltas(tmp_path):
 
     kb, triples, rng = make_kb(tmp_path)
     kb.load_index(cache=None)
-    ve = VersionedEngine(kb, lambda: make_engine(kb, prior_k=30))
+    ve = VersionedEngine(kb, lambda pinned: make_engine(pinned, prior_k=30))
     texts = [
         "Berlin and New York met Saint Louis in Lake City, Paris rivers",
         "Zeta Berlin Hampshire; New Yorks; Nova City River; Saint Zeta; berlin's",
@@ -651,7 +651,7 @@ def _toy_rust(tmp_path, read_only):
     kb = proj.kb(read_only=read_only)
     dis = proj.disambiguator(kb, "fast")
     dis.warm()
-    ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, settings, None))
+    ve = VersionedEngine(kb, lambda pinned: make_rust_engine(proj, pinned, settings, None))
     from tests.test_incremental_refresh import DELTA
 
     (tmp_path / "delta.nt").write_text(DELTA, encoding="utf-8")
@@ -752,7 +752,7 @@ def test_team_flags_agree_for_entities_added_by_a_delta(tmp_path):
     np.save(team / "flags.npy", flags)
     settings = _team_ranker(proj, proj.settings("fast"), team)
     dis = Disambiguator(kb, settings)
-    ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, settings, None))
+    ve = VersionedEngine(kb, lambda pinned: make_rust_engine(proj, pinned, settings, None))
     res = kb.apply_delta([tmp_path / "delta.nt"], refresher=proj.refresher())
     assert res["refresh"]["mode"] == "incremental"
     assert min(kb.ids([REFRESH_CLUB, REFRESH_ATHLETE]).values()) >= len(flags)

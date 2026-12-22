@@ -224,7 +224,9 @@ def delta(root: Path, params: Parameters, *, components: bool = False) -> dict:
     results = []
     try:
         engine = VersionedEngine(
-            kb, lambda: make_rust_engine(proj, kb, proj.settings("fast"), None), lazy=True
+            kb,
+            lambda pinned: make_rust_engine(proj, pinned, proj.settings("fast"), None),
+            lazy=True,
         )
         then = time.perf_counter()
         engine.get()
