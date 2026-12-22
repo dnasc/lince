@@ -272,6 +272,8 @@ def config_hash(cfg: ProjectConfig) -> str:
         del c["artefacts"]["team"]
     if c["train"]["dense_gate"] == TrainConfig.model_fields["dense_gate"].default:
         del c["train"]["dense_gate"]
+    if not c["train"]["coref"]:
+        del c["train"]["coref"]
     if not cfg.kb.alt_labels_from_redirects:
         del c["kb"]["alt_labels_from_redirects"]
     return hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()

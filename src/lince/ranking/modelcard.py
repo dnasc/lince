@@ -217,6 +217,15 @@ def _sha256(path: str | None) -> str | None:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest() if path else None
 
 
+def _check_pair(card: dict, settings: Settings, ignore: tuple[str, ...]) -> tuple[str, ...]:
+    """A bundle's pair model moves with the project, so its hash binds, not its path."""
+    if not card.get("pair_model_sha256"):
+        return ignore
+    if _sha256(settings.coref_model_path) != card["pair_model_sha256"]:
+        raise ValueError("pairwise coreference model differs from the one used in training")
+    return (*ignore, "coref_model_path")
+
+
 def check_model_card(
     model_path: str, features: tuple[str, ...], settings: Settings, ignore: tuple[str, ...] = ()
 ) -> dict:
@@ -235,12 +244,7 @@ def check_model_card(
     fields, old = Settings.__dataclass_fields__, card["settings"]  # old cards lack newer flags
     was = {k: old.get(k, fields[k].default) for k in MODEL_BOUND_SETTINGS}
     was = {k: tuple(v) if isinstance(v, list) else v for k, v in was.items()}  # JSON lists
-    if card.get(
-        "pair_model_sha256"
-    ):  # a bundle's pair model moves with the project: its hash binds
-        ignore = (*ignore, "coref_model_path")
-        if _sha256(settings.coref_model_path) != card["pair_model_sha256"]:
-            raise ValueError("pairwise coreference model differs from the one used in training")
+    ignore = _check_pair(card, settings, ignore)
     if "team_path" not in ignore and check_team_rule(card, settings.team_path):
         ignore = (*ignore, "team_path")
     found = card_root(card_file, old)
@@ -252,16 +256,8 @@ def check_model_card(
     }
     if diff:
         raise ValueError(f"settings differ from training (card, now): {diff}")
-    if card.get("prune_model_sha256") or settings.prune_model_path:
-        import hashlib
-
-        now = (
-            hashlib.sha256(Path(settings.prune_model_path).read_bytes()).hexdigest()
-            if settings.prune_model_path
-            else None
-        )
-        if card.get("prune_model_sha256") != now:
-            raise ValueError("stage-1 pruning model differs from the one used in training")
+    if card.get("prune_model_sha256") != _sha256(settings.prune_model_path):
+        raise ValueError("stage-1 pruning model differs from the one used in training")
     if bool(card.get("kge")) != bool(settings.kge_path):
         raise ValueError(
             f"model trained {'with' if card.get('kge') else 'without'} graph embeddings (kge_path)"

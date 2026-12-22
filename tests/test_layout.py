@@ -47,7 +47,6 @@ FUNCTION_EXCEPTIONS = {
     "src/lince/kb/versions.py:record_touched": 52,
     "src/lince/project/training.py:_Trainer.ranker": 53,
     "src/lince/ranking/disambiguate.py:Disambiguator._run": 108,
-    "src/lince/ranking/modelcard.py:check_model_card": 54,
     "src/lince/serving/api.py:app_from_env": 58,
 }
 
