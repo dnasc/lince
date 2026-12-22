@@ -1,0 +1,28 @@
+name: norm_lince
+description: >
+  Issue #271, step 2: lince's own mention normalisation (mention_norm lince, src/lince/core/mention.py:
+  NFKC labels, exact matches on the folded key, Kondrak's n-gram similarity over folded forms, a
+  possessive retry; no corporate-affix strip, no re-casing) against the inherited AGDISTIS steps, on
+  config D with the pairwise coreference model (#274), which now does name expansion. The stage-1
+  prune model is bound to the normalisation, so the choice is made without it: base_noprune against
+  lince. base is config D with coref as shipped, with its prune model, for reference.
+  Rule, fixed before the run (owner, 2026-12-21): lince becomes the default if its mean testa over
+  seeds 0 and 1 is at least base_noprune - 0.10 and its candidate recall at least base_noprune
+  recall - 0.05; it is called an improvement only at +0.20 or more. Select-only.
+kb: data/kb/wd5m.duckdb
+wikidata: true
+base:
+  card: data/kb/ranker_combo_D_s0.cbm
+  settings: {heuristic_expansion: false, coref: true, coref_links: model, coref_model_path: data/kb/coref_pair.cbm, coref_threshold: 0.35, prune_model_path: data/kb/prune_potion_coref.cbm}
+variants:
+  - name: base_noprune
+    settings: {prune_model_path: null}
+  - name: lince
+    settings: {prune_model_path: null, mention_norm: lince}
+seeds: [0, 1]
+splits:
+  train: train
+  select: testa
+  report: [testb, kore50, reuters128]
+catboost: {iterations: 1500, depth: 6, learning_rate: 0.05, loss: YetiRank, od_wait: 100, threads: 8}
+tag_dropout: 0.3
