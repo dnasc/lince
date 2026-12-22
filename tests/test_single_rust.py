@@ -123,7 +123,9 @@ def test_a_ranker_missing_at_the_lazy_build_falls_back_under_auto(toy, tmp_path)
     auto = project_batch_engine(proj, store, "fast", dis.s, AnnotationEnv(batch_engine="auto"))
     rust = project_batch_engine(proj, store, "fast", dis.s, AnnotationEnv(batch_engine="rust"))
     dis.warm()
-    (root / "models" / "ranker.cbm").unlink()  # Python holds the model; the Rust build reads it
+    (
+        root / proj.manifest.models["ranker"].path
+    ).unlink()  # Python holds the model; the Rust build reads it
     client = TestClient(create_app(store, writable=False, disambiguator=dis, batch_engine=auto))
     r = client.post("/disambiguate", json={"text": TEXTS[0]})
     assert r.status_code == 200 and r.json()["entities"]
