@@ -108,6 +108,9 @@ def rust_blockers(settings) -> list[str]:
     for f in ("coref", "second_pass", "drop_features", "acronym", "stem_fallback"):
         if getattr(s, f):
             why.append(f"{f} is set")
+    for f in ("affix_clean", "label_preprocess"):
+        if not getattr(s, f):
+            why.append(f"{f} is off (the ablation runs in Python only)")
     if s.prune_max is not None:
         why.append("adaptive pruning (prune_max) runs in Python only")
     if s.partial_names_k:

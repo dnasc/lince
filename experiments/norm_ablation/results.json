@@ -1,0 +1,400 @@
+{
+ "experiment": "norm_ablation",
+ "description": "Issue #271, step 1: what each inherited mention-normalisation step contributes to config D. Each variant switches one step off and retrains: heuristic_expansion (a mention contained in a longer earlier mention takes that mention's label), affix_clean (strip a fixed list of English corporate suffixes), label_preprocess (re-case, drop \"#,.\", \"_\"/\"-\" to space, camelCase split, on the mention and on candidate labels before the exact/fuzzy comparison), the fuzzy pass (threshold above 1, so only exact label matches count) and all three steps at once. Select-only: no variant is chosen here; the table feeds the design of our own normalisation. All variants run without the stage-1 prune model.\n",
+ "corpora": [
+  "testa"
+ ],
+ "ood": null,
+ "catboost": {
+  "iterations": 1500,
+  "depth": 6,
+  "learning_rate": 0.05,
+  "loss": "YetiRank",
+  "od_wait": 100,
+  "threads": 8
+ },
+ "tag_dropout": 0.3,
+ "base_settings_changed_by_variant": {
+  "no_expansion": {
+   "heuristic_expansion": false
+  },
+  "no_affix": {
+   "affix_clean": false
+  },
+  "no_preprocess": {
+   "label_preprocess": false
+  },
+  "no_fuzzy": {
+   "threshold_trigram": 1.01
+  },
+  "none": {
+   "heuristic_expansion": false,
+   "affix_clean": false,
+   "label_preprocess": false
+  }
+ },
+ "variants": [
+  {
+   "name": "base",
+   "ops": [],
+   "n_features": 52,
+   "removed": [],
+   "added": [],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "base",
+     "seed": 0,
+     "n_features": 52,
+     "train_rows": 408468,
+     "best_iteration": 359,
+     "early_stop_acc_given_gold": 0.9252,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4300,
+       "acc": 0.9158679446219382,
+       "recall": 0.9910543130990416
+      }
+     },
+     "seconds": 48.8
+    },
+    {
+     "variant": "base",
+     "seed": 1,
+     "n_features": 52,
+     "train_rows": 408468,
+     "best_iteration": 619,
+     "early_stop_acc_given_gold": 0.9291,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4311,
+       "acc": 0.9182108626198083,
+       "recall": 0.9910543130990416
+      }
+     },
+     "seconds": 70.1
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 91.70394036208734,
+     "sd": 0.16566932040579707,
+     "delta": 0.0
+    }
+   },
+   "recall": {
+    "testa": 99.10543130990416
+   },
+   "best_iteration_mean": 489.0
+  },
+  {
+   "name": "no_expansion",
+   "ops": [],
+   "n_features": 52,
+   "removed": [],
+   "added": [],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "no_expansion",
+     "seed": 0,
+     "n_features": 52,
+     "train_rows": 416727,
+     "best_iteration": 614,
+     "early_stop_acc_given_gold": 0.9261,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4279,
+       "acc": 0.911395101171459,
+       "recall": 0.9857294994675186
+      }
+     },
+     "seconds": 68.2
+    },
+    {
+     "variant": "no_expansion",
+     "seed": 1,
+     "n_features": 52,
+     "train_rows": 416727,
+     "best_iteration": 659,
+     "early_stop_acc_given_gold": 0.928,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4287,
+       "acc": 0.9130990415335464,
+       "recall": 0.9857294994675186
+      }
+     },
+     "seconds": 79.4
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 91.22470713525027,
+     "sd": 0.12048677847694048,
+     "delta": -0.47923322683706715
+    }
+   },
+   "recall": {
+    "testa": 98.57294994675186
+   },
+   "best_iteration_mean": 636.5
+  },
+  {
+   "name": "no_affix",
+   "ops": [],
+   "n_features": 52,
+   "removed": [],
+   "added": [],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "no_affix",
+     "seed": 0,
+     "n_features": 52,
+     "train_rows": 407775,
+     "best_iteration": 227,
+     "early_stop_acc_given_gold": 0.9235,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4295,
+       "acc": 0.9148029818956337,
+       "recall": 0.9910543130990416
+      }
+     },
+     "seconds": 33.9
+    },
+    {
+     "variant": "no_affix",
+     "seed": 1,
+     "n_features": 52,
+     "train_rows": 407775,
+     "best_iteration": 713,
+     "early_stop_acc_given_gold": 0.9302,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4322,
+       "acc": 0.9205537806176783,
+       "recall": 0.9910543130990416
+      }
+     },
+     "seconds": 75.3
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 91.7678381256656,
+     "sd": 0.4066428773596702,
+     "delta": 0.06389776357826804
+    }
+   },
+   "recall": {
+    "testa": 99.10543130990416
+   },
+   "best_iteration_mean": 470.0
+  },
+  {
+   "name": "no_preprocess",
+   "ops": [],
+   "n_features": 52,
+   "removed": [],
+   "added": [],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "no_preprocess",
+     "seed": 0,
+     "n_features": 52,
+     "train_rows": 407770,
+     "best_iteration": 731,
+     "early_stop_acc_given_gold": 0.9271,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4306,
+       "acc": 0.9171458998935037,
+       "recall": 0.9910543130990416
+      }
+     },
+     "seconds": 83.3
+    },
+    {
+     "variant": "no_preprocess",
+     "seed": 1,
+     "n_features": 52,
+     "train_rows": 407770,
+     "best_iteration": 208,
+     "early_stop_acc_given_gold": 0.9222,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4298,
+       "acc": 0.9154419595314164,
+       "recall": 0.9910543130990416
+      }
+     },
+     "seconds": 27.6
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 91.629392971246,
+     "sd": 0.12048677847694048,
+     "delta": -0.07454739084133166
+    }
+   },
+   "recall": {
+    "testa": 99.10543130990416
+   },
+   "best_iteration_mean": 469.5
+  },
+  {
+   "name": "no_fuzzy",
+   "ops": [],
+   "n_features": 52,
+   "removed": [],
+   "added": [],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "no_fuzzy",
+     "seed": 0,
+     "n_features": 52,
+     "train_rows": 408414,
+     "best_iteration": 652,
+     "early_stop_acc_given_gold": 0.928,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4313,
+       "acc": 0.9186368477103302,
+       "recall": 0.9910543130990416
+      }
+     },
+     "seconds": 68.6
+    },
+    {
+     "variant": "no_fuzzy",
+     "seed": 1,
+     "n_features": 52,
+     "train_rows": 408414,
+     "best_iteration": 462,
+     "early_stop_acc_given_gold": 0.9254,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4300,
+       "acc": 0.9158679446219382,
+       "recall": 0.9910543130990416
+      }
+     },
+     "seconds": 45.9
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 91.72523961661342,
+     "sd": 0.19579101502503218,
+     "delta": 0.02129925452608461
+    }
+   },
+   "recall": {
+    "testa": 99.10543130990416
+   },
+   "best_iteration_mean": 557.0
+  },
+  {
+   "name": "none",
+   "ops": [],
+   "n_features": 52,
+   "removed": [],
+   "added": [],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "none",
+     "seed": 0,
+     "n_features": 52,
+     "train_rows": 415265,
+     "best_iteration": 548,
+     "early_stop_acc_given_gold": 0.9266,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4278,
+       "acc": 0.9111821086261981,
+       "recall": 0.9859424920127795
+      }
+     },
+     "seconds": 50.1
+    },
+    {
+     "variant": "none",
+     "seed": 1,
+     "n_features": 52,
+     "train_rows": 415265,
+     "best_iteration": 528,
+     "early_stop_acc_given_gold": 0.9248,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4272,
+       "acc": 0.9099041533546326,
+       "recall": 0.9859424920127795
+      }
+     },
+     "seconds": 49.4
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 91.05431309904152,
+     "sd": 0.09036508385770536,
+     "delta": -0.6496272630458151
+    }
+   },
+   "recall": {
+    "testa": 98.59424920127795
+   },
+   "best_iteration_mean": 538.0
+  }
+ ],
+ "meta": {
+  "commit": "9ac7a74",
+  "dirty": true,
+  "config_hash": "2da1553a2d80bb11",
+  "created": "2026-12-21T22:40:35-0300",
+  "seconds": 1192.2,
+  "seeds": [
+   0,
+   1
+  ],
+  "kb": {
+   "version": 0,
+   "entities": 4818311,
+   "labels": 24014973,
+   "edges": 16686993,
+   "types": 3937582,
+   "redirects": 0,
+   "label_chars": 479820872,
+   "pem": 16081769
+  },
+  "cache": {
+   "hit": 0,
+   "extract": 18,
+   "sliced": 0
+  },
+  "select_only": true,
+  "splits": {
+   "train": "train",
+   "select": "testa",
+   "report": []
+  }
+ }
+}

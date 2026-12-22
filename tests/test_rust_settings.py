@@ -58,6 +58,8 @@ BLOCKED = {
     "prune_max": 20,
     "partial_names_k": 3,
     "cbd_path": "data/kb/cbd",
+    "affix_clean": False,
+    "label_preprocess": False,
 }
 
 IRRELEVANT = {

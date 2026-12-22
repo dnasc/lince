@@ -21,6 +21,8 @@ MODEL_BOUND_SETTINGS = (
     "search_limit",
     "threshold_trigram",
     "heuristic_expansion",
+    "affix_clean",
+    "label_preprocess",
     "fuzzy_kind",
     "common_entities",
     "dense_k",
