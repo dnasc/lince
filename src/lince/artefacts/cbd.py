@@ -25,9 +25,9 @@ import numpy as np
 from lince.artefacts.build import _merged_descriptions_sql
 from lince.core.text import sql_str, sql_tokens
 from lince.index.memindex import duck_hash
+from lince.kb.publication import atomic_write
 from lince.kb.schema import TOKENS_SQL
 from lince.kb.store import KnowledgeBase
-from lince.kb.versions import atomic_write
 
 K1 = 1.2
 B = 0.75

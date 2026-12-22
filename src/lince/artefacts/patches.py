@@ -89,7 +89,7 @@ def _at_head(kb, patch: dict) -> bool:
 
     The files hold the newest rows, so a worker replaying an older record would map rows of later
     versions; it keeps the overlay until it reaches the head record."""
-    from lince.kb.versions import head
+    from lince.kb.publication import head
 
     d = getattr(kb, "delta_dir", None)
     return d is not None and "kb_version" in patch and head(d) == int(patch["kb_version"])
