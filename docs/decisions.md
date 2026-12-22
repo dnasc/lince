@@ -7,9 +7,8 @@ Open work never lives here; it lives in issues.
 
 ## 2026-12-22: Candidate generation's label rules reimplemented in a clean room, same behaviour
 
-Status: active. Reopen if a candidate list differs from the code it replaced on any corpus. Also
-reopen if a review finds AGDISTIS-derived code in `src/` or `rust/` outside the graph stage
-(#281).
+Status: active. Reopen if a candidate list differs from the code it replaced on any corpus, or if
+the owner judges the structural closeness below insufficient for #256's licence.
 
 Decision (#271): the label rules and lookup that came from the AGDISTIS Java code are
 reimplemented in Python and in the Rust engine, with identical behaviour. They are label
@@ -32,7 +31,10 @@ Method:
    - the raw label table of both search passes;
    - 9,485 pinned string-function values in Python and Rust.
 
-   A second dump of the old code matched it, once the label table was sorted. The token search
+   The baseline was dumped from be433b0 (the old lookup code; the rejected `mention_norm` draft
+   was present but off), with the harness as committed in 0c4d366. The label tables were then
+   sorted and their truncated queries marked, as 9e06d7d does. A second dump of the old code
+   matched it. The token search
    orders tied rows arbitrarily, and 19 queries are cut at its 2,000-row limit; neither affects
    candidates.
 3. The derived code was then removed on `feat/cleanroom-271` (8156268): stubs with the same
@@ -66,9 +68,32 @@ still held the old code, so the isolation relied on the implementer following th
 One behaviour was undefined in the old code and is now defined. In the n-gram similarity, an
 n-gram pair that is padding on both sides (inputs starting with U+0000) raised a division by zero
 in Python and gave not-a-number-tainted scores in Rust. It now costs 0. No corpus or KB string
-reaches it.
+reaches it. `tests/test_text_rules.py` pins `("\0abc", "\0abd")` at 0.9166666666666666 and
+`("\0ab", "\0ab")` at 1.0 in both languages. The old code could not pass either: Python raised,
+and Rust gave 0.41666666666666663 and 0.33333333333333337.
 
-What remains derived: the graph stage (BFS, HITS, PageRank in `graph/csr.py` and the classic
+What the clean room gives, and what it does not:
+- The behaviour is identical to the removed code.
+- The bulk of the code is written anew: the n-gram dynamic programme, the lookup fallbacks, the
+  popularity cap, the acronym search, the all-ids order, Rust's `search_fallback` and
+  `preprocess_impl`.
+- The short functions are structurally close to the removed code, because the specification
+  fixed their steps in order and §11 named the old private methods. They are:
+  - `heuristic_expansion` in Python and `expand_impl` in Rust;
+  - `clean_corporation_affix` in both languages;
+  - `preprocess`'s three re-casing steps;
+  - the n-gram cost rule for padding, which is Lucene's idiom;
+  - `Candidates._labels`, in the old step order;
+  - `Candidates._accept`, its statements in the old order, including the running maximum of the
+    similarity.
+
+  The function decomposition and names also come from the stubs.
+- The implementer is a language model whose training data may include Lucene's `NGramDistance`;
+  its self-report cannot exclude that.
+- So the claim is "reimplemented by an agent that was not shown the old code, behaviour-identical",
+  not "no shared structure". Whether that suffices for the licence is the owner's call (#256).
+
+What remains derived as written: the graph stage (BFS, HITS, PageRank in `graph/csr.py` and the classic
 pipeline in `ranking/disambiguate.py`), in #281. The KB search code (exact key, conjunctive token
 query, single-redirect rule) was written for DuckDB and the index. It is kept: it only implements
 the same behaviour.
@@ -86,6 +111,11 @@ writes a behaviour specification from the current code. Another agent implements
 specification alone. The specification gives prose, data and worked examples, and no code. The
 implementation must reproduce the candidate lists the current code dumps for AIDA, KORE50 and
 Reuters-128, including their order.
+
+Before the design, a select-only testa ablation (`experiments/norm_ablation.yaml` and its results,
+with a dry-run pin in `tests/test_config.py`) switched each inherited step off. It used config D
+without the prune model. Only name expansion mattered (−0.48). The others were within noise:
+affix +0.06, preprocessing −0.07, fuzzy pass +0.02.
 
 Evidence: two runs, each with its rule posted on #271 before it ran. The testa run
 (`experiments/norm_lince/results.md`) compared both normalisations without the prune model:

@@ -37,8 +37,6 @@ WORKDIR /src
 # maturin and hatchling at exact versions with hashes
 COPY docker/build-constraints.txt /build-constraints.txt
 COPY rust/lince_core rust/lince_core
-# text.rs embeds the Python package's affix list (include_str!)
-COPY src/lince/core/corporationAffixes.txt src/lince/core/
 RUN --mount=type=cache,target=/root/.cargo/registry \
     uv build --wheel --build-constraints /build-constraints.txt --require-hashes \
       --out-dir /wheels rust/lince_core

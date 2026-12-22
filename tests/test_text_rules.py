@@ -58,6 +58,9 @@ NGRAM = [
     ("ab", "ba", 0.0),
     ("ab", "abcdef", 0.3333333333333333),
     ("\0ab", "ab", 0.0),
+    # an n-gram pair that is padding on both sides costs 0 (the old code divided by zero)
+    ("\0abc", "\0abd", 0.9166666666666666),
+    ("\0ab", "\0ab", 1.0),
     ("abc", "abd", 0.8888888888888888),
     ("aaa", "aaaa", 0.75),
     ("Berlin", "Merlin", 0.6944444444444444),

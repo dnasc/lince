@@ -149,8 +149,8 @@ impl Engine {
         }
     }
 
-    /// One label's search with the retry of the #271 specification (8.3); returns the rows and
-    /// the query label they answer.
+    /// One label's search; when it finds no rows at all, one retry without a final "'s" or "s".
+    /// Returns the rows and the query label they are compared against.
     fn search_fallback(&self, label: &str, kind: i8, exact: bool) -> (Vec<Row>, String) {
         let rows = self.search(label, kind, exact);
         if rows.is_empty() {
@@ -175,9 +175,9 @@ impl Engine {
             .collect()
     }
 
-    /// One search phase (exact or fuzzy) for a label: accepted targets with their similarity, in
-    /// row order (#271 specification, 8.4). Duplicates may be kept: the caller keeps the best
-    /// similarity.
+    /// One search phase (exact or fuzzy) for a label: the redirect targets of the rows whose
+    /// similarity passes the phase's bar and that survive the disambiguation and type filters, in
+    /// row order. Duplicates may be kept: the caller keeps the best similarity.
     fn phase_candidates(&self, label: &str, kind: i8, exact: bool) -> Arc<[(i32, f64)]> {
         let cfg = &self.cfg;
         let (rows, query) = self.search_fallback(label, kind, exact);
