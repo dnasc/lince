@@ -153,7 +153,7 @@ read. The index is built once per KB fingerprint; deltas do not rebuild it.
 | JUNG graph objects, per-node loops for HITS/PageRank | `scipy.sparse` mat-vecs (`a = Aᵀh`, `h = Aa`) |
 | Static index; adding triples means rebuilding it | `apply_delta(added.nt, removed.nt)` → new version in one transaction; `compact()` folds the delta |
 | Config in properties + env vars read in constructors | `Settings` / `Config` dataclasses |
-| No tests against the algorithm's semantics | BFS and HITS tested against line-by-line replicas of the Java code; delta tested against rebuilds |
+| No tests against the algorithm's semantics | Classic predictions compared with dumps of the code they replaced (`scripts/cleanroom_equiv.py`); delta tested against rebuilds |
 
 ## 5. Fidelity to the Java code (`classic` profile)
 
@@ -165,9 +165,12 @@ specification (#271; `docs/decisions.md`, 2026-12-22). That behaviour covers:
 - the "'s"/"s" retries and single-redirect following;
 - the disambiguation-page and type-whitelist filters.
 
-The graph stage follows the Java code: BFS to `maxDepth` over `edgeType` edges, HITS (20
-iterations, L1) and PageRank (0.85, 50 iterations, threshold 0.1). #281 rewrites it from the
-papers or retires it.
+The graph stage was also reimplemented in a clean room (#281; `docs/decisions.md`,
+2026-12-22). The specification came from Kleinberg (1999), Page et al. (1998) and the AGDISTIS
+paper. The stage keeps AGDISTIS's behaviour:
+- breadth-first expansion of the candidates to depth 2 along out-edges;
+- HITS with 20 simultaneous updates and L1 normalisation;
+- PageRank with damping 0.85, at most 50 iterations and threshold 0.1.
 
 The deliberate departures (marked `DEPARTURE` in the code where they live) are a decision:
 `docs/decisions.md`, 2026-12-09, "The `classic` profile departs from the Java AGDISTIS code in
