@@ -108,7 +108,7 @@ def test_candidate_generation_borrows_through_the_chosen_links(tmp_path):
     path = _model(tmp_path)
     s = Settings(coref=True, coref_links="model", coref_model_path=path, coref_threshold=0.5)
     c = _candidates(s)
-    c.tl.coref, c.tl.coref_added = {}, set()
+    c.tl.coref, c.tl.coref_added, c.tl.meta = {}, set(), {}
     per = {0: [5], 1: [], 2: [7]}
     c._add_coref(doc, per, {(0, 5): 1.0})
     assert per[1] == [5] and c.tl.coref_p[1] > 0.5 and set(c.tl.coref_p) == {1}

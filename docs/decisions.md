@@ -5,6 +5,25 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-21: Name expansion moves to a pairwise mention coreference model, not a rewrite rule
+
+Status: active (testa only; testb pending in #274)
+
+Decision (#272): #271's normalisation does not rewrite a mention into a longer one. A pairwise
+CatBoost over 17 pair features links mentions of the same entity; the short mention borrows the
+linked mention's candidates and the ranker reads the link probability (`coref_p`).
+
+Evidence: on testa the model's pairwise F1 is 0.906, the AGDISTIS substring rule's 0.825 and a
+token-suffix rule's 0.805. End to end (config D without prune, seeds 0 and 1) the model scores
+91.96 ± 0.05 against 91.70 ± 0.17 for the AGDISTIS rewrite and 91.63 for the token rule, recall
+unchanged (99.11). The rule was fixed before the run: docs/spikes/2026-12-21-mention-coreference.md.
+
+Alternative not taken: the token-suffix rule proposed for #271. It misses acronyms and demonyms
+(pairwise recall 0.779 against 0.871) and is no better than the rule it would replace.
+
+Reopen if: testb under #274 (full config D, refitted prune model, two seeds) does not keep the
+model at or above the AGDISTIS rewrite, or the Rust port cannot match Python.
+
 ## 2026-12-21: The Dev Kit integration is optional and lives outside the repo
 
 Status: active (supersedes the installation part of 2026-12-14 "Agent merges pass the Dev Kit merge

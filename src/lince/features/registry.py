@@ -157,13 +157,6 @@ def _leaf() -> dict[str, Group]:
     g["coref"] = Group(
         "coref", COREF_COLUMNS, setting="coref", doc="in-document coreference candidates"
     )
-    g["coref_model"] = Group(
-        "coref_model",
-        COREF_MODEL_COLUMNS,
-        setting="coref_model_path",
-        needs=("coref",),
-        doc="pairwise coreference link probability (coref_model_path)",
-    )
     g["team"] = Group(
         "team",
         TEAM_COLUMNS,
@@ -228,6 +221,13 @@ def _leaf() -> dict[str, Group]:
 
 
 LEAVES: dict[str, Group] = _leaf() | {
+    "coref_model": Group(
+        "coref_model",
+        COREF_MODEL_COLUMNS,
+        setting="coref_model_path",
+        needs=("coref",),
+        doc="pairwise coreference link probability (coref_model_path)",
+    ),
     "stage1": Group(
         "stage1",
         STAGE1_COLUMNS,

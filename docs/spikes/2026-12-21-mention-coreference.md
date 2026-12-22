@@ -2,7 +2,12 @@
 
 Question (#272): does a small model that says which mentions of a document name the same entity
 beat rule-based name expansion for config D?
-Answer: pending. Status: running. Date 2026-12-21.
+Answer: yes, on testa. The model finds same-entity mention pairs at F1 0.906, against 0.825 for
+the AGDISTIS substring rule and 0.805 for a token-suffix rule. End to end, letting the short mention
+borrow the linked mention's candidates (no rewrite), with the link probability as a ranker column,
+scores 91.96 against 91.70 for the AGDISTIS rewrite, with the same candidate recall. Decision rule
+branch 1: #271 takes the model; #274 ships it (Rust, bundle, prune refit, testb). Status: done,
+measurement on testa only. Date 2026-12-21.
 
 ## Setup
 
@@ -52,4 +57,52 @@ or 3. No testb in this spike.
 
 ## Results
 
-Pending.
+Pairwise, testa (`results/272-mention-coref/pairwise_s0.json`; `scripts/spike_coref_pairs.py fit`).
+Pairs: train 554,120 (18,609 positive, 3.4%), testa 163,585 (5,298 positive).
+
+| linker | P | R | F1 | links |
+|---|---|---|---|---|
+| same folded text only | 0.851 | 0.720 | 0.780 | 4485 |
+| agdistis (substring) | 0.784 | 0.871 | 0.825 | 5887 |
+| tokens (suffix, PER guard) | 0.832 | 0.779 | 0.805 | 4965 |
+| model, direct (t = 0.45) | 0.874 | 0.941 | 0.906 | 5707 |
+| model, transitive closure (t = 0.55) | 0.871 | 0.945 | 0.907 | 5747 |
+
+The closure adds nothing over direct links; the end-to-end run uses direct links at 0.45. Most
+used features: NER tags of both mentions, the longer mention's token count, the mention distance,
+whether both have a prior entity, trigram Dice.
+
+End to end, testa (`experiments/coref_spike/results.md`, commit `96c13f4`; `lince experiment
+experiments/coref_spike.yaml --select-only`, 13 minutes on the KB lock):
+
+| variant | #feat | testa acc | Δ vs base | candidate recall |
+|---|---|---|---|---|
+| base (AGDISTIS rewrite) | 52 | 91.70 ± 0.17 | | 99.11 |
+| none | 52 | 91.22 ± 0.12 | -0.48 | 98.57 |
+| tokens | 58 | 91.63 ± 0.00 | -0.07 | 99.02 |
+| model | 59 | 91.96 ± 0.05 | +0.26 | 99.11 |
+| base_model | 59 | 91.52 ± 0.24 | -0.18 | 99.11 |
+
+Rule: `model` 91.96 ≥ `tokens` + 0.20 = 91.83, ≥ `base` − 0.10, and its recall 99.11 ≥ 99.06:
+branch 1, the model.
+
+Cost: the pair model fits in 19 s (205 iterations), is 256 KB, and scores testa's 163,585 pairs in
+0.44 s (about 2 ms per document). Its top-prior feature is one `prior(k=1)` lookup per surface,
+memoised. Feature extraction of testa took 13 s with the model against 9 s for `tokens`.
+
+## Measured, guessed
+
+- Measured: the tables above, testa only, two ranker seeds, one pair-model seed.
+- Guessed: that the +0.26 survives testb and the refitted prune model. The margin is about 1.5
+  seed standard deviations of `base`; #274 measures it under the accuracy protocol.
+- Not explained: `base_model` loses 0.18. Rewriting the mention and borrowing from the same
+  antecedent overlap; the spike does not separate the two.
+
+## Decisions asked
+
+- #271 uses the model's links instead of an expansion rewrite, once #274 lands; until then #271
+  keeps `heuristic_expansion` as it is.
+
+## Follow-up issues
+
+- #274: Rust port, pair model in the bundle, prune refit, testb with two seeds.
