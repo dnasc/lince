@@ -452,8 +452,7 @@ positional arguments:
     convert             convert a benchmark corpus (or any corpus file) to JSONL or Parquet
     ingest              build a KB from N-Triples (or Wikidata5M with --wd5m, DBpedia with
                         --dbpedia)
-    disambiguate        link {"text": ..., "mentions": [{"start": ..., "end": ...}]}: JSON, a file
-                        or - (stdin); prints the /disambiguate response
+    disambiguate        link a /disambiguate JSON request (text, file or -)
     delta               apply N-Triples of added/removed triples as a new version
     pem                 load a mention prior p(e|m) from parquet (mention, qid, count|p)
     experiment          run a declarative ablation (experiments/<name>.yaml) -> one results table
