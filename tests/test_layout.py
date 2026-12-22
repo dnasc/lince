@@ -20,7 +20,6 @@ ARGUMENT_LIMIT = 5
 PY_FILE_EXCEPTIONS = {
     "src/lince/index/memindex.py": 600,
     "src/lince/project/training.py": 550,
-    "src/lince/kb/versions.py": 501,
 }
 
 RS_FILE_EXCEPTIONS: dict[str, int] = {}

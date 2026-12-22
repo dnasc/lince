@@ -13,7 +13,7 @@ from lince.core.document import Document
 from lince.kb.store import KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator
 from lince.serving.api import create_app
-from tests.test_kb import BASE, LABEL, R, nt
+from tests.test_kb import BASE, LABEL, O, R, nt
 
 BERLIN = R + "Berlin"
 
@@ -118,4 +118,36 @@ def test_rust_snapshot_is_built_on_the_version_it_reports(tmp_path):
     assert (version, links_novel(eng)) == (0, False)
     version, eng = ve.snapshot()
     assert (version, links_novel(eng)) == (1, True)
+    kb.close()
+
+
+def test_in_degree_of_an_older_pin_survives_a_newer_one_interleaved(tmp_path):
+    kb = make_kb(tmp_path)
+    g0 = kb.graph
+    delta = tmp_path / "edge.nt"
+    delta.write_text(nt([(R + "Hamburg", O + "country", R + "Germany")]))
+    kb.apply_delta(added=[delta])
+    g1 = kb.graph
+    assert g1.n > g0.n
+    expected0 = kb.in_degree(g0).copy()
+
+    class Interleaved(KnowledgeBase):
+        """A request on g1 runs just before the g0 request's last cache write (its key)."""
+
+        interleaved = False
+
+        def __setattr__(self, name, value):
+            if name in ("_deg_version", "_deg_cache") and not Interleaved.interleaved:
+                Interleaved.interleaved = True
+                self.in_degree(g1)
+            object.__setattr__(self, name, value)
+
+    object.__setattr__(kb, "_deg_cache", None)
+    object.__setattr__(kb, "_deg_version", None)
+    kb.__class__ = Interleaved
+    got = kb.in_degree(g0)
+    assert Interleaved.interleaved
+    assert len(got) == g0.n
+    assert (got == expected0).all()
+    kb.__class__ = KnowledgeBase
     kb.close()

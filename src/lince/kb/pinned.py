@@ -11,7 +11,7 @@ from lince.kb.store import KnowledgeBase
 
 
 class PinnedKB(KnowledgeBase):
-    """``KnowledgeBase.pinned``: the KB's methods over one fixed (graph, index) pair.
+    """The KB's methods over one fixed (graph, index) pair.
 
     Not initialised as a KB: attributes it does not set itself (connection, config, locks, caches)
     are the KB's, so it opens nothing and holds nothing beyond the two references."""

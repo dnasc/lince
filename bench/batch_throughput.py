@@ -76,7 +76,9 @@ def toy_apps(tmp: Path, threads: int):
     proj = Project.open(proj.root)
     kb = proj.kb(read_only=True)
     dis = proj.disambiguator(kb, "fast")
-    eng = RustEngine(VersionedEngine(kb, lambda: make_rust_engine(proj, kb, dis.s, None)), threads)
+    eng = RustEngine(
+        VersionedEngine(kb, lambda pinned: make_rust_engine(proj, pinned, dis.s, None)), threads
+    )
     docs = [d for f in ("train", "dev", "test") for d in read_corpus(corpus / f"{f}.jsonl")]
     return kb, dis, eng, [annotate(d) for d in docs]
 
@@ -98,9 +100,9 @@ def testb_apps(model: str, threads: int):
     kb.load_index()
     dis = Disambiguator(kb, s)
 
-    def build():
+    def build(pinned):
         return make_engine(
-            kb,
+            pinned,
             dense_path=s.dense_path,
             model_dir="data/raw/models/potion-base-8M",
             kge_path=s.kge_path,

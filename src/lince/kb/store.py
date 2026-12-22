@@ -147,7 +147,8 @@ class KnowledgeBase:
         ``cache="auto"`` memory-maps ``<db>.index/`` when its fingerprint matches the KB
         and writes it otherwise. Only snapshots are cached; deltas live in the overlay.
         """
-        self._state = (self._state[0], idx := self._open_index(cache, mmap))
+        idx = self._open_index(cache, mmap)
+        self._state = (self._state[0], idx)  # read after the build: a delta may have published
         return idx
 
     def _open_index(self, cache: str | Path | None = "auto", mmap: bool = False) -> MemIndex:
@@ -328,7 +329,7 @@ class KnowledgeBase:
             g = self.graph
             fresh = self._build_graph(version=g.version, use_cache=True)
             same = (fresh.base != g.to_csr()).nnz == 0
-            # fingerprint changed: rebuilds and re-caches
+            # new fingerprint: rebuilt and re-cached; _write_lock keeps deltas out until the swap
             idx = None if self._index is None else self._open_index(mmap=self.mmap)
             self._state = (fresh, idx)
             return {
@@ -440,13 +441,15 @@ class KnowledgeBase:
         return sql_lookup.uris(self.con, ids)
 
     def in_degree(self, graph: GraphVersion | None = None) -> np.ndarray:
-        """In-degree per entity for ``graph`` (default: the current version), cached for one
-        version (popularity prior)."""
+        """In-degree per entity for ``graph`` (default: the current version), the popularity prior.
+        Cached as one (key, array) pair: requests pinned to two versions must not mix them."""
         g = graph or self.graph
-        if getattr(self, "_deg_version", None) != (id(g), g.version):
-            self._deg = np.rint(g.matvec_operator().rmatvec(np.ones(g.n))).astype(np.int64)
-            self._deg_version = (id(g), g.version)
-        return self._deg
+        key = (id(g), g.version)
+        if (cached := getattr(self, "_deg_cache", None)) is not None and cached[0] == key:
+            return cached[1]
+        deg = np.rint(g.matvec_operator().rmatvec(np.ones(g.n))).astype(np.int64)
+        self._deg_cache = (key, deg)
+        return deg
 
     def ids(self, uris: Iterable[str]) -> dict[str, int]:
         uris = sorted(set(uris))

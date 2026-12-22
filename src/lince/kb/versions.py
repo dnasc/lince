@@ -107,10 +107,8 @@ def apply_delta(
         n_now = kb.n_entities()
         parts = index_parts(kb, n_before, bool(added), had_remove)
         g, idx = kb._state
-        kb._state = (
-            None if g is None else g.apply(add=add_pairs, remove=gone, n=n_now),
-            None if idx is None else idx.with_delta(**parts),
-        )
+        new_g = None if g is None else g.apply(add=add_pairs, remove=gone, n=n_now)
+        kb._state = (new_g, None if idx is None else idx.with_delta(**parts))
         patch, refresh = _run_refresher(kb, refresher, new_version, n_now)
         publish(kb.delta_dir, new_version, batch_id, n_now, add_pairs, gone, parts, patch)
         if patch:
@@ -496,6 +494,7 @@ def reload(kb: KnowledgeBase) -> None:
     c = kb.con  # reopens read-only, retrying while a writer holds the file
     try:
         g = kb._build_graph(version=scalar(c, "SELECT coalesce(max(version), 0) FROM versions"))
+        # refresh calls this under kb._refresh_lock, the only publisher of a follower
         kb._state = (g, kb._open_index(mmap=kb.mmap) if had_index else None)
     finally:
         kb.release_connection()
