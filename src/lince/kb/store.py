@@ -27,8 +27,9 @@ import numpy as np
 from lince.core.text import sql_list
 from lince.graph.csr import GraphVersion
 from lince.index.memindex import MemIndex
-from lince.kb import ingest, sql_lookup, versions
-from lince.kb.mapping import config_from_json, config_json
+from lince.kb import ingest, publication, sql_lookup, versions
+from lince.kb.mapping import config_json, stored_config
+from lince.kb.publication import KEEP_RECORDS
 from lince.kb.schema import (
     ALT,
     DISAMB,
@@ -47,7 +48,7 @@ from lince.kb.schema import (
     connect,
     scalar,
 )
-from lince.kb.versions import KEEP_RECORDS, PatchHook, ResetHook
+from lince.kb.versions import PatchHook, ResetHook
 
 __all__ = [
     "ALT",
@@ -92,7 +93,7 @@ class KnowledgeBase:
             for stmt in MIGRATIONS:
                 self._con.execute(stmt)
         if config == Config():
-            self.config = self._stored_config() or config
+            self.config = stored_config(self.con) or config
         self._write_lock = threading.Lock()
         self._refresh_lock = threading.Lock()
         self._fingerprint_lock = threading.RLock()
@@ -101,15 +102,8 @@ class KnowledgeBase:
         self._state: tuple[GraphVersion | None, MemIndex | None] = (None, None)
         self.mmap = False  # set by load_index(mmap=...); also used for the CSR cache
         self._released = False
-
-    def _stored_config(self) -> Config | None:
-        """The config the KB was ingested with: a caller passing the default ``Config()`` (a
-        bare ``--kb`` path) still gets the project's namespaces and predicate mapping."""
-        c = self.con
-        if not scalar(c, "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'kb_meta'"):
-            return None
-        row = c.execute("SELECT value FROM kb_meta WHERE key = 'config'").fetchone()
-        return None if row is None else config_from_json(row[0])
+        if not read_only:
+            publication.repair_on_open(self)
 
     @property
     def _graph(self) -> GraphVersion | None:
@@ -273,6 +267,9 @@ class KnowledgeBase:
         refreshed rows of the derived artefacts (published inside the same record, so a worker
         adopts both at once) and a summary kept in the version log. A refresher that raises does
         not undo the delta: the record goes out without a patch and the error is returned.
+        Nor does a publication that fails: the result says ``published: false`` with
+        ``publish_error``, and the next writer open or delta (a retry of the same batch
+        included) moves HEAD so followers reload.
         """
         return versions.apply_delta(
             self, added, removed, note, batch_id, delete_entities, refresher, self.on_patch
@@ -318,7 +315,8 @@ class KnowledgeBase:
 
         One small file read when nothing changed. The new graph and index are published by
         reference swap, one version at a time. A missing record (pruned, or a crash between
-        commit and publish) is repaired by reloading from DuckDB.
+        commit and publish once a writer has moved HEAD past it) is repaired by reloading from
+        DuckDB.
         """
         return versions.refresh(self, self.on_patch, self.on_reset)
 
