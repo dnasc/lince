@@ -5,6 +5,36 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-21: A killed cross-fit leaves `prior/fold.active`; a writable open restores the full prior, a read-only open refuses
+
+Status: active
+
+Decision (#246): cross-fitting and the dev prior without the dev documents (#249) replace the KB's
+`pem` table with temporary priors. `prior.full_prior_after` writes `prior/fold.active` before the
+first one and, in `finally`, reloads `prior/prior.parquet` and deletes the marker. So an exception
+or `KeyboardInterrupt` always leaves the full prior. A killed process leaves the marker. The next
+writable `Project.kb` (`lince train`, refresh) restores the full prior and deletes the marker. A
+read-only open (`lince serve`, `lince annotate`, `lince evaluate`, experiments) raises
+`ProjectError` naming the marker, so nothing serves a temporary prior. `lince prior` does not
+restore first: it replaces `pem` and then deletes the marker. That makes it the way out when
+`prior.parquet` is gone, a case where every other writable open stops with an error naming
+`lince prior`.
+
+Evidence: the 2026-12-18 audit (Discussion #255, A3). An exception injected into feature
+extraction during cross-fitting left the fold prior persisted: two 0.5 entries for "Santos" became
+one 1.0 entry, also after reopening. `tests/test_crossfit_restore.py` pins the exception path
+(fold prior and dev prior), the killed-run refusal and restore, and the `lince prior` recovery
+without `prior.parquet`.
+
+Not taken: fold priors in a scratch table, or in a copy of the KB, so that `pem` is never
+replaced. The in-memory index reads `pem` by name through its own cursor (`MemIndex.build`), and
+a DuckDB transaction is not seen across cursors, so that path needs the index to take the table
+name. A copy of the 5 GB Wikidata5M KB per training run is too large.
+
+Reopen if: `MemIndex.build` can read a prior table by name (then fold priors move out of `pem`),
+or the read-only refusal blocks serving in practice (for example, a project copied while a
+training run was in flight).
+
 ## 2026-12-21: The Dev Kit integration is optional and lives outside the repo
 
 Status: active (supersedes the installation part of 2026-12-14 "Agent merges pass the Dev Kit merge

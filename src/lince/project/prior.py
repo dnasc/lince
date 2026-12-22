@@ -16,6 +16,7 @@ ties broken by the smallest string.
 
 from __future__ import annotations
 
+import contextlib
 import tempfile
 import time
 from collections import Counter
@@ -31,6 +32,9 @@ from lince.kb.ingest import index_pem, pem_query, store_pem
 from lince.kb.limits import BATCH, MEMORY_LIMIT, Bounded, bounded
 from lince.kb.schema import KEY_SQL
 from lince.kb.store import KnowledgeBase
+
+# in the prior directory while training holds a cross-fitting fold prior in the KB's pem table
+FOLD_PRIOR_MARKER = "fold.active"
 
 
 def write_aliases(b: Bounded, weight: float, path: str | Path) -> int:
@@ -149,3 +153,22 @@ def fold_priors(
             yield _load(kb, docs, path, aliases, MEMORY_LIMIT) | {"alias_weight": alias_weight}
     finally:
         aliases.unlink(missing_ok=True)
+
+
+def restore_full_prior(kb: KnowledgeBase, prior_dir: Path) -> None:
+    kb.load_pem(prior_dir / "prior.parquet", prefix="")
+    (prior_dir / FOLD_PRIOR_MARKER).unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def full_prior_after(kb: KnowledgeBase, prior_dir: Path) -> Iterator[None]:
+    """Fold priors may replace the KB's ``pem`` inside; the full prior is back on the way out,
+    also after an exception. A killed process cannot run that, so the marker stays behind:
+    ``Project.kb`` restores the full prior on the next writable open and refuses a read-only one
+    (serving) until then."""
+    (prior_dir / FOLD_PRIOR_MARKER).touch()
+    try:
+        yield
+    finally:
+        restore_full_prior(kb, prior_dir)
+        kb.load_index(cache=None)

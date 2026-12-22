@@ -35,7 +35,13 @@ from lince.project.bundles import staged_bundle, write_model
 from lince.project.config import TrainConfig
 from lince.project.corpora import Corpora, doc_key, read_corpora
 from lince.project.manifest import now
-from lince.project.prior import MEMORY_LIMIT, fold_priors, load_prior
+from lince.project.prior import (
+    FOLD_PRIOR_MARKER,
+    MEMORY_LIMIT,
+    fold_priors,
+    full_prior_after,
+    load_prior,
+)
 from lince.project.project import Project, ProjectError, core_fingerprint
 from lince.ranking.disambiguate import Disambiguator, Settings
 
@@ -56,7 +62,9 @@ def build_prior(
             {"path": str(Path(c).resolve()), "sha256": corpus_fingerprint(c), **corpus_stats(d)}
         )
     aw = project.config.prior.alias_weight if alias_weight is None else alias_weight
-    kb = project.kb(read_only=False, load_index=False)
+    # no restore of an interrupted run's full prior first: this replaces it, and it may be the fix
+    # for a prior.parquet that is gone
+    kb = project.kb(read_only=False, load_index=False, restore_prior=False)
     try:
         out = load_prior(kb, docs, project.path("prior") / "prior.parquet", aw, memory_limit)
         kb.load_index()  # writes the serving cache for the new fingerprint
@@ -69,6 +77,7 @@ def build_prior(
             f"+ aliases (weight {aw})",
         )
         project.save()
+        (project.path("prior") / FOLD_PRIOR_MARKER).unlink(missing_ok=True)
     finally:
         kb.close()
     return prior.model_dump(mode="json", exclude_unset=True)
@@ -228,16 +237,15 @@ class _Trainer:
         parts: list[Rows] = []
         dev: Rows | None = None
         fold_path = project.path("prior") / "fold.parquet"
-        for i, _ in enumerate(fold_priors(kb, iter(doc_sets), fold_path, prior.alias_weight)):
-            kb.load_index(cache=None)
-            if i < len(helds):
-                parts.append(collect(make(), kb, c.train_aug[i::folds], stage)[:3])
-                continue
-            if not c.crossfit:
-                parts.append(collect(make(), kb, c.train_aug, stage)[:3])
-            dev = collect(make(), kb, c.dev, stage)[:3]
-        kb.load_pem(project.path("prior") / "prior.parquet", prefix="")
-        kb.load_index(cache=None)
+        with full_prior_after(kb, project.path("prior")):
+            for i, _ in enumerate(fold_priors(kb, iter(doc_sets), fold_path, prior.alias_weight)):
+                kb.load_index(cache=None)
+                if i < len(helds):
+                    parts.append(collect(make(), kb, c.train_aug[i::folds], stage)[:3])
+                    continue
+                if not c.crossfit:
+                    parts.append(collect(make(), kb, c.train_aug, stage)[:3])
+                dev = collect(make(), kb, c.dev, stage)[:3]
         if dev is None:
             dev = collect(make(), kb, c.dev, stage)[:3]
         xtr = np.vstack([p[0] for p in parts if len(p[0])])
