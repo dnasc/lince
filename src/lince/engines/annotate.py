@@ -103,8 +103,6 @@ def rust_blockers(settings) -> list[str]:
     s, why = settings, []
     if s.algorithm != "ranker":
         why.append(f"algorithm {s.algorithm!r} (the engine runs the trained ranker only)")
-    if s.graph_mode != "fast":
-        why.append(f"graph_mode {s.graph_mode!r}")
     for f in ("second_pass", "drop_features", "acronym", "stem_fallback"):
         if getattr(s, f):
             why.append(f"{f} is set")

@@ -234,7 +234,7 @@ def fx(tmp_path_factory) -> Iterator[Fixture]:
 
 
 def extract(fx: Fixture) -> tuple[dict[str, Table], np.ndarray]:
-    """The cached tables of the fixture and the second-pass columns over the ``bfs`` one.
+    """The cached tables of the fixture and the second-pass columns over the ``unpruned`` one.
 
     ``plain`` turns off the candidate sources that would otherwise find the antecedent's entity for
     a short mention, so coreference has candidates to borrow (``coref_added``), and takes the
@@ -242,9 +242,9 @@ def extract(fx: Fixture) -> tuple[dict[str, Table], np.ndarray]:
     store = FeatureStore(
         fx.kb, root=fx.root / "cache", corpus_root=str(fx.root), log=lambda *_: None
     )
-    bfs = dataclasses.replace(fx.full, prune_model_path=None)
+    unpruned = dataclasses.replace(fx.full, prune_model_path=None)
     plain = dataclasses.replace(
-        bfs,
+        unpruned,
         heuristic_expansion=False,
         partial_names_k=0,
         dense_k=0,
@@ -255,13 +255,13 @@ def extract(fx: Fixture) -> tuple[dict[str, Table], np.ndarray]:
     )
     fast = dataclasses.replace(fx.full, graph_mode="fast", prune_k=2)
     tabs = {
-        "bfs": store.table(bfs, fx.corpus, cache=False),
+        "unpruned": store.table(unpruned, fx.corpus, cache=False),
         "plain": store.table(plain, fx.corpus, tag_dropout=0.5, cache=False),
         "fast_pruned": store.table(fast, fx.corpus, cache=False),
-        "cheap": store.table(bfs, fx.corpus, stage="cheap", cache=False),
+        "cheap": store.table(unpruned, fx.corpus, stage="cheap", cache=False),
     }
-    tab = tabs["bfs"]
-    dis = Disambiguator(fx.kb, bfs)
+    tab = tabs["unpruned"]
+    dis = Disambiguator(fx.kb, unpruned)
     s1 = tab.select(["prior"]).ravel()
     second = np.zeros((len(tab.y), len(SECOND_COLUMNS)))
     for lo, hi, pairs in tab.segs:
@@ -290,14 +290,14 @@ def stage1_digest(fx: Fixture) -> str:
 
 
 def cbd_tables(fx: Fixture) -> dict[str, Table]:
-    """The ``bfs`` and ``fast_pruned`` tables of ``extract`` with the cbd group on."""
+    """The ``unpruned`` and ``fast_pruned`` tables of ``extract`` with the cbd group on."""
     store = FeatureStore(
         fx.kb, root=fx.root / "cache", corpus_root=str(fx.root), log=lambda *_: None
     )
-    bfs = dataclasses.replace(fx.full, prune_model_path=None, cbd_path=fx.cbd)
+    unpruned = dataclasses.replace(fx.full, prune_model_path=None, cbd_path=fx.cbd)
     fast = dataclasses.replace(fx.full, graph_mode="fast", prune_k=2, cbd_path=fx.cbd)
     return {
-        "bfs": store.table(bfs, fx.corpus, cache=False),
+        "unpruned": store.table(unpruned, fx.corpus, cache=False),
         "fast_pruned": store.table(fast, fx.corpus, cache=False),
     }
 
@@ -310,7 +310,7 @@ def cbd_digest(fx: Fixture) -> str:
 
 
 def coref_model_tables(fx: Fixture) -> dict[str, Table]:
-    """The ``bfs`` table with links from a pair model fitted to the token-suffix feature."""
+    """The ``unpruned`` table with links from a pair model fitted to the token-suffix feature."""
     path = fx.root / "pair.cbm"
     if not path.exists():
         rng = np.random.default_rng(0)
@@ -329,7 +329,7 @@ def coref_model_tables(fx: Fixture) -> dict[str, Table]:
         coref_model_path=str(path),
         coref_threshold=0.0,
     )
-    return {"bfs": store.table(s, fx.corpus, cache=False)}
+    return {"unpruned": store.table(s, fx.corpus, cache=False)}
 
 
 def _canon(x: np.ndarray) -> list:
@@ -459,8 +459,9 @@ def test_fixture_exercises_every_feature_column(fx):
     extra = [*stage1_tables(fx).values(), *cbd_tables(fx).values()]
     for t in [*tabs.values(), *extra, *coref_model_tables(fx).values()]:
         varied |= {c for i, c in enumerate(t.columns) if np.ptp(t.X[:, i]) > 0}
-    assert {c for g in LEAVES.values() for c in g.columns} - varied == set()
-    assert len(tabs["fast_pruned"].y) < len(tabs["bfs"].y)  # pruning dropped candidates
+    # the hits group keeps its positions as zeros since #281 removed the subgraph behind it
+    assert {c for g in LEAVES.values() for c in g.columns} - varied == set(LEAVES["hits"].columns)
+    assert len(tabs["fast_pruned"].y) < len(tabs["unpruned"].y)  # pruning dropped candidates
 
 
 def _bump(x):
@@ -488,7 +489,6 @@ def _double_relation(r):
     ("owner", "name", "change"),
     [
         ("lince.index.candidates", "ngram_similarity", _bump),  # candidate generation, string
-        ("lince.features.columns", "coherence", _bump),  # csr_coherence
         ("lince.features.columns", "candidate_coherence", _bump),  # fast graph step
         ("lince.features.columns", "overlay_pagerank", _bump),  # graph_extra pr
         ("lince.features.columns", "mw_relatedness", _bump),  # graph_extra mw

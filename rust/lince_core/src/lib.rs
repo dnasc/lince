@@ -31,87 +31,6 @@ fn sl<'a, T: numpy::Element>(a: &'a PyReadonlyArray1<'a, T>) -> PyResult<&'a [T]
         .map_err(|e| PyValueError::new_err(format!("array must be contiguous: {e}")))
 }
 
-type BfsOut = (Vec<i64>, Vec<i8>, Vec<i32>, Vec<i32>);
-
-/// Same semantics as lince.graph.csr.bfs_subgraph for a base graph without deltas.
-#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
-#[pyfunction]
-#[pyo3(signature = (indptr, indices, seeds, max_depth, max_out_degree=None))]
-fn bfs_subgraph<'py>(
-    py: Python<'py>,
-    indptr: PyReadonlyArray1<'py, i32>,
-    indices: PyReadonlyArray1<'py, i32>,
-    seeds: PyReadonlyArray1<'py, i64>,
-    max_depth: usize,
-    max_out_degree: Option<usize>,
-) -> PyResult<(
-    Bound<'py, PyArray1<i64>>,
-    Bound<'py, PyArray1<i8>>,
-    Bound<'py, PyArray1<i32>>,
-    Bound<'py, PyArray1<i32>>,
-)> {
-    let (ip, ix, sd) = (sl(&indptr)?, sl(&indices)?, sl(&seeds)?);
-    let nb = ip.len() as i64 - 1;
-    let out: BfsOut = py.detach(|| {
-        let mut nodes: Vec<i64> = Vec::with_capacity(sd.len() * 64);
-        let mut level: Vec<i8> = Vec::new();
-        let mut local: HashMap<i64, i32> = HashMap::with_capacity(sd.len() * 64);
-        for &s in sd {
-            if !local.contains_key(&s) {
-                local.insert(s, nodes.len() as i32);
-                nodes.push(s);
-                level.push(0);
-            }
-        }
-        let (mut ls, mut ld) = (Vec::new(), Vec::new());
-        let (mut lo, mut hi) = (0usize, nodes.len());
-        for depth in 0..max_depth {
-            if lo == hi {
-                break;
-            }
-            // frontier = nodes[lo..hi]; canonical order is (src, dst) ascending
-            let mut front: Vec<(i64, i32)> = (lo..hi).map(|p| (nodes[p], p as i32)).collect();
-            front.sort_unstable();
-            for (u, lu) in front {
-                if u < 0 || u >= nb {
-                    continue;
-                }
-                let (a, b) = (ip[u as usize] as usize, ip[u as usize + 1] as usize);
-                if let Some(m) = max_out_degree {
-                    if b - a > m {
-                        continue;
-                    }
-                }
-                for &v in &ix[a..b] {
-                    // new nodes ordered by first appearance in (src, dst) edge list
-                    let v = v as i64;
-                    let lv = match local.get(&v) {
-                        Some(&l) => l,
-                        None => {
-                            let l = nodes.len() as i32;
-                            local.insert(v, l);
-                            nodes.push(v);
-                            level.push((depth + 1) as i8);
-                            l
-                        }
-                    };
-                    ls.push(lu);
-                    ld.push(lv);
-                }
-            }
-            lo = hi;
-            hi = nodes.len();
-        }
-        (nodes, level, ls, ld)
-    });
-    Ok((
-        out.0.into_pyarray(py),
-        out.1.into_pyarray(py),
-        out.2.into_pyarray(py),
-        out.3.into_pyarray(py),
-    ))
-}
-
 /// Core of MemIndex.entities_with_tokens: AND of posting lists (rarest first), kind filter, unique entities.
 #[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -230,7 +149,6 @@ fn dense_topk<'py>(
 
 #[pymodule]
 fn lince_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(bfs_subgraph, m)?)?;
     m.add_function(wrap_pyfunction!(postings_and, m)?)?;
     m.add_function(wrap_pyfunction!(dense_topk, m)?)?;
     m.add_function(wrap_pyfunction!(perf::profile_enable, m)?)?;

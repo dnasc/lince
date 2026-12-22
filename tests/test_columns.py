@@ -173,16 +173,6 @@ def test_every_group_in_registry_order_with_known_values(kb, art):
     assert _col(s, x, "coref_tokens")[3] == 2 and _col(s, x, "coref_cand")[3] == 1
 
 
-def test_fast_graph_mode_gives_the_bfs_coherence(kb, art):
-    doc = marks.doc(TEXT)
-    bfs = _settings(art)
-    fast = dataclasses.replace(bfs, graph_mode="fast")
-    _, xb = Disambiguator(kb, bfs).features(doc)
-    _, xf = Disambiguator(kb, fast).features(doc)
-    assert np.allclose(_col(bfs, xb, "coherence"), _col(fast, xf, "coherence"))
-    assert _col(bfs, xb, "hits_auth").any() and not _col(fast, xf, "hits_auth").any()
-
-
 def _fit(path, width, seed):
     from catboost import CatBoost
 

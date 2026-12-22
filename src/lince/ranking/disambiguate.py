@@ -211,10 +211,10 @@ class Disambiguator:
         return keep_best(self.s, per_mention, seeds, pairs, score, coref)
 
     def _features(
-        self, doc: Document, per_mention: list[list[int]], priors: dict, sub, local: dict[int, int]
+        self, doc: Document, per_mention: list[list[int]], priors: dict
     ) -> tuple[list[tuple[int, int]], np.ndarray]:
         """One row per (mention, candidate); columns follow ``feature_names()``."""
-        return self._columns().features(doc, per_mention, priors, sub, local)
+        return self._columns().features(doc, per_mention, priors)
 
     def second_columns(
         self,
@@ -232,13 +232,7 @@ class Disambiguator:
         per_mention, seeds, priors = self._candidates(doc)
         per_mention, seeds = self._prune(doc, per_mention, seeds, priors)
         self._tl.graph = g
-        if self.s.graph_mode == "fast":
-            return self._features(doc, per_mention, priors, None, {})
-        sub = bfs_subgraph(
-            g, np.array(seeds, dtype=np.int64), self.s.max_depth, self.s.max_out_degree
-        )
-        local = {int(u): k for k, u in enumerate(sub.nodes.tolist())}
-        return self._features(doc, per_mention, priors, sub, local)
+        return self._features(doc, per_mention, priors)
 
     def candidates_only(self, doc: Document):
         """(per_mention, seeds, priors) without the graph step (stage-1 training)."""
@@ -267,8 +261,7 @@ class Disambiguator:
         per_mention, seeds = self._prune(doc, per_mention, seeds, priors)
         self._tl.graph = g
         t1 = time.perf_counter()
-        fast = self.s.graph_mode == "fast" and self.s.algorithm == "ranker"
-        if fast:
+        if self.s.algorithm == "ranker":
             sub = Subgraph(
                 np.array(seeds, dtype=np.int64),
                 np.zeros(len(seeds), dtype=np.int8),
@@ -306,7 +299,7 @@ class Disambiguator:
         local = {int(u): k for k, u in enumerate(sub.nodes.tolist())}
         pair_score: dict[tuple[int, int], float] = {}
         if self.s.algorithm == "ranker":
-            pairs, x = self._features(doc, per_mention, priors, None if fast else sub, local)
+            pairs, x = self._features(doc, per_mention, priors)
             if pairs:
                 pred = self._model().predict(
                     x, prediction_type="RawFormulaVal", thread_count=predict_threads()

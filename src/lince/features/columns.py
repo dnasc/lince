@@ -19,7 +19,7 @@ from lince.artefacts.types import MentionTyper, TypeIndex, encode_mentions, type
 from lince.core.document import Document
 from lince.core.settings import Settings
 from lince.features.registry import BASE_COLUMNS, CHEAP_COLUMNS, COREF_COLUMNS, feature_columns
-from lince.graph.csr import GraphVersion, coherence, hits, pagerank
+from lince.graph.csr import GraphVersion
 from lince.graph.fastcoh import candidate_coherence, candidate_relation
 from lince.graph.signals import GraphAux, TypeProfile, mw_relatedness, ppr_mass, type_coherence
 from lince.index.candidates import mention_tokens
@@ -252,7 +252,7 @@ class Columns:
         return pairs, np.column_stack([cols[f] for f in CHEAP_COLUMNS]).astype(np.float64)
 
     def features(
-        self, doc: Document, per_mention: list[list[int]], priors: dict, sub, local: dict[int, int]
+        self, doc: Document, per_mention: list[list[int]], priors: dict
     ) -> tuple[list[tuple[int, int]], np.ndarray]:
         """One row per (mention, candidate); columns follow ``FEATURES``."""
         pairs, cols = self.cheap_columns(doc, per_mention, priors)
@@ -261,22 +261,16 @@ class Columns:
         cm, ent, pv = cols["_cm"], cols["_ent"], cols["_pv"]
         groups = mention_groups(cm)
         m = len(pairs)
-        if sub is None:  # graph_mode == "fast"
-            coh = candidate_coherence(
-                getattr(self.tl, "graph", None) or self.kb.graph,
-                ent,
-                cm,
-                len(per_mention),
-                self.s.max_out_degree,
-            ) / max(1, len(per_mention) - 1)
-            hits_col = pr_col = np.zeros(m)
-        else:
-            n_nodes = max(1, len(sub.nodes))
-            auth, _ = hits(sub.adj, self.s.hits_iterations)
-            pr = pagerank(sub.adj)
-            cl = np.array([local[e] for _, e in pairs])
-            coh = coherence(sub.adj, cl, cm, len(per_mention)) / max(1, len(per_mention) - 1)
-            hits_col, pr_col = auth[cl] * n_nodes, pr[cl] * n_nodes
+        coh = candidate_coherence(
+            getattr(self.tl, "graph", None) or self.kb.graph,
+            ent,
+            cm,
+            len(per_mention),
+            self.s.max_out_degree,
+        ) / max(1, len(per_mention) - 1)
+        # hits_auth and local_pagerank keep their positions as zeros: the subgraph that fed them
+        # left the ranker path in #281
+        hits_col = pr_col = np.zeros(m)
         coh_gap = np.empty(m)
         for lo, hi in groups:
             coh_gap[lo:hi] = coh[lo:hi].max() - coh[lo:hi]

@@ -11,6 +11,8 @@ from dataclasses import dataclass
 # kb.schema.ALT, written out so this bottom layer imports nothing from lince (tests/test_settings.py)
 _ALT = 1
 
+BFS_REMOVED = "graph_mode 'bfs' was removed (#281): retrain the ranker (`lince train`)"
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -67,9 +69,9 @@ class Settings:
     # ranker columns (group "stage1"). Scored on the whole candidate pool before the cut, so the
     # values do not depend on prune_k; needs prune_model_path.
     stage1_score: bool = False
-    # "bfs": local subgraph (coherence + HITS + PageRank features); "fast": coherence straight
-    # from the global CSR between candidates (identical values, no subgraph, no HITS/PageRank)
-    graph_mode: str = "bfs"
+    # ranker graph columns: coherence straight from the global CSR between candidates. The only
+    # mode since #281 removed "bfs" (a local subgraph with HITS and PageRank columns).
+    graph_mode: str = "fast"
     # IMPROVEMENT: in-document coreference. A mention whose tokens are a proper subset of another
     # mention's tokens in the same document ("Jones" / "Dean Jones") borrows that mention's top
     # ``coref_k`` candidates (by its prior) and the ranker gets COREF_FEATURES.
@@ -115,6 +117,10 @@ class Settings:
     drop_features: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        if self.graph_mode == "bfs":
+            raise ValueError(BFS_REMOVED)
+        if self.graph_mode != "fast":
+            raise ValueError(f"graph_mode: unknown {self.graph_mode!r}")
         if self.prune_max is not None and not 1 <= self.prune_min <= self.prune_k <= self.prune_max:
             raise ValueError("adaptive pruning requires 1 <= prune_min <= prune_k <= prune_max")
         if self.prune_max is not None and self.coref:

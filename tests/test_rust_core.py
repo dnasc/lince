@@ -5,26 +5,6 @@ import pytest
 
 rc = pytest.importorskip("lince_core")
 
-from lince.graph.csr import GraphVersion, bfs_subgraph, build_csr
-
-
-def _graph(n=300, m=2500, seed=0):
-    r = np.random.default_rng(seed)
-    src = r.integers(0, n, m)
-    src[:200] = 7  # a hub
-    return GraphVersion.from_edges(src, r.integers(0, n, m), n)
-
-
-@pytest.mark.parametrize("cap", [None, 50])
-@pytest.mark.parametrize("depth", [1, 2, 3])
-def test_bfs_matches_python(cap, depth):
-    g = _graph()
-    seeds = np.array([3, 7, 3, 11, 250, 299, 5], dtype=np.int64)
-    p = bfs_subgraph(g, seeds, depth, cap)
-    nodes, level, ls, ld = rc.bfs_subgraph(g.base.indptr, g.base.indices, seeds, depth, cap)
-    assert np.array_equal(p.nodes, nodes) and np.array_equal(p.level, level)
-    assert (build_csr(ls, ld, len(nodes)) != p.adj).nnz == 0
-
 
 def test_postings_and():
     ptr = np.array([0, 4, 7, 9], dtype=np.int64)

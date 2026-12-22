@@ -112,7 +112,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--prune-model", default=None)
     ap.add_argument("--prune-k", type=int, default=10)
-    ap.add_argument("--graph-mode", choices=["bfs", "fast"], default="bfs")
     ap.add_argument(
         "--coref", action="store_true", help="in-document coreference candidates + features"
     )
@@ -192,7 +191,6 @@ def measure(args) -> None:
             kge_path=args.kge,
             prune_model_path=args.prune_model,
             prune_k=args.prune_k,
-            graph_mode=args.graph_mode,
             coref=args.coref,
             coref_k=args.coref_k,
             team_path=args.team,

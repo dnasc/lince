@@ -63,7 +63,7 @@ CLASSIC_SPLITS = SPLITS
 def _classic_profiles(kb: str) -> dict:
     from lince.core.settings import Settings
 
-    base = {"algorithm": "hits", "graph_mode": "bfs"}
+    base = {"algorithm": "hits"}
     if kb == "dbp":
         return {
             f"dbp_{alg}": Settings(**{**base, "algorithm": alg})

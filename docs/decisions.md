@@ -5,6 +5,40 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-22: The ranker's `bfs` graph mode is removed; `graph_mode` defaults to `fast`
+
+Status: active. Reopen if a config D feature table differs from the one before the change, or if
+a shipped card turns out to need the `bfs` columns.
+
+Decision (#281, part 1): the ranker no longer builds a local subgraph. `graph_mode` has one value,
+`fast`, which is now the default. Coherence comes straight from the global CSR. `hits_auth` and
+`local_pagerank` keep their positions in the column list as zeros, as they already were in `fast`
+mode. The Rust export of the subgraph expansion, used only by a test, is removed with that test.
+`Settings(graph_mode="bfs")` raises with a retrain message, and so does any card trained in `bfs`
+mode, including a card that predates the field (`bfs` was then the default).
+
+One exemption: a `bfs` card whose features include none of `coherence`, `coherence_gap`,
+`hits_auth` and `local_pagerank` serves unchanged. That covers the stage-1 cards
+(`prune_potion*.cbm`), which run before the graph step. `graph_mode` is no longer in the stage-1
+ignore list, so this rule is the only way a stored `bfs` passes. Tests cover both sides
+(`tests/test_graph_mode.py`).
+
+Evidence, from `scripts/cleanroom_equiv.py` under the KB lock:
+- The sha256 of every document's config D feature matrix, without the feature cache, is identical
+  before (393b37f plus the harness) and after: 1,340 documents of AIDA train and testa, KORE50 and
+  Reuters-128.
+- Classic predictions are identical: 10 profiles (hits, pagerank and coherence on both KBs; hybrid,
+  prior, depth 1 and a hub cap on Wikidata5M), 5 splits.
+
+Cost:
+- The cards refused are `ranker_minilm_kge`, `ranker_p10_bfs`, `ranker_potion`,
+  `ranker_potion_kge` and `ranker_types`. None is shipped.
+- The golden feature fixture's unpruned table was in `bfs` mode. Its digest moved, so
+  `FEATURE_VERSION` is 2 and the cached feature tables re-extract once.
+
+The classic profile keeps its own subgraph, HITS and PageRank. Their clean-room rewrite is #281's
+second part.
+
 ## 2026-12-22: Candidate generation's label rules reimplemented in a clean room, same behaviour
 
 Status: active. Reopen if a candidate list differs from the code it replaced on any corpus, or if

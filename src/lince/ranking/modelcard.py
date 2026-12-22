@@ -6,7 +6,8 @@ import json
 import logging
 from pathlib import Path
 
-from lince.core.settings import Settings
+from lince.core.settings import BFS_REMOVED, Settings
+from lince.features.registry import LEAVES
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +52,21 @@ MODEL_BOUND_SETTINGS = (
     "gnn_path",
     "cbd_path",
 )
+
+
+# the columns a "bfs" card took from the local subgraph that #281 removed
+_BFS_COLUMNS = frozenset(LEAVES["csr_coherence"].columns + LEAVES["hits"].columns)
+
+
+def bfs_exempt(path: Path | str, card: dict) -> bool:
+    """True for a "bfs" card that uses no graph column (a stage-1 card), which serves unchanged;
+    raises for any other "bfs" card. A card without graph_mode predates it, when "bfs" was the
+    default."""
+    if card.get("settings", {}).get("graph_mode", "bfs") != "bfs":
+        return False
+    if _BFS_COLUMNS & set(card.get("features", ())):
+        raise ValueError(f"{path}: {BFS_REMOVED}")
+    return True
 
 
 def model_card_path(model_path: str) -> str:
@@ -121,11 +137,14 @@ def serving_card(card_path: str, root: str | None = None) -> tuple[Settings, Pat
     if path.suffix != ".json" or not model.is_file():
         raise ValueError(f"{path}: expected a model sidecar next to its ranker file")
     try:
-        stored = json.loads(path.read_text())["settings"]
+        card = json.loads(path.read_text())
+        stored = card["settings"]
         unknown = sorted(set(stored) - set(Settings.__dataclass_fields__))
         settings = {k: tuple(v) if isinstance(v, list) else v for k, v in stored.items()}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise ValueError(f"{path}: invalid ranker card ({exc})") from exc
+    if bfs_exempt(path, card):
+        settings.pop("graph_mode", None)
     if unknown:
         raise ValueError(f"{path}: settings unknown to this version of lince: {unknown}")
     if root is not None:
@@ -236,6 +255,8 @@ def check_model_card(
             f"{card_file} missing: retrain with bench/train_ranker.py (it writes the card)"
         )
     card = json.loads(card_file.read_text())
+    if bfs_exempt(card_file, card):
+        ignore = (*ignore, "graph_mode")
     if tuple(card["features"]) != tuple(features):
         raise ValueError(
             f"model {model_path} was trained on features {card['features']}, "
