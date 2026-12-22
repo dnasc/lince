@@ -5,6 +5,28 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-21: The Dev Kit integration is optional and lives outside the repo
+
+Status: active (supersedes the installation part of 2026-12-14 "Agent merges pass the Dev Kit merge
+guard, pinned with the planner to one commit")
+
+Owner decision, 2026-12-17 (#243): `dnasc/dev-kit` stays private, so nothing tracked here may need
+it. A reader of a public lince could not install the plugin or fetch the planner. Removed:
+the marketplace and plugin keys of `.claude/settings.json` (its permissions stay),
+`.codex/config.toml`, `.agents/plugins/marketplace.json`, `.copier-answers.yml`, the plugin
+install steps in the README and the planner fetch in AGENTS.md. The development flow moved from
+the README to `CONTRIBUTING.md`.
+
+The merge rule itself does not change: review of the exact head, `ci-local` on that head, a State
+comment and the pinned squash command (AGENTS.md, Process). A maintainer who wants the hook to
+enforce it enables the plugin in their own, untracked settings (user settings or
+`.claude/settings.local.json`).
+
+Evidence: `git grep -i dev-kit` matches only this file.
+
+Reopen if: the Dev Kit becomes public, or the merge rule needs a guard that every contributor
+runs (then a server-side check, not a local plugin).
+
 ## 2026-12-21: `lince train` reads the prior's sources and stops when one is missing or changed
 
 Status: active
@@ -1204,7 +1226,9 @@ refresh leaves a touched entity's flag different from a fresh build.
 
 ## 2026-12-14: Agent merges pass the Dev Kit merge guard, pinned with the planner to one commit
 
-Status: active (amends 2026-12-09 "main is guarded locally; PRs merge only after ci-local passes")
+Status: active for the merge rule; superseded on how the guard is installed by 2026-12-21 "The Dev
+Kit integration is optional and lives outside the repo" (amends 2026-12-09 "main is guarded
+locally; PRs merge only after ci-local passes")
 
 Both clients load `github-flow@lince-dev-kit` from Dev Kit commit `dc19eab` (#126). Its
 PreToolUse hook (`plugins/github-flow/runtime/guard_policy.py`) refuses `gh pr merge` unless the

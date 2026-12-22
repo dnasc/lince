@@ -1,7 +1,6 @@
 # Writing docs
 
-Which docs exist, where they live and what each one holds. It comes from the dev-kit
-template; change it there, not here.
+Which docs exist, where they live and what each one holds.
 
 ## Every doc
 
@@ -24,9 +23,9 @@ template; change it there, not here.
 | Research | `research/<topic>/` | sources, data and scripts; a primary quote next to each figure |
 | Scratch | `.tmp/` (ignored) | `handoff.md` and files for the task in progress only |
 
-Nothing doc-like at the repo root besides `README.md`, `AGENTS.md` and `CHANGELOG.md`. A
-rendered page (an HTML view, a hosted artifact) is built from a source in the repo, and its
-URL is recorded next to that source.
+Nothing doc-like at the repo root besides `README.md`, `AGENTS.md`, `CONTRIBUTING.md` and
+`CHANGELOG.md`. A rendered page (an HTML view, a hosted artifact) is built from a source in the
+repo, and its URL is recorded next to that source.
 
 ## Decision entries
 
