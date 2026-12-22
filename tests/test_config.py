@@ -203,6 +203,10 @@ def test_settings_overrides_keep_the_value_given():
 
 
 DRY_RUN = {
+    "coref_ship": """\
+base: 52 features, extraction group 4970f6ceac
+model: 59 features, extraction group 588ce792c9
+""",
     "coref_spike": """\
 base: 52 features, extraction group 14622b70c4
 none: 52 features, extraction group bc6611b2ee

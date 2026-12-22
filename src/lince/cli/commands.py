@@ -134,7 +134,7 @@ def train(args) -> None:
     from lince.project.training import train_project
 
     proj = Project.open(args.project_dir)
-    opts = {k: getattr(args, k) for k in ("iterations", "loss", "prior_folds", "threads")}
+    opts = {k: getattr(args, k) for k in ("iterations", "loss", "prior_folds", "threads", "coref")}
     out = train_project(proj, args.train, args.dev, log=_log, **opts)
     keys = {"prune": "dev_accuracy", "ranker": "dev_accuracy_given_gold_in_candidates"}
     dev = ", ".join(f"{k} {out[k][v]}" for k, v in keys.items() if k in out)

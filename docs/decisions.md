@@ -5,9 +5,53 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-22: Name expansion by a pairwise coreference model, confirmed on testb
+
+Status: active (supersedes 2026-12-21 "Provisional (testa only, testb in #274): name expansion by
+a pairwise coreference model"; out of domain it loses 1.25 points pooled, #279)
+
+Decision (#272): #271's normalisation does not rewrite a mention into a longer one. A pairwise
+CatBoost over 17 pair features links mentions of the same entity; the short mention borrows the
+linked mention's candidates and the ranker reads the link probability (`coref_p`). #274 ships it:
+the Rust engine computes the links and columns (parity on testb), `lince train --coref` fits the
+pair model into the bundle with a card pinning the pair features, and serving checks its hash.
+
+Evidence on testa (#272): the model's pairwise F1 is 0.906, the AGDISTIS substring rule's 0.825 and
+a token-suffix rule's 0.805. End to end (config D without prune, seeds 0 and 1) the model scores
+91.96 ± 0.05 against 91.70 ± 0.17 for the AGDISTIS rewrite and 91.63 for the token rule, recall
+unchanged (99.11). The rule was fixed before the run: docs/spikes/2026-12-21-mention-coreference.md.
+
+Evidence on testb (#274, `experiments/coref_ship/results.md`): full config D, seeds 0 and 1, both
+variants in one run. The rule, posted on #274 before the run: the model's mean testb is at least
+the AGDISTIS rewrite's. It is: 90.55 against 90.11.
+
+| variant | testa | testb | KORE50 | Reuters-128 | OOD pooled | recall testb / Reuters |
+|---|---|---|---|---|---|---|
+| D, AGDISTIS rewrite, shipped prune | 92.07 ± 0.29 | 90.11 ± 0.35 | 57.80 ± 1.50 | 79.97 ± 0.46 | 75.86 ± 0.09 | 97.85 / 89.34 |
+| D, pair model links, refitted prune | 92.41 ± 0.26 | 90.55 ± 0.27 | 60.64 ± 1.50 | 77.79 ± 1.03 | 74.61 ± 1.12 | 97.96 / 86.43 |
+
+- Out of domain this is not a win: OOD pooled is −1.25 (75.86 → 74.61). KORE50 gains 2.84, but
+  Reuters-128 loses 2.18 with 2.9 points less candidate recall (89.34 → 86.43), so the loss is in
+  candidate generation (#279: the rewrite's candidates or the refitted prune cut).
+- The pair model reads its top-prior feature from the serving KB's prior. Refitted on the
+  AIDA-free Wikipedia prior (2026-12-17) its testa pairwise F1 is 0.900, against 0.906 on
+  ReFinED's: the spike's pairwise numbers were not inflated by ReFinED's prior. Config D runs the
+  ReFinED-prior refit (`data/kb/coref_pair.cbm`), so the model is trained and served on one prior.
+- With NER tags coded as numbers (the Rust GBDT has no categorical features) the testa F1 maximum
+  moved from 0.45 to 0.35; 0.35 was fixed on testa before testb.
+- Which prior config D uses (ReFinED's `pem` or an AIDA-free one) is config D's question, recorded
+  on 2026-12-15 and 2026-12-17, not this model's.
+
+Alternative not taken: the token-suffix rule proposed for #271. It misses acronyms and demonyms
+(pairwise recall 0.779 against 0.871) and is no better than the rule it would replace.
+
+Reopen if: a later testb run of config D (two seeds) puts the AGDISTIS rewrite above the model; the
+Rust engine stops matching Python on the coreference columns; or #279 traces the Reuters-128 loss
+to the links themselves and borrowing cannot recover it.
+
 ## 2026-12-21: Provisional (testa only, testb in #274): name expansion by a pairwise coreference model
 
-Status: provisional. Measured on testa only; it becomes active only if testb under #274 confirms it
+Status: superseded by 2026-12-22 Name expansion by a pairwise coreference model, confirmed on testb
 
 Decision (#272): #271's normalisation does not rewrite a mention into a longer one. A pairwise
 CatBoost over 17 pair features links mentions of the same entity; the short mention borrows the

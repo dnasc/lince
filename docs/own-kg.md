@@ -210,7 +210,7 @@ prior: {alias_weight: 0.1}
 train: {iterations: 500, prior_k: 30, max_out_degree: 200, prune_k: 10, prune: auto,
         loss: YetiRank, depth: 6, learning_rate: 0.05, tag_dropout: 0.3, dense_k: 0,
         dense_gate: 1.01,
-        use: [dense, kge], prior_folds: 3, threads: 4, seed: 0}
+        use: [dense, kge], prior_folds: 3, coref: false, threads: 4, seed: 0}
 profiles:
   quality: {cross_encoder: null, threshold: 0.0, weight: 1.0, k: 5, window: 300}
 ```
@@ -416,6 +416,14 @@ For adaptive pruning, set `train.prune_min: 5`, `train.prune_k: 10` and `train.p
 in the project configuration. The first value reserves slots, the middle defines the same
 per-document budget as fixed-width pruning, and the last caps any one mention. Training
 records the policy in the model card that serving reads. This policy uses Python inference.
+
+`train.coref: true` (or `lince train --coref`) first fits a pairwise mention coreference model:
+every pair of mentions in a training document, positive when both carry the same gold entity,
+with its top-prior feature held out like the ranker's rows. A short mention linked to a longer one
+borrows its candidates, and the ranker gets the `coref` and `coref_p` columns, in place of the
+AGDISTIS name rewrite. The link threshold is the dev F1 maximum. The model goes into the bundle as
+`pair.cbm`, and the prune and ranker cards record its hash: serving refuses another pair model. On
+AIDA it finds coreferent pairs at F1 0.90 against 0.83 for the rewrite (`docs/decisions.md`).
 
 Model cards are written next to the models and referenced in the manifest. Each `lince train` run
 writes its prune model, ranker and cards to a new `models/<bundle>/` directory, and saving the
