@@ -127,6 +127,8 @@ class TrainConfig(StrictModel):
     dense_gate: Number = 1.01
     use: tuple[Literal["dense", "kge"], ...] = ("dense", "kge")
     prior_folds: Int = 3
+    # the pairwise coreference model links mentions in place of the AGDISTIS rewrite (#272, #274)
+    coref: bool = False
     threads: Int = 4
     seed: Int = 0
 

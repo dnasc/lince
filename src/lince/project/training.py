@@ -33,6 +33,7 @@ from lince.corpus.format import stats as corpus_stats
 from lince.kb.store import ALT, KnowledgeBase
 from lince.project.bundles import staged_bundle, write_model
 from lince.project.config import TrainConfig
+from lince.project.coref_training import fit_project_pair
 from lince.project.corpora import Corpora, doc_key, read_corpora
 from lince.project.manifest import now
 from lince.project.prior import (
@@ -212,16 +213,22 @@ class _Trainer:
         return self.project.path("models") / self.bundle
 
     def features(self, settings: Settings, stage: str) -> tuple[Rows, Rows]:
-        """(train rows, dev rows), each from a prior without the documents it is measured on."""
         make = functools.partial(Disambiguator, self.kb, settings)
+        return self.rows(
+            lambda docs: collect(make(), self.kb, docs, stage)[:3], self.corpora.train_aug
+        )
+
+    def rows(self, of: Callable[[list[Document]], Rows], train: list[Document]):
+        """(train rows, dev rows) of ``of``, each from a prior without the documents it is measured
+        on; ``train`` is the training split as ``of`` reads it (with or without tag dropout)."""
         c = self.corpora
         if c.crossfit or c.dev_overlap:
-            return self._held_out_rows(make, stage)
-        return collect(make(), self.kb, c.train_aug, stage)[:3], collect(
-            make(), self.kb, c.dev, stage
-        )[:3]
+            return self._held_out_rows(of, train)
+        return of(train), of(c.dev)
 
-    def _held_out_rows(self, make, stage: str) -> tuple[Rows, Rows]:
+    def _held_out_rows(
+        self, of: Callable[[list[Document]], Rows], train: list[Document]
+    ) -> tuple[Rows, Rows]:
         project, kb, c, folds = self.project, self.kb, self.corpora, self.cfg.prior_folds
         prior = project.manifest.prior
         if prior is None or prior.alias_weight is None:
@@ -241,13 +248,13 @@ class _Trainer:
             for i, _ in enumerate(fold_priors(kb, iter(doc_sets), fold_path, prior.alias_weight)):
                 kb.load_index(cache=None)
                 if i < len(helds):
-                    parts.append(collect(make(), kb, c.train_aug[i::folds], stage)[:3])
+                    parts.append(of(train[i::folds]))
                     continue
                 if not c.crossfit:
-                    parts.append(collect(make(), kb, c.train_aug, stage)[:3])
-                dev = collect(make(), kb, c.dev, stage)[:3]
+                    parts.append(of(train))
+                dev = of(c.dev)
         if dev is None:
-            dev = collect(make(), kb, c.dev, stage)[:3]
+            dev = of(c.dev)
         xtr = np.vstack([p[0] for p in parts if len(p[0])])
         ytr = np.concatenate([p[1] for p in parts])
         return (xtr, ytr, [g for p in parts for g in p[2]]), dev
@@ -438,6 +445,10 @@ def train_project(
             }
             t.stats_common = _stats_common(project, cfg, c, train_path, dev_path)
             t.card_common = _card_common(project, cfg, kb, base)
+            if cfg.coref:
+                base = fit_project_pair(t, base)
+            else:
+                project.manifest.drop_model("pair")
             prune_path = t.prune(base)
             t.ranker(dataclasses.replace(base, prune_model_path=prune_path))
         finally:

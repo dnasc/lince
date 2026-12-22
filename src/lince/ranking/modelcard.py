@@ -211,6 +211,12 @@ def _same(key: str, was, now, roots: list[Path]) -> bool:
     return any((root / was).resolve() == Path(now).resolve() for root in roots)
 
 
+def _sha256(path: str | None) -> str | None:
+    import hashlib
+
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest() if path else None
+
+
 def check_model_card(
     model_path: str, features: tuple[str, ...], settings: Settings, ignore: tuple[str, ...] = ()
 ) -> dict:
@@ -229,6 +235,12 @@ def check_model_card(
     fields, old = Settings.__dataclass_fields__, card["settings"]  # old cards lack newer flags
     was = {k: old.get(k, fields[k].default) for k in MODEL_BOUND_SETTINGS}
     was = {k: tuple(v) if isinstance(v, list) else v for k, v in was.items()}  # JSON lists
+    if card.get(
+        "pair_model_sha256"
+    ):  # a bundle's pair model moves with the project: its hash binds
+        ignore = (*ignore, "coref_model_path")
+        if _sha256(settings.coref_model_path) != card["pair_model_sha256"]:
+            raise ValueError("pairwise coreference model differs from the one used in training")
     if "team_path" not in ignore and check_team_rule(card, settings.team_path):
         ignore = (*ignore, "team_path")
     found = card_root(card_file, old)

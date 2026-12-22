@@ -207,6 +207,8 @@ class Project:
             }
             if card.get("prune_model_sha256"):
                 kw["prune_model_path"] = str(self.root / self.manifest.models["prune"].path)
+            if card.get("pair_model_sha256"):
+                kw["coref_model_path"] = str(self.root / self.manifest.models["pair"].path)
             if card.get("dense_model"):
                 kw["dense_path"] = str(self.path("dense"))
             if (card.get("team") or {}).get("managed"):

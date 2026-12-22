@@ -88,6 +88,12 @@ def _add_train_parsers(sub: _Sub) -> None:
         help="cross-fit the prior when built from the training data",
     )
     p.add_argument("--threads", type=int, default=None)
+    p.add_argument(
+        "--coref",
+        action="store_true",
+        default=None,
+        help="fit the pairwise mention coreference model; it replaces the AGDISTIS name rewrite",
+    )
     p.add_argument("--json", action="store_true", help="print the full training report as JSON")
 
     p = sub.add_parser(
