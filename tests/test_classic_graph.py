@@ -7,7 +7,7 @@ import pytest
 import scipy.sparse as sp
 
 from lince.core.settings import Settings
-from lince.graph.csr import GraphVersion, bfs_subgraph, build_csr, hits, pagerank
+from lince.graph.csr import GraphVersion, bfs_subgraph, build_csr, coherence, hits, pagerank
 from lince.ranking.classic import classic_scores
 
 
@@ -143,6 +143,26 @@ def test_classic_coherence_counts_other_mentions_within_two_hops():
     assert got == {
         (i, e): count[e] + float(auth[local[e]]) for i, c in enumerate(PER_MENTION) for e in c
     }
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_a_shared_candidate_has_one_coherence_count(seed):
+    """A candidate reaches itself in two hops, so each of its mentions sees the others: the
+    coherence algorithm's maximum over mentions is then the count under any one of them. If this
+    ever fails, the maximum starts to matter and needs a test of its own."""
+    r = np.random.default_rng(seed)
+    n = int(r.integers(3, 25))
+    m = int(r.integers(0, 3 * n))
+    adj = build_csr(r.integers(0, n, m), r.integers(0, n, m), n)
+    per_mention = [sorted(set(r.integers(0, n, 4).tolist())) for _ in range(int(r.integers(2, 6)))]
+    pairs = [(i, e) for i, c in enumerate(per_mention) for e in c]
+    c = coherence(
+        adj, np.array([e for _, e in pairs]), np.array([i for i, _ in pairs]), len(per_mention)
+    )
+    counts: dict[int, set[float]] = {}
+    for (_, e), v in zip(pairs, c.tolist(), strict=True):
+        counts.setdefault(e, set()).add(v)
+    assert all(len(v) == 1 for v in counts.values())
 
 
 def test_classic_prior_breaks_ties_by_authority():

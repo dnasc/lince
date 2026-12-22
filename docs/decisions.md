@@ -76,8 +76,18 @@ Evidence:
 - The gate does not run the KB comparison, so `tests/test_classic_graph.py` pins the spec's
   worked examples. They cover the expansion with and without the cap, depth 0 and the levels,
   HITS, PageRank (dangling mass, the float32 reciprocal, the stop rule), and each classic
-  algorithm on a toy graph. Twelve mutations of the new code, such as `<` for `<=` in the cap
-  or the distance taken after normalising, each fail at least one of these tests.
+  algorithm on a toy graph.
+- Mutations run against these tests:
+  - 12 are killed: `<` for `<=` in the cap, the float64 reciprocal, no dangling mass, the
+    distance taken after normalising, half the threshold, the hub from the updated authority,
+    one depth too many, no authority in `coherence`, no division in `hybrid`, and both 10⁻⁶
+    weights changed.
+  - 2 survive: the coherence maximum over mentions replaced by the last mention, or by the
+    minimum. They are equivalent mutants. A shared candidate reaches itself in two hops, so each
+    of its mentions sees the others, and its count is the same under every mention; with no
+    neighbour it is 0 under all. A property test on 200 random graphs pins that equality, and it
+    fails when `coherence` reaches one hop only. If it ever fails, the maximum needs a test of
+    its own.
 
 Structural comparison, old against new, read side by side by the spec writer:
 - `classic_scores` is structured differently. It returns early per algorithm, takes the maximum
