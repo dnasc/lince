@@ -117,7 +117,7 @@ class Disambiguator:
         self, doc: Document
     ) -> tuple[list[list[int]], list[int], dict[tuple[int, int], float]]:
         """Per mention, accepted candidate ids; all ids in insertion order; p(e|m) per (mention, id)."""
-        gen = Candidates(self.kb, self.s, self._tl, self._memo, self._pool_cache)
+        gen = Candidates(self._pinned(), self.s, self._tl, self._memo, self._pool_cache)
         return gen.generate(doc)
 
     @staticmethod
@@ -125,7 +125,11 @@ class Disambiguator:
         return coref_antecedents(mentions)
 
     def _columns(self) -> Columns:
-        return Columns(self.kb, self.s, self._tl, self._res)
+        return Columns(self._pinned(), self.s, self._tl, self._res)
+
+    def _pinned(self) -> KnowledgeBase:
+        """The KB pinned by the ``run`` in progress on this thread, else the live one."""
+        return getattr(self._tl, "kb", None) or self.kb
 
     FEATURES = BASE_COLUMNS
     COREF_FEATURES = COREF_COLUMNS
@@ -240,8 +244,24 @@ class Disambiguator:
         """(per_mention, seeds, priors) without the graph step (stage-1 training)."""
         return self._candidates(doc)
 
-    def run(self, doc: Document, graph: GraphVersion | None = None) -> tuple[list[Result], Trace]:  # noqa: PLR0915
-        g = graph or self.kb.graph  # pin one version for the whole document
+    def run(
+        self, doc: Document, graph: GraphVersion | KnowledgeBase | None = None
+    ) -> tuple[list[Result], Trace]:
+        """Link ``doc`` on one KB version: ``graph`` is a graph version, or a KB pinned with
+        ``KnowledgeBase.pinned`` (a batch shares one); by default the current version.
+
+        Labels, facts and graph all come from that version, and the trace reports it."""
+        kb = graph if isinstance(graph, KnowledgeBase) else self.kb.pinned(graph)
+        prev = getattr(self._tl, "kb", None)
+        self._tl.kb = kb
+        try:
+            return self._run(doc, kb, kb.graph)
+        finally:
+            self._tl.kb = prev
+
+    def _run(  # noqa: PLR0915
+        self, doc: Document, kb: KnowledgeBase, g: GraphVersion
+    ) -> tuple[list[Result], Trace]:
         t0 = time.perf_counter()
         per_mention, seeds, priors = self._candidates(doc)
         per_mention, seeds = self._prune(doc, per_mention, seeds, priors)
@@ -323,7 +343,7 @@ class Disambiguator:
         def sc(mi: int, e: int) -> float:
             return pair_score[(mi, e)] if pair_score else float(score[local[e]])
 
-        uris = self.kb.uris(seeds)
+        uris = kb.uris(seeds)
         pos = {e: k for k, e in enumerate(seeds)}
         results = []
         for mi, (m, cands) in enumerate(zip(doc.mentions, per_mention, strict=True)):

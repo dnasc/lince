@@ -100,7 +100,7 @@ def _exercise_team_path_override(p):
 def _exercise_refresh(p, settings, tmp_path):
     kb = p.kb(read_only=False)
     try:
-        engine = VersionedEngine(kb, lambda: make_rust_engine(p, kb, settings, None))
+        engine = VersionedEngine(kb, lambda pinned: make_rust_engine(p, pinned, settings, None))
         dis = p.disambiguator(kb, "fast")
         assert isinstance(dis, Disambiguator)
         dis.warm()
@@ -218,7 +218,7 @@ s = dataclasses.replace(proj.settings("fast"), model_path=model, team_path=str(p
 kb = proj.kb(read_only=True)
 dis = Disambiguator(kb, s)
 dis.warm()
-ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, s, None))
+ve = VersionedEngine(kb, lambda pinned: make_rust_engine(proj, pinned, s, None))
 held = ve.get()
 doc = Document.from_annotated("<entity>Harbor FC</entity>")
 
