@@ -39,7 +39,6 @@ FUNCTION_EXCEPTIONS = {
     "src/lince/features/cache.py:FeatureStore._extract": 53,
     "src/lince/features/columns.py:Columns._extra_graph_columns": 68,
     "src/lince/features/columns.py:Columns.cheap_columns": 105,
-    "src/lince/features/columns.py:Columns.features": 58,
     "src/lince/features/columns.py:Columns.second_columns": 53,
     "src/lince/features/registry.py:_leaf": 88,
     "src/lince/index/memindex.py:MemIndex.build": 60,
