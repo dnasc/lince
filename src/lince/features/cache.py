@@ -185,6 +185,17 @@ def group_fps(s) -> dict[str, str | None]:
     return out
 
 
+LATE_FIELDS = {
+    "acronym": False,
+    "stem_fallback": False,
+    "affix_clean": True,
+    "label_preprocess": True,
+    "coref_links": "subset",
+    "coref_model_path": None,
+    "coref_threshold": 0.5,
+}
+
+
 def extraction_settings(s) -> dict:
     """Settings that shape candidate rows and shared columns."""
     d = dataclasses.asdict(s)
@@ -192,8 +203,8 @@ def extraction_settings(s) -> dict:
         d.pop(k, None)
     if d["prune_max"] is None:
         del d["prune_min"], d["prune_max"]
-    for k in ("acronym", "stem_fallback"):  # off: the keys of entries cached before they existed
-        if not d[k]:
+    for k, off in LATE_FIELDS.items():  # off: the keys of entries cached before they existed
+        if d[k] == off:
             del d[k]
     return d
 
@@ -205,6 +216,8 @@ def key_parts(
     d = extraction_settings(s)
     prune = d.pop("prune_model_path", None)
     arte = {k: artefact_fp(d.pop(k, None)) for k in ("dense_path", "kge_path")}
+    if "coref_model_path" in d:
+        arte["coref_model_path"] = artefact_fp(d.pop("coref_model_path"))
     return {
         "feature_version": FEATURE_VERSION,
         "feature_digest": FEATURE_DIGESTS[FEATURE_VERSION],

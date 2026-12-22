@@ -75,19 +75,19 @@ def test_model_links_take_the_best_longer_mention_above_threshold():
 def _model(tmp_path) -> str:
     rng = np.random.default_rng(0)
     x, y = [], []
-    for _ in range(200):
-        a, b = (
-            (m("Bill Clinton", "PER"), m("Clinton", "PER"))
-            if rng.random() < 0.5
-            else (
-                m("Paris", "LOC"),
-                m("Gore", "PER"),
-            )
-        )
+    pairs = [
+        (m("Bill Clinton", "PER"), m("Clinton", "PER"), 1),
+        (m("Bill Clinton", "PER"), m("Paris", "LOC"), 0),
+        (m("Paris", "LOC"), m("Gore", "PER"), 0),
+    ]
+    for _ in range(300):
+        a, b, label = pairs[int(rng.integers(3))]
         _, f = pair_features([a, b], [-1, -1])
         x.append(f[0])
-        y.append(int(a.surface == "Bill Clinton"))
-    model = CatBoostClassifier(iterations=20, verbose=False, cat_features=list(CAT_FEATURES))
+        y.append(label)
+    model = CatBoostClassifier(
+        iterations=20, verbose=False, thread_count=1, cat_features=list(CAT_FEATURES)
+    )
     model.fit(x, y)
     path = str(tmp_path / "pair.cbm")
     model.save_model(path)
