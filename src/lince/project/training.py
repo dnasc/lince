@@ -34,7 +34,13 @@ from lince.kb.store import ALT, KnowledgeBase
 from lince.project.config import TrainConfig
 from lince.project.corpora import Corpora, doc_key, read_corpora
 from lince.project.manifest import now
-from lince.project.prior import MEMORY_LIMIT, fold_priors, full_prior_after, load_prior
+from lince.project.prior import (
+    FOLD_PRIOR_MARKER,
+    MEMORY_LIMIT,
+    fold_priors,
+    full_prior_after,
+    load_prior,
+)
 from lince.project.project import Project, ProjectError, core_fingerprint
 from lince.ranking.disambiguate import Disambiguator, Settings, model_card_path
 
@@ -55,7 +61,9 @@ def build_prior(
             {"path": str(Path(c).resolve()), "sha256": corpus_fingerprint(c), **corpus_stats(d)}
         )
     aw = project.config.prior.alias_weight if alias_weight is None else alias_weight
-    kb = project.kb(read_only=False, load_index=False)
+    # no restore of an interrupted run's full prior first: this replaces it, and it may be the fix
+    # for a prior.parquet that is gone
+    kb = project.kb(read_only=False, load_index=False, restore_prior=False)
     try:
         out = load_prior(kb, docs, project.path("prior") / "prior.parquet", aw, memory_limit)
         kb.load_index()  # writes the serving cache for the new fingerprint
@@ -68,6 +76,7 @@ def build_prior(
             f"+ aliases (weight {aw})",
         )
         project.save()
+        (project.path("prior") / FOLD_PRIOR_MARKER).unlink(missing_ok=True)
     finally:
         kb.close()
     return prior.model_dump(mode="json", exclude_unset=True)

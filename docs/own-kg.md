@@ -445,10 +445,12 @@ from the corpora as they are now, then train again:
 lince prior DIR train.jsonl other-source.jsonl ...
 ```
 
-Fold priors, and the dev prior without dev documents, replace the KB's prior table while training runs; the full prior is loaded back when
-training ends, also when it fails. If the process is killed in between, `prior/fold.active` stays:
-the next writable open of the project (`lince train`, `lince prior`) restores the full prior, and a
-read-only open (`lince serve`, `lince annotate`) refuses until then.
+Fold priors, and the prior without the dev documents, replace the KB's prior table while training
+runs; the full prior is loaded back when training ends, also when it fails. If the process is killed
+in between, `prior/fold.active` stays: the next writable open of the project (`lince train`,
+`lince prior`) restores the full prior from `prior/prior.parquet`, and a read-only open (`lince
+serve`, `lince annotate`, `lince evaluate`) refuses until then. If `prior.parquet` is gone, the
+writable open says so; `lince prior DIR CORPUS...` rebuilds the prior and clears the marker.
 
 Set `artefacts.team: true` to build sports-team flags from project descriptions with the English
 team-description rule. Trained project rankers use the flags when this artefact exists. Incremental

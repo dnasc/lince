@@ -66,16 +66,31 @@ def test_an_extraction_failure_restores_the_full_prior(setup, folds):
     assert not list((root / "prior").glob("fold.active"))
 
 
-def test_a_run_killed_mid_fold_is_refused_read_only_and_restored_writable(setup):
-    root, train, before = setup
-    # the process dies between loading a fold prior and putting the full one back
+def _kill_mid_fold(root: Path, train: Path) -> None:
+    """The process dies between loading a fold prior and putting the full one back."""
     with (
         patch("lince.project.training.collect", _boom),
         patch.object(KnowledgeBase, "load_pem", _boom),
         pytest.raises(RuntimeError),
     ):
         train_project(Project.open(root), train, train, log=lambda _m: None, **FIT)
-    with pytest.raises(ProjectError, match="fold prior"):
+
+
+def test_a_run_killed_mid_fold_is_refused_read_only_and_restored_writable(setup):
+    root, train, before = setup
+    _kill_mid_fold(root, train)
+    with pytest.raises(ProjectError, match="fold.active exists"):
         Project.open(root).kb(read_only=True, load_index=False)
     Project.open(root).kb(read_only=False, load_index=False).close()
+    assert _pem(root) == before
+
+
+def test_lince_prior_recovers_when_the_full_prior_file_is_gone(setup):
+    root, train, before = setup
+    _kill_mid_fold(root, train)
+    (root / "prior" / "prior.parquet").unlink()
+    with pytest.raises(ProjectError, match="lince prior"):
+        Project.open(root).kb(read_only=False, load_index=False)
+    build_prior(Project.open(root), [train], alias_weight=0)
+    assert not (root / "prior" / "fold.active").exists()
     assert _pem(root) == before
