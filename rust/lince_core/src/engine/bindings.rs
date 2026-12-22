@@ -1,4 +1,4 @@
-use super::coref::{CorefCfg, Links, PAIR_FEATURES};
+use super::coref::{CorefCfg, Links};
 use super::dense::load_prefix;
 use super::{char_spans, tag_codes, utf8, view, view2, Arrays, Cfg, Dense, Engine, Offs, Pipe};
 use crate::coh::Emb;
@@ -124,41 +124,11 @@ impl Engine {
                 .map_err(|e| PyValueError::new_err(format!("{p}: {e}")))?;
             Gbdt::parse(&t).map_err(|e| PyValueError::new_err(format!("{p}: {e}")))
         };
-        let coref = if coref {
-            let links = match coref_links {
-                "subset" => Links::Subset,
-                "tokens" => Links::Tokens,
-                "model" => Links::Model,
-                other => {
-                    return Err(PyValueError::new_err(format!(
-                        "coref_links: unknown {other:?}"
-                    )))
-                }
-            };
-            let model = match (&pair_json, links) {
-                (Some(p), Links::Model) => Some(load(p)?),
-                (None, Links::Model) => {
-                    return Err(PyValueError::new_err("coref_links 'model' needs pair_json"))
-                }
-                _ => None,
-            };
-            if model
-                .as_ref()
-                .is_some_and(|m| m.n_features() > PAIR_FEATURES)
-            {
-                return Err(PyValueError::new_err(
-                    "pair model uses more than the pair features",
-                ));
-            }
-            Some(CorefCfg {
-                k: coref_k,
-                links,
-                threshold: coref_threshold,
-                model,
-            })
-        } else {
-            None
+        let pair = match &pair_json {
+            Some(p) if coref => Some(load(p)?),
+            _ => None,
         };
+        let coref = CorefCfg::new(coref, coref_k, coref_links, coref_threshold, pair)?;
         let pipe = match ranker_json {
             None => None,
             Some(rj) => {

@@ -55,7 +55,6 @@ COMPLEXITY_EXCEPTIONS = {
     "src/lince/artefacts/patches.py:apply_patch": 16,
     "src/lince/engines/annotate.py:annotate_corpus": 13,
     "src/lince/engines/rust.py:_add_extras": 11,
-    "src/lince/engines/rust.py:make_engine": 11,
     "src/lince/features/columns.py:Columns._extra_graph_columns": 14,
     "src/lince/ranking/disambiguate.py:Disambiguator._run": 19,
     "src/lince/ranking/modelcard.py:check_model_card": 12,

@@ -3,6 +3,8 @@
 //! features of the pairwise model, and the borrowing itself.
 use super::Engine;
 use crate::gbdt::Gbdt;
+use pyo3::exceptions::PyValueError;
+use pyo3::PyResult;
 use std::collections::{HashMap, HashSet};
 use unicode_general_category::{get_general_category as gc, GeneralCategory as G};
 use unicode_normalization::UnicodeNormalization;
@@ -19,6 +21,45 @@ pub struct CorefCfg {
     pub links: Links,
     pub threshold: f64,
     pub model: Option<Gbdt>,
+}
+
+impl CorefCfg {
+    /// None when coreference is off; refuses an unknown link source or a model that does not fit.
+    pub fn new(
+        on: bool,
+        k: usize,
+        links: &str,
+        threshold: f64,
+        model: Option<Gbdt>,
+    ) -> PyResult<Option<CorefCfg>> {
+        if !on {
+            return Ok(None);
+        }
+        let links = match links {
+            "subset" => Links::Subset,
+            "tokens" => Links::Tokens,
+            "model" => Links::Model,
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "coref_links: unknown {other:?}"
+                )))
+            }
+        };
+        match (&model, links) {
+            (None, Links::Model) => {
+                Err(PyValueError::new_err("coref_links 'model' needs pair_json"))
+            }
+            (Some(m), _) if m.n_features() > PAIR_FEATURES => Err(PyValueError::new_err(
+                "pair model uses more than the pair features",
+            )),
+            _ => Ok(Some(CorefCfg {
+                k,
+                links,
+                threshold,
+                model,
+            })),
+        }
+    }
 }
 
 /// Per linked mention: (antecedent, its candidates before borrowing, rank of each by prior); the
