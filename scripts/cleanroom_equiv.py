@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 SPLITS = ("train", "testa", "testb", "kore50", "reuters128")
+TOKEN_LIMIT = 2000  # the token search's default row limit
 KBS = {"wd5m": "data/kb/wd5m.duckdb", "dbp": "data/kb/dbp_full_2016-10.duckdb"}
 
 
@@ -117,13 +118,17 @@ def _label_rows(kb, s, queries: list[str]):
             else:
                 res = kb.search_tokens(chunk, kind, length_window=window)
             for q, rows in zip(chunk, res, strict=True):
+                if len(rows) >= TOKEN_LIMIT:  # the cut at the limit falls inside ties
+                    yield {"query": q, "pass": "exact" if exact else "fuzzy", "truncated": True}
+                    continue
                 yield {
                     "query": q,
                     "pass": "exact" if exact else "fuzzy",
-                    "rows": [
+                    # sorted: the token search orders ties (same length and entity) arbitrarily
+                    "rows": sorted(
                         [int(e), lab, preprocess(lab), ngram_similarity(preprocess(lab), q)]
                         for e, lab in rows
-                    ],
+                    ),
                 }
 
 
