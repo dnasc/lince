@@ -98,7 +98,9 @@ class Candidates:
             label = doc.text[m.start : m.end]
             if self.s.heuristic_expansion:
                 label = heuristic_expansion(seen, label)
-            labels[i] = preprocess(clean_corporation_affix(label))
+            if self.s.affix_clean:
+                label = clean_corporation_affix(label)
+            labels[i] = preprocess(label) if self.s.label_preprocess else label.strip()
         return labels
 
     def _add_labels(self, labels: dict[int, str], per_mention: dict[int, list[int]]) -> None:
@@ -129,7 +131,8 @@ class Candidates:
         for i, cands in found.items():
             added = False
             for e, cand_label, query_label in cands:
-                sim = ngram_similarity(preprocess(cand_label), query_label)
+                cand = preprocess(cand_label) if s.label_preprocess else cand_label
+                sim = ngram_similarity(cand, query_label)
                 if exact and sim < 1.0:
                     continue  # rdfs:label must match exactly
                 if not exact and sim < s.threshold_trigram:

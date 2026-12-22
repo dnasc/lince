@@ -91,6 +91,10 @@ def _variant_row(v: Variant, runs: list[dict], base_cols: set, corpora, report) 
     }
     if runs:
         row["acc"] = _accuracy(runs, corpora, report)
+        # the candidates the ranker scores (after any stage-1 cut); the same for every seed
+        row["recall"] = {
+            c: 100 * runs[0]["acc"][c]["recall"] for c in corpora if "recall" in runs[0]["acc"][c]
+        }
         row["best_iteration_mean"] = round(statistics.fmean(r["best_iteration"] for r in runs), 1)
         if v.second:
             row.update(_second_stage(v, runs, corpora))
@@ -137,6 +141,7 @@ def render_markdown(exp: Experiment, res: dict) -> str:
         lines += [str(res["description"]).strip(), ""]
     lines += _md_header(exp, res)
     lines += _md_table(res)
+    lines += _md_recall(res)
     if _scores_aida_with_pem(res):
         lines += ["", AIDA_PRIOR_NOTE]
     second = [v for v in res["variants"] if v.get("second")]
@@ -209,6 +214,28 @@ def _md_table(res: dict) -> list[str]:
     for v in res["variants"]:
         cells = ["= base (no-op)"] * len(cols) if v["noop"] else [cell(v, c) for c in cols]
         lines.append(f"| {v['name']} | {v['n_features']} | " + " | ".join(cells) + " |")
+    return lines
+
+
+def _md_recall(res: dict) -> list[str]:
+    rows = [v for v in res["variants"] if v.get("recall")]
+    if not rows:
+        return []
+    cols = list(res["corpora"])
+    lines = [
+        "",
+        "Candidate recall (in-KB mentions whose gold is among the candidates the ranker scores, "
+        "after the stage-1 cut when there is one), in points:",
+        "",
+        "| variant | " + " | ".join(cols) + " |",
+        "|---|" + "---|" * len(cols),
+    ]
+    for v in rows:
+        lines.append(
+            f"| {v['name']} | "
+            + " | ".join(f"{v['recall'][c]:.2f}" if c in v["recall"] else "-" for c in cols)
+            + " |"
+        )
     return lines
 
 

@@ -17,6 +17,10 @@ class Settings:
     max_depth: int = 2
     threshold_trigram: float = 0.87
     heuristic_expansion: bool = True
+    # ablation (#271, off = Python only): skip the corporate-affix strip, or the label preprocessing
+    # (re-casing, punctuation, camelCase split) of mentions and of candidate labels before comparing
+    affix_clean: bool = True
+    label_preprocess: bool = True
     algorithm: str = "hits"  # or "pagerank"
     hits_iterations: int = 20
     common_entities: bool = False  # True skips the type whitelist
