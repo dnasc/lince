@@ -12,11 +12,11 @@ from fastapi.testclient import TestClient
 
 from lince.artefacts.refresh import SCRIPT_TYPES_KEPT
 from lince.artefacts.types import TypeIndex
-from lince.core.document import Document
 from lince.index.dense import DenseIndex
 from lince.project.builder import build_project
 from lince.project.project import Project, ProjectError
 from lince.serving.api import create_app
+from tests import marks
 from tests.test_kb_delta import wait_job
 from tests.test_project import TOY, project, trained  # noqa: F401  (fixtures)
 
@@ -87,7 +87,7 @@ def coarse_of(proj):
 def link(proj, text=TEXT):
     kb = proj.kb()
     try:
-        res, _ = proj.disambiguator(kb, "fast").run(Document.from_annotated(text))
+        res, _ = proj.disambiguator(kb, "fast").run(marks.doc(text))
         return [r.uri for r in res]
     finally:
         kb.close()
@@ -281,9 +281,9 @@ def test_delta_with_refresh_publishes_rows_in_the_same_version(work):
         rec = wait_job(c, r.json()["job_id"])
         assert rec["status"] == "done", rec
         assert rec["result"]["refresh"]["mode"] == "incremental"
-        out = c.post("/disambiguate", json={"text": TEXT}).json()
+        out = c.post("/disambiguate", json=marks.body(TEXT)).json()
         assert out["kb_version"] == 1
-        assert [e["disambiguatedURL"] for e in out["entities"]] == [CLUB, ATHLETE]
+        assert [e["entity"] for e in out["entities"]] == [CLUB, ATHLETE]
         club = ids_of(work, CLUB)[CLUB]
         dense = DenseIndex.load(work.path("dense"))
         assert dense.has[club] and np.linalg.norm(dense.vectors[club].astype(np.float32)) > 0.99
@@ -321,7 +321,7 @@ WORKER = textwrap.dedent(
     print("ready", flush=True)
     club = int(sys.stdin.readline())
     kb.refresh()
-    res, _ = dis.run(Document.from_annotated(sys.argv[2]))
+    res, _ = dis.run(marks.doc(sys.argv[2]))
     d, k = DenseIndex.load(proj.path("dense")), DenseIndex.load(proj.path("kge"))
     print(json.dumps({
         "version": kb.version,

@@ -25,32 +25,6 @@ class Document:
     mentions: list[Mention] = field(default_factory=list)
 
     @classmethod
-    def from_annotated(
-        cls, annotated: str, doc_id: str = "doc", *, max_mentions: int | None = None
-    ) -> Document:
-        """Parse AGDISTIS's ``<entity>…</entity>`` input (``GetDisambiguation.textToDocument``)."""
-        out, mentions, pos = [], [], 0
-        cursor = 0
-        while True:
-            start = annotated.find("<entity>", pos)
-            if start < 0:
-                out.append(annotated[pos:])
-                break
-            end = annotated.find("</entity>", start)
-            if end < 0:
-                raise ValueError("unclosed <entity> tag")
-            if max_mentions is not None and len(mentions) >= max_mentions:
-                raise MentionLimitError(f"document exceeds the limit of {max_mentions} mentions")
-            out.append(annotated[pos:start])
-            cursor += start - pos
-            surface = annotated[start + 8 : end]
-            mentions.append(Mention(cursor, cursor + len(surface), surface))
-            out.append(surface)
-            cursor += len(surface)
-            pos = end + 9
-        return cls(doc_id, "".join(out), mentions)
-
-    @classmethod
     def from_offsets(
         cls,
         text: str,
@@ -59,8 +33,7 @@ class Document:
         *,
         max_mentions: int | None = None,
     ) -> Document:
-        """Use positions in the plain text, with exclusive end offsets. ``<entity>`` in the text
-        is literal (HTML or XML sources): offsets mode never parses tags."""
+        """Mentions at code point offsets of ``text`` (exclusive end), kept in text order."""
         if max_mentions is not None and len(offsets) > max_mentions:
             raise MentionLimitError(f"document exceeds the limit of {max_mentions} mentions")
         mentions = []

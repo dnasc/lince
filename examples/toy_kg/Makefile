@@ -31,7 +31,7 @@ delta:           # new entities without a rebuild: apply the delta, extend the s
 	$(LINCE) --project $(P) delta --add kg/delta.nt --note "novo clube"
 	$(LINCE) refresh $(P)
 	$(LINCE) --project $(P) --profile fast disambiguate \
-	  "<entity>Inter de Limeira</entity> venceu com gol de <entity>Igor Limeira</entity>."
+	  '{"text": "Inter de Limeira venceu com gol de Igor Limeira.", "mentions": [{"start": 0, "end": 16}, {"start": 35, "end": 47}]}'
 
 clean:
 	rm -rf build

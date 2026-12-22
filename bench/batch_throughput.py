@@ -41,16 +41,15 @@ from bench.kb_lock import hold, lock_path  # noqa: E402
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
 
 
-def annotate(doc) -> str:
-    """``<entity>`` markup of a corpus document (as bench/load_test.py; overlaps dropped)."""
-    out, pos = [], 0
+def annotate(doc) -> dict:
+    """The ``/disambiguate`` request of a corpus document (overlapping mentions dropped)."""
+    mentions, pos = [], 0
     for m in doc.mentions:
         if m.start < pos:
             continue
-        out += [doc.text[pos : m.start], "<entity>", doc.text[m.start : m.end], "</entity>"]
+        mentions.append({"start": m.start, "end": m.end})
         pos = m.end
-    out.append(doc.text[pos:])
-    return "".join(out)
+    return {"text": doc.text, "mentions": mentions}
 
 
 def toy_apps(tmp: Path, threads: int):
@@ -141,22 +140,22 @@ class Server:
 
 
 def key(entities: list[dict]) -> list[tuple]:
-    return [(e["start"], e["disambiguatedURL"], round(e["score"], 6)) for e in entities]
+    return [(e["start"], e["entity"], round(e["score"], 6)) for e in entities]
 
 
-def single(c: httpx.Client, url: str, texts: list[str]) -> list:
+def single(c: httpx.Client, url: str, texts: list[dict]) -> list:
     out = []
     for t in texts:
-        r = c.post(f"{url}/disambiguate", json={"text": t})
+        r = c.post(f"{url}/disambiguate", json=t)
         r.raise_for_status()
         out.append(key(r.json()["entities"]))
     return out
 
 
-def batched(c: httpx.Client, url: str, texts: list[str], size: int) -> list:
+def batched(c: httpx.Client, url: str, texts: list[dict], size: int) -> list:
     out = []
     for k in range(0, len(texts), size):
-        docs = [{"text": t} for t in texts[k : k + size]]
+        docs = texts[k : k + size]
         r = c.post(f"{url}/disambiguate/batch", json={"documents": docs})
         r.raise_for_status()
         out += [key(x["entities"]) for x in r.json()["results"]]

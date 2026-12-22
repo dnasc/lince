@@ -19,6 +19,7 @@ from lince.engines import rust as rust_glue
 from lince.engines.rust import make_engine, model_json
 from lince.kb.store import LABEL
 from lince.ranking.disambiguate import Disambiguator, Settings
+from tests import marks
 from tests.kb_lock import refuse
 from tests.test_memindex import WORDS, make_kb
 from tests.tolerances import D_TOL, FLOAT_TOL
@@ -660,7 +661,7 @@ def _toy_rust(tmp_path, read_only):
 def _same_as_python(eng, dis):
     from lince.engines.rust import annotate_args
 
-    docs = [Document.from_annotated(t) for t in REFRESH_TEXTS]
+    docs = [marks.doc(t) for t in REFRESH_TEXTS]
     rust = [
         [(eng.uri(e) if e >= 0 else None, round(s, 6)) for e, s in r]
         for r in eng.annotate_batch([annotate_args(d) for d in docs], 1)
@@ -755,7 +756,7 @@ def test_team_flags_agree_for_entities_added_by_a_delta(tmp_path):
     res = kb.apply_delta([tmp_path / "delta.nt"], refresher=proj.refresher())
     assert res["refresh"]["mode"] == "incremental"
     assert min(kb.ids([REFRESH_CLUB, REFRESH_ATHLETE]).values()) >= len(flags)
-    docs = [Document.from_annotated(t) for t in REFRESH_TEXTS]
+    docs = [marks.doc(t) for t in REFRESH_TEXTS]
     eng = ve.get()
     rust = [
         [(eng.uri(e) if e >= 0 else None, round(s, 6)) for e, s in r]

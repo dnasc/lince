@@ -1,4 +1,4 @@
-"""HTTP API. ``POST /AGDISTIS`` keeps the original form API (``text=…&type=agdistis``)."""
+"""HTTP API: JSON documents with mention offsets in, one entity per mention out; NIF for GERBIL."""
 
 from __future__ import annotations
 
@@ -8,9 +8,16 @@ import threading
 from contextlib import nullcontext
 from typing import Any
 
-from fastapi import FastAPI, Form, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, ModelWrapValidatorHandler, PrivateAttr, StrictInt, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
+    StrictInt,
+    model_validator,
+)
 
 from lince.artefacts.patches import attach
 from lince.core.document import Document, MentionLimitError
@@ -26,7 +33,7 @@ from lince.serving.deltas import (
     spec_from_paths,
 )
 from lince.serving.limits import AnnotationBodyLimit, mention_cap
-from lince.serving.linking import Linker, unmarked
+from lince.serving.linking import Linker
 from lince.serving.nif import CONTENT_TYPE as NIF_CONTENT_TYPE
 from lince.serving.nif import NIF_OPENAPI, TURTLE, answer, parse_request, serialize
 
@@ -34,13 +41,26 @@ log = logging.getLogger(__name__)
 
 
 class MentionOffsets(BaseModel):
+    """Code point offsets into ``text``, end exclusive. Unknown keys are refused, so optional
+    fields can be added later on purpose."""
+
+    model_config = ConfigDict(extra="forbid")
     start: StrictInt
     end: StrictInt
 
 
 class DisambiguateIn(BaseModel):
+    """``mentions`` is required: ``[]`` is a document without mentions."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {"text": "Santos venceu o Palmeiras.", "mentions": [{"start": 0, "end": 6}]}
+            ]
+        }
+    )
     text: str
-    mentions: list[MentionOffsets] | None = None
+    mentions: list[MentionOffsets]
     _over_cap: int | None = PrivateAttr(None)
 
     @model_validator(mode="wrap")
@@ -52,7 +72,7 @@ class DisambiguateIn(BaseModel):
         raw = data.get("mentions") if isinstance(data, dict) else None
         if cap is None or not isinstance(raw, list) or len(raw) <= cap:
             return handler(data)
-        body = handler({**data, "mentions": None})
+        body = handler({**data, "mentions": []})
         body._over_cap = len(raw)
         return body
 
@@ -70,18 +90,20 @@ class BatchIn(BaseModel):
 
 
 class EntityOut(BaseModel):
-    namedEntity: str  # noqa: N815 (wire name of the AGDISTIS API)
     start: int
-    offset: int
-    disambiguatedURL: str | None  # noqa: N815 (wire name of the AGDISTIS API)
+    end: int
+    surface: str  # text[start:end]
+    entity: str | None  # the linked URI; None is NIL
     score: float
 
 
-class DocOut(BaseModel):
-    id: str
+class DisambiguateOut(BaseModel):
     kb_version: int
-    entities: list[EntityOut]
-    warnings: list[str] | None = None  # present only when there is one
+    entities: list[EntityOut]  # one per mention, in the request's order
+
+
+class DocOut(DisambiguateOut):
+    id: str
 
 
 class DocErrorDetail(BaseModel):
@@ -101,13 +123,18 @@ class BatchOut(BaseModel):
 
 BATCH_OPENAPI: dict[str, Any] = {
     "response_model": BatchOut,
-    "response_model_exclude_unset": True,  # "warnings" only on the documents that have one
     "responses": {
         413: {
             "description": "over LINCE_BATCH_MAX_DOCS, LINCE_BATCH_MAX_CHARS or LINCE_MAX_REQUEST_BYTES"
         }
     },
 }
+
+
+def request_order(body: DisambiguateIn, entities: list[dict]) -> list[dict]:
+    """``entities`` (text order, as engines link) in the order of the request's mentions."""
+    at = {(e["start"], e["end"]): e for e in entities}
+    return [at[(m.start, m.end)] for m in body.mentions]
 
 
 def _delta_spec(
@@ -169,14 +196,12 @@ class _Routes:
             )
 
     def document(self, body: DisambiguateIn, doc_id: str = "doc") -> Document:
-        text, mentions, max_mentions = body.text, body.mentions, self.limits.max_mentions
+        max_mentions = self.limits.max_mentions
         try:
             if body.mentions_over_cap is not None:
                 raise MentionLimitError(f"document exceeds the limit of {max_mentions} mentions")
-            if mentions is None:
-                return Document.from_annotated(text, doc_id, max_mentions=max_mentions)
-            offsets = [(mention.start, mention.end) for mention in mentions]
-            return Document.from_offsets(text, offsets, doc_id, max_mentions=max_mentions)
+            offsets = [(mention.start, mention.end) for mention in body.mentions]
+            return Document.from_offsets(body.text, offsets, doc_id, max_mentions=max_mentions)
         except MentionLimitError as exc:
             raise HTTPException(413, f"{exc} (LINCE_MAX_MENTIONS)") from exc
         except ValueError as exc:
@@ -187,7 +212,7 @@ class _Routes:
         doc = self.document(body)
         with self.read_lock:
             version, entities = self.linker.one(doc)
-        return {"kb_version": version, "entities": entities} | unmarked(body.mentions, doc)
+        return {"kb_version": version, "entities": request_order(body, entities)}
 
     def disambiguate(self, body: DisambiguateIn) -> dict:
         return self.run(body)
@@ -215,18 +240,13 @@ class _Routes:
                 }
         with self.read_lock:
             version, linked = self.linker.many(docs)
-        for k, doc, got in zip(slots, docs, linked, strict=True):
+        for k, got in zip(slots, linked, strict=True):
             if isinstance(got, Exception):
                 results[k] = {"id": ids[k], "error": {"status": 500, "detail": str(got)}}
             else:
-                out = {"id": ids[k], "kb_version": version, "entities": got}
-                results[k] = out | unmarked(body.documents[k].mentions, doc)
+                entities = request_order(body.documents[k], got)
+                results[k] = {"id": ids[k], "kb_version": version, "entities": entities}
         return {"kb_version": version, "results": results}
-
-    def agdistis_compat(self, text: str = Form(...), type: str = Form("agdistis")) -> list[dict]:
-        if type != "agdistis":
-            raise HTTPException(400, "only type=agdistis is supported")
-        return self.run(DisambiguateIn(text=text))["entities"]
 
     async def nif(self, request: Request) -> Response:
         """GERBIL's NIF web-service contract: one or more ``nif:Context`` with ``nif:Phrase``
@@ -347,7 +367,7 @@ def create_app(
     used instead of one built from ``settings``. ``refresher`` (``Project.refresher()``) lets a
     delta ask for ``refresh: true``: the derived artefacts of the touched entities are refreshed
     in the same version. ``batch_engine`` (``project_batch_engine``) answers ``/disambiguate``,
-    ``/AGDISTIS``, NIF and the documents of ``/disambiguate/batch`` (one call per request);
+    NIF and the documents of ``/disambiguate/batch`` (one call per request);
     without it they run on the disambiguator (batches on a thread pool). ``limits`` default to the annotation and batch environment settings."""
     dis = disambiguator or Disambiguator(kb, settings or Settings())
     _require_patch_hooks(kb, getattr(dis, "s", None), refresher)
@@ -361,10 +381,9 @@ def create_app(
         nif_limit=limits.nif_max_bytes,
     )
     routes = _Routes(kb, dis, writable, serialize, refresher, batch_engine, limits)
-    app.post("/disambiguate")(routes.disambiguate)
+    app.post("/disambiguate", response_model=DisambiguateOut)(routes.disambiguate)
     app.post("/disambiguate/batch", **BATCH_OPENAPI)(routes.disambiguate_batch)
     app.post("/disambiguate/nif", response_class=Response, **NIF_OPENAPI)(routes.nif)
-    app.post("/AGDISTIS")(routes.agdistis_compat)
     app.post("/kb/delta")(routes.delta)
     app.get("/kb/jobs/{job_id}")(routes.delta_job)
     app.post("/kb/compact")(routes.compact)

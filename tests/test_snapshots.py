@@ -17,6 +17,7 @@ from lince.features import registry
 from lince.kb.store import KnowledgeBase
 from lince.ranking.disambiguate import Settings, check_model_card
 from lince.serving.api import create_app
+from tests import marks
 from tests.test_kb import BASE, nt
 
 TEXT = (
@@ -42,7 +43,7 @@ def _rounded(entities: list[dict]) -> list[dict]:
 
 
 def test_disambiguate_response(client):
-    r = client.post("/disambiguate", json={"text": TEXT})
+    r = client.post("/disambiguate", json=marks.body(TEXT))
     assert r.status_code == 200
     body = r.json()
     assert body["kb_version"] == snapshot(0)
@@ -80,55 +81,18 @@ def test_disambiguate_response(client):
     )
 
 
-def test_agdistis_response(client):
-    r = client.post("/AGDISTIS", data={"text": TEXT, "type": "agdistis"})
-    assert r.status_code == 200
-    assert _rounded(r.json()) == snapshot(
-        [
-            {
-                "namedEntity": "Angela Merkel",
-                "start": 0,
-                "offset": 13,
-                "disambiguatedURL": "http://dbpedia.org/resource/Angela_Merkel",
-                "score": 0.0,
-            },
-            {
-                "namedEntity": "Berlin",
-                "start": 23,
-                "offset": 6,
-                "disambiguatedURL": "http://dbpedia.org/resource/Berlin",
-                "score": 0.382,
-            },
-            {
-                "namedEntity": "Obama",
-                "start": 31,
-                "offset": 5,
-                "disambiguatedURL": "http://dbpedia.org/resource/Barack_Obama",
-                "score": 0.0,
-            },
-            {
-                "namedEntity": "Japan",
-                "start": 45,
-                "offset": 5,
-                "disambiguatedURL": "http://dbpedia.org/resource/Japan",
-                "score": 0.0,
-            },
-        ]
-    )
-
-
 def test_link_errors(client):
-    bad = client.post("/disambiguate", json={"text": "<entity>open"})
-    wrong_type = client.post("/AGDISTIS", data={"text": TEXT, "type": "spotlight"})
-    assert (bad.status_code, bad.json()) == snapshot((400, {"detail": "unclosed <entity> tag"}))
-    assert (wrong_type.status_code, wrong_type.json()) == snapshot(
-        (400, {"detail": "only type=agdistis is supported"})
-    )
+    overlap = {"text": "Berlin", "mentions": [{"start": 0, "end": 4}, {"start": 2, "end": 6}]}
+    bad = client.post("/disambiguate", json=overlap)
+    assert (bad.status_code, bad.json()) == snapshot((400, {"detail": "mention offsets overlap"}))
+    gone = client.post("/AGDISTIS", data={"text": TEXT, "type": "agdistis"})
+    assert gone.status_code == 404
 
 
 DISAMBIGUATE_SCHEMAS = (
     "DisambiguateIn",
     "MentionOffsets",
+    "DisambiguateOut",
     "HTTPValidationError",
     "ValidationError",
 )

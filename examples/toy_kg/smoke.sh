@@ -10,5 +10,5 @@ for _ in $(seq 1 60); do
   sleep 0.5
 done
 curl -sf -X POST "http://127.0.0.1:$PORT/disambiguate" -H 'content-type: application/json' \
-  -d '{"text": "O <entity>Fortaleza</entity> venceu o <entity>Corinthians</entity> e o técnico elogiou o time."}'
+  -d '{"text": "O Fortaleza venceu o Corinthians e o técnico elogiou o time.", "mentions": [{"start": 2, "end": 11}, {"start": 21, "end": 32}]}'
 echo

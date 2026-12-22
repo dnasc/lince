@@ -3,7 +3,7 @@
     lince build config.yaml        # KB, descriptions, dense vectors, types, FastRP, graph aux
     lince prior  DIR corpus.jsonl  # p(e|m) from aliases + an annotated corpus
     lince train  DIR train.jsonl --dev dev.jsonl
-    lince disambiguate --project DIR --profile fast "<entity>Santos</entity> ..."
+    lince disambiguate --project DIR --profile fast request.json  # {"text", "mentions"}
 
 Layout of a project directory::
 

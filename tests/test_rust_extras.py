@@ -11,11 +11,11 @@ import pytest
 
 rc = pytest.importorskip("lince_core")
 
-from lince.core.document import Document
 from lince.engines.rust import _types_csr, annotate_args, make_engine
 from lince.features.registry import CHEAP_COLUMNS, STAGE1_COLUMNS, feature_columns
 from lince.kb.store import KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
+from tests import marks
 from tests.test_columns import BERLIN_NH, DIM, MERKEL, _dense_dir, _fit, _gnn_dir, _graph_dir
 from tests.test_kb import BASE, nt
 from tests.tolerances import D_TOL
@@ -34,7 +34,7 @@ def tiny_model(out: Path) -> Path:
     from safetensors.numpy import save_file
     from tokenizers import Tokenizer, models, normalizers, pre_tokenizers
 
-    words = sorted({w.lower() for t in TEXTS for w in Document.from_annotated(t).text.split()})
+    words = sorted({w.lower() for t in TEXTS for w in marks.doc(t).text.split()})
     vocab = {w: i for i, w in enumerate(["[UNK]", *words])}
     tok = Tokenizer(models.WordLevel(vocab, "[UNK]"))
     tok.normalizer = normalizers.Lowercase()
@@ -145,7 +145,7 @@ def compare(kb, s, eng, min_pairs=2):
     mx = np.zeros(len(feats))
     xs = []
     for t in TEXTS:
-        doc = Document.from_annotated(t)
+        doc = marks.doc(t)
         text, ments = annotate_args(doc)
         dbg = eng.annotate_debug(text, ments)
         per, seeds, priors = d._candidates(doc)
@@ -234,7 +234,7 @@ def test_a_held_snapshot_keeps_its_values_while_files_are_rewritten(
     ve = VersionedEngine(kb, lambda: engine(kb, s, model_dir))
     try:
         _, held = ve.snapshot()
-        args = annotate_args(Document.from_annotated(TEXTS[1]))
+        args = annotate_args(marks.doc(TEXTS[1]))
         before = held.annotate_debug(*args)
         data = np.load(kge / "vectors.npy")
         patches.write_array(
@@ -267,7 +267,7 @@ def test_stage1_group_matches_python(setup, tmp_path, prune_k):
     eng = engine(kb, s1, model_dir, prune_model_path=s1.prune_model_path)
     cols = compare(kb, s1, eng, min_pairs=1)
     assert np.ptp(cols["stage1_score"]) > 0
-    doc = Document.from_annotated("<entity>Qzxv Wplk</entity> said nothing .")  # no candidates
+    doc = marks.doc("<entity>Qzxv Wplk</entity> said nothing .")  # no candidates
     assert eng.annotate_uris(*annotate_args(doc)) == [(None, 0.0)]
     assert [r.uri for r in Disambiguator(kb, s1).run(doc)[0]] == [None]
     assert (cols["stage1_gap"] == 0).any() and (cols["stage1_gap"] > 0).any() == (prune_k > 1)
@@ -286,7 +286,7 @@ def test_stage1_runs_only_when_needed(setup, tmp_path):
         eng = engine(kb, s1, model_dir, prune_model_path=s1.prune_model_path)
         rc.counters(reset=True)
         for t in TEXTS:
-            eng.annotate(*annotate_args(Document.from_annotated(t)))
+            eng.annotate(*annotate_args(marks.doc(t)))
         rows[name] = rc.counters(reset=True)["prune_rows_total"]
     assert rows["off_uncut"] == 0 < rows["off_cut"]
     assert rows["on_uncut"] > 0
@@ -411,7 +411,7 @@ def test_annotate_falls_back_only_for_what_the_engine_lacks(setup):
 
 
 def _debug(eng):
-    out = [eng.annotate_debug(*annotate_args(Document.from_annotated(t))) for t in TEXTS]
+    out = [eng.annotate_debug(*annotate_args(marks.doc(t))) for t in TEXTS]
     return [{k: v.tolist() if isinstance(v, np.ndarray) else v for k, v in d.items()} for d in out]
 
 

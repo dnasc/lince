@@ -33,7 +33,7 @@ lince train  build/kg train.jsonl --dev dev.jsonl
 lince evaluate build/kg test.jsonl --profiles classic,fast
 lince --project build/kg annotate docs.parquet out/   # batch: link pre-marked mentions, partitioned Parquet out
 lince serve --project build/kg --profile fast    # POST /disambiguate, /disambiguate/batch, /disambiguate/nif
-lince disambiguate --project build/kg --profile classic "<entity>Santos</entity> venceu."
+lince disambiguate --project build/kg --profile classic request.json   # same JSON as POST /disambiguate
 lince info build/kg                              # manifest summary + which profiles are ready
 
 # later: new triples without a rebuild (section 7; the toy runs it as make -C examples/toy_kg delta)
@@ -51,33 +51,29 @@ moved aside as `models.stale-<time>`).
 `build`, `prior` and `train` print one summary line on stdout and their progress on stderr;
 `--json` prints the full report (built steps, prior sources and stats, training metrics) instead.
 
-The disambiguator accepts `<entity>…</entity>` marks, HTTP mention offsets, or NIF/JSONL spans
-through the Python API. Supply the mentions from a NER model, a dictionary spotter or your editors.
+The disambiguator links mentions you supply as offsets (JSON over HTTP and `lince disambiguate`),
+NIF spans or JSONL spans. Supply them from a NER model, a dictionary spotter or your editors.
 
 ### HTTP: one document or a batch
 
 | Request | Body | Answer |
 |---|---|---|
-| `POST /disambiguate` | `{"text": "<entity>Santos</entity> venceu."}` | `{"kb_version", "entities": [{"namedEntity", "start", "offset", "disambiguatedURL", "score"}]}`; `400` for malformed marks |
-| `POST /disambiguate/batch` | `{"documents": [{"id": "a1", "text": "..."}, ...]}` (`id` optional, echoed as given, duplicates allowed; default the position) | `200 {"kb_version", "results": [...]}`, positional (the k-th result is the k-th document): per document `{"id", "kb_version", "entities"}`, or `{"id", "error": {"status", "detail"}}` with the status `/disambiguate` would have answered |
-| `POST /AGDISTIS` | form `text=...&type=agdistis` (the original API) | the `entities` list |
+| `POST /disambiguate` | `{"text": "O Santos venceu.", "mentions": [{"start": 2, "end": 8}]}` | `{"kb_version", "entities": [{"start", "end", "surface", "entity", "score"}]}`, one entity per mention in the request's order; `400` for invalid spans, `422` for a body that fails the schema |
+| `POST /disambiguate/batch` | `{"documents": [{"id": "a1", "text": "...", "mentions": [...]}, ...]}` (`id` optional, echoed as given, duplicates allowed; default the position) | `200 {"kb_version", "results": [...]}`, positional (the k-th result is the k-th document): per document `{"id", "kb_version", "entities"}`, or `{"id", "error": {"status", "detail"}}` with the status `/disambiguate` would have answered |
 | `POST /disambiguate/nif` | NIF 2.0 Turtle (`Content-Type: application/x-turtle` or `text/turtle`): `nif:Context` with `nif:isString`, `nif:Phrase` mentions with `nif:referenceContext`, `nif:beginIndex`, `nif:endIndex` | the request graph with one `itsrdf:taIdentRef` per phrase, in the request's content type; `X-Lince-KB-Version` header; `400` malformed Turtle or spans, `415` another content type |
 | `GET /health` | | `200 {"kb_version", "profile", "engine", "engine_fallback"}` for the worker that answers, without a KB query |
 
-Both JSON routes also accept plain text with a `mentions` array on each document.
-For example, `{"text":"Santos venceu.","mentions":[{"start":0,"end":6}]}`.
-Positions are zero-based Unicode character offsets with exclusive ends. Spans must be nonempty,
-within the text and disjoint. Responses order mentions by position. A document can use inline
-tags or offsets; with offsets the text is literal, so `<entity>` in it is text. An empty
-`mentions` array is how to say a document has no mentions: it answers `"entities": []`. A
-document with neither marks nor `mentions` also links nothing, but its answer (or its batch
-result) carries `"warnings": ["no <entity>…</entity> marks and no \"mentions\": ..."]`, since
-that is usually a forgotten mark; `lince disambiguate` prints a similar hint on stderr. The
-`warnings` key is absent otherwise. Invalid spans get `400`
-or the same status inside a batch result. A body that fails schema validation, such as
-non-integer offsets, gets `422` for the request.
+Every document carries `text` and `mentions`, a list of `{"start", "end"}`: zero-based Unicode
+code point offsets with exclusive ends. The text is not repeated per mention and is taken
+literally, so markup in it is text. `mentions` is required; `[]` is a document without mentions
+and answers `"entities": []`. Spans must be nonempty, within the text and disjoint; otherwise the
+document gets `400` (or that status inside its batch result). A body that fails the schema, such
+as a missing `mentions`, non-integer offsets or an unknown key in a mention, gets `422` for the
+request. Each answer entity repeats its span and `surface` (`text[start:end]`), so answers can be
+matched by position or read alone. `lince disambiguate` takes the same request as an argument, a
+file or `-` (stdin) and prints the same answer.
 
-`"disambiguatedURL": null` means NIL: the mention was linked to no entity in the KB (no
+`"entity": null` means NIL: the mention was linked to no entity in the KB (no
 candidate was found for it). The JSON routes keep the mention in the answer;
 NIF gives it a `notInWiki` URI instead (below).
 
@@ -112,9 +108,9 @@ into a `422`. The document and character limits apply after JSON decoding:
 | `LINCE_NIF_MAX_BYTES` | 2097152 (2 MiB) | body bytes on `/disambiguate/nif`, checked before parsing (the lower of this and `LINCE_MAX_REQUEST_BYTES` applies); more answers `413` |
 | `LINCE_MAX_MENTIONS` | 160 | marked mentions per document; more answers `413` before engine dispatch |
 | `LINCE_BATCH_MAX_DOCS` | 256 | documents per request; more answers `413` |
-| `LINCE_BATCH_MAX_CHARS` | 1000000 | characters per request: the one text of `/disambiguate` or `/AGDISTIS`, all texts of a batch together; more answers `413` |
+| `LINCE_BATCH_MAX_CHARS` | 1000000 | characters per request: the one text of `/disambiguate`, all texts of a batch together; more answers `413` |
 | `LINCE_BATCH_THREADS` | 0: all cores; with `--workers N`, `--threads-per-worker` (default 1) unless set | documents linked in parallel, shared by concurrent batches |
-| `LINCE_BATCH_ENGINE` | `auto` | the engine of every annotation route (`/disambiguate`, `/AGDISTIS`, NIF, batch); `python` keeps them on the Python disambiguator; `rust` makes a profile or setting the engine refuses (or a missing `--model-dir`) a startup error |
+| `LINCE_BATCH_ENGINE` | `auto` | the engine of every annotation route (`/disambiguate`, NIF, batch); `python` keeps them on the Python disambiguator; `rust` makes a profile or setting the engine refuses (or a missing `--model-dir`) a startup error |
 
 `GET /health` is the probe of the Docker `HEALTHCHECK` and `docker/smoke.sh`. It reads only what
 the worker holds in memory: `kb_version` is the version that worker serves now (it adopts newer
@@ -284,7 +280,7 @@ from lince.core.document import Document
 proj = Project.open("build/kg")
 kb = proj.kb()  # read-only, in-memory index loaded
 dis = proj.disambiguator(kb, "fast")  # or "classic" / "quality"
-results, trace = dis.run(Document.from_annotated("O <entity>Santos</entity> venceu."))
+results, trace = dis.run(Document.from_offsets("O Santos venceu.", [(2, 8)]))
 # HTTP: create_app(kb, writable=False, disambiguator=dis)
 ```
 
