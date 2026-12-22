@@ -1,8 +1,10 @@
-"""#271 equivalence harness: what label normalisation and candidate lookup produce, to compare a
-clean-room reimplementation with the code it replaces.
+"""Clean-room equivalence harness (#271, #281): what candidate generation and the classic graph
+stage produce, to compare a clean-room reimplementation with the code it replaces.
 
     python -I scripts/cleanroom_equiv.py dump OUT_DIR [--kb wd5m|dbp]   # under the KB lock
     python -I scripts/cleanroom_equiv.py ngram OUT_DIR                  # no KB
+    python -I scripts/cleanroom_equiv.py classic OUT_DIR [--kb wd5m|dbp] # under the KB lock
+    python -I scripts/cleanroom_equiv.py features OUT_DIR CARD          # under the KB lock
     python -I scripts/cleanroom_equiv.py compare BASELINE_DIR NEW_DIR
 
 ``dump`` writes, per settings profile and split, every mention's normalised label, its candidate
@@ -10,7 +12,10 @@ list in order, its candidate metadata (source flags, string similarity) and its 
 per KB the label-side table: each candidate label the two search passes return, normalised, with
 its similarity to the query. ``ngram`` pins ``ngram_similarity``, ``preprocess``,
 ``clean_corporation_affix`` and ``heuristic_expansion`` on a fixed sample, in Python and in the
-Rust extension. ``compare`` reports the first differences per file and exits 1 on any.
+Rust extension. ``classic`` writes, per classic profile and split, every mention's ranked
+candidates with their scores and the subgraph size. ``features`` writes the sha256 of each
+document's ranker feature matrix under a card's settings, computed without the feature cache.
+``compare`` reports the first differences per file and exits 1 on any.
 """
 
 from __future__ import annotations
@@ -50,6 +55,86 @@ def _profiles(kb: str) -> dict:
         ),
         "wd_extras": Settings(**d, acronym=True, stem_fallback=True, partial_names_k=3),
     }
+
+
+CLASSIC_SPLITS = SPLITS
+
+
+def _classic_profiles(kb: str) -> dict:
+    from lince.core.settings import Settings
+
+    base = {"algorithm": "hits", "graph_mode": "bfs"}
+    if kb == "dbp":
+        return {
+            f"dbp_{alg}": Settings(**{**base, "algorithm": alg})
+            for alg in ("hits", "pagerank", "coherence")
+        } | {"dbp_hits_common": Settings(**base, common_entities=True)}
+    wd = {**base, "fuzzy_kind": 0, "common_entities": True, "max_out_degree": 200}
+    return {
+        f"wd_{alg}": Settings(**{**wd, "algorithm": alg})
+        for alg in ("hits", "pagerank", "coherence")
+    } | {
+        "wd_hybrid": Settings(**{**wd, "algorithm": "hybrid", "prior_k": 30}),
+        "wd_prior": Settings(**{**wd, "algorithm": "prior", "prior_k": 30}),
+        "wd_hits_depth1": Settings(**{**wd, "max_depth": 1}),
+    }
+
+
+def _classic_rows(dis, docs):
+    for d in docs:
+        results, tr = dis.run(d)
+        yield {
+            "doc": d.id,
+            "subgraph": [tr.n_candidates, tr.subgraph_nodes, tr.subgraph_edges],
+            "mentions": [
+                {"start": r.mention.start, "end": r.mention.end, "uri": r.uri, "score": float(r.score),
+                 "ranked": [[u, float(v)] for u, v in r.candidates]}
+                for r in results
+            ],
+        }  # fmt: skip
+
+
+def classic(out: Path, kb_name: str) -> None:
+    from lince.features.cache import load_docs
+    from lince.kb.store import KnowledgeBase
+    from lince.ranking.disambiguate import Disambiguator
+
+    kb = KnowledgeBase(KBS[kb_name], read_only=True)
+    kb.load_index()
+    for name, s in _classic_profiles(kb_name).items():
+        dis = Disambiguator(kb, s)
+        for sp in CLASSIC_SPLITS:
+            t = time.time()
+            n = _write(out / "classic" / name / f"{sp}.jsonl.gz", _classic_rows(dis, load_docs(sp)))
+            print(name, sp, n, round(time.time() - t, 1), flush=True)
+    kb.close()
+
+
+def features(out: Path, card: str) -> None:
+    import hashlib
+
+    from lince.features.cache import load_docs
+    from lince.kb.store import KnowledgeBase
+    from lince.ranking.disambiguate import Disambiguator
+    from lince.ranking.modelcard import serving_settings
+
+    s = serving_settings(card)
+    kb = KnowledgeBase(KBS["wd5m"], read_only=True)
+    kb.load_index()
+    dis = Disambiguator(kb, s)
+    for sp in ("train", "testa", "kore50", "reuters128"):
+        t = time.time()
+
+        def rows(sp=sp):
+            for d in load_docs(sp):
+                pairs, x = dis.features(d)
+                yield {"doc": d.id, "pairs": [[int(m), int(e)] for m, e in pairs],
+                       "shape": list(x.shape), "dtype": str(x.dtype),
+                       "sha256": hashlib.sha256(x.tobytes()).hexdigest()}  # fmt: skip
+
+        n = _write(out / "features" / Path(card).stem / f"{sp}.jsonl.gz", rows())
+        print("features", sp, n, round(time.time() - t, 1), flush=True)
+    kb.close()
 
 
 def mention_labels(doc, s) -> list[str]:
@@ -263,6 +348,10 @@ def main() -> None:
     if cmd == "dump":
         kb = rest[2] if len(rest) > 2 and rest[1] == "--kb" else "wd5m"
         dump(Path(rest[0]), kb)
+    elif cmd == "classic":
+        classic(Path(rest[0]), rest[2] if len(rest) > 2 and rest[1] == "--kb" else "wd5m")
+    elif cmd == "features":
+        features(Path(rest[0]), rest[1])
     elif cmd == "ngram":
         ngram(Path(rest[0]))
     elif cmd == "compare":
