@@ -16,7 +16,8 @@ nonempty, disjoint and within the text (`400` otherwise, per document in a batch
 an unknown key is a schema error (`422`), so fields can be added to mentions later on purpose. An
 answer entity is `{"start", "end", "surface", "entity", "score"}` in the request's mention order,
 `entity: null` for NIL; `kb_version`, batch `id` and `error` are unchanged. The CLI takes the same
-JSON as an argument, a file or stdin and prints the same answer. Removed: `POST /AGDISTIS` (now
+JSON as an argument, a file or stdin and prints the same answer, so its own `uri`, `candidates`
+and `ms` keys are gone. Removed: `POST /AGDISTIS` (now
 `404`), `<entity>` parsing (`Document.from_annotated`, API and CLI), the no-marks warning and its
 `warnings` key, and the AGDISTIS wire names `namedEntity`, `offset` and `disambiguatedURL`. NIF
 and `/disambiguate/nif` stay.

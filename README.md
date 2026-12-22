@@ -98,7 +98,7 @@ graph (N-Triples · Turtle · SQL) ─ lince build ─▶ DuckDB: source of trut
                                                      ▼
                               MemIndex · CSR graph · vectors · types · GNN embeddings
                                                      │
-document with marked mentions ─▶ candidates ─▶ prune ─▶ features ─▶ rank ─▶ entity per mention
+text + mention offsets ──────▶ candidates ─▶ prune ─▶ features ─▶ rank ─▶ entity per mention
                      labels, fuzzy, prior, dense  (GBDT)  prior, string,  (GBDT)
                                                           graph, types, GNN
 ```

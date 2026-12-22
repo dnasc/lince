@@ -96,8 +96,8 @@ model2vec directory), in one `annotate_batch` call on the engine's threads, agai
 KB snapshot. The engine is built on the first batch. Otherwise they run on a thread pool over the
 Python disambiguator (one at a time with `--serialize` or `--no-index`) with one graph version per
 batch; the index and artefact rows follow live state, as for single requests. Answers are those of
-one `/disambiguate` request per document. All four annotation routes enforce the same body and
-mention limits. The body cap counts bytes before decoding JSON or form data. A document over
+one `/disambiguate` request per document. All three annotation routes enforce the same body and
+mention limits. The body cap counts bytes before decoding JSON or Turtle. A document over
 the mention cap gets `413`, as an individual error item in a batch; a `mentions` array over the
 cap is counted before its items are validated, so malformed items in it do not turn the `413`
 into a `422`. The document and character limits apply after JSON decoding:
@@ -106,7 +106,7 @@ into a `422`. The document and character limits apply after JSON decoding:
 |---|---|---|
 | `LINCE_MAX_REQUEST_BYTES` | 16777216 (16 MiB) | body bytes on each annotation request; more answers `413` |
 | `LINCE_NIF_MAX_BYTES` | 2097152 (2 MiB) | body bytes on `/disambiguate/nif`, checked before parsing (the lower of this and `LINCE_MAX_REQUEST_BYTES` applies); more answers `413` |
-| `LINCE_MAX_MENTIONS` | 160 | marked mentions per document; more answers `413` before engine dispatch |
+| `LINCE_MAX_MENTIONS` | 160 | entries of `mentions` (or NIF phrases) per document; more answers `413` before engine dispatch |
 | `LINCE_BATCH_MAX_DOCS` | 256 | documents per request; more answers `413` |
 | `LINCE_BATCH_MAX_CHARS` | 1000000 | characters per request: the one text of `/disambiguate`, all texts of a batch together; more answers `413` |
 | `LINCE_BATCH_THREADS` | 0: all cores; with `--workers N`, `--threads-per-worker` (default 1) unless set | documents linked in parallel, shared by concurrent batches |

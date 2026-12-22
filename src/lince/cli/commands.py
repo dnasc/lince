@@ -262,13 +262,13 @@ def _disambiguate_request(arg: str):
 
     from lince.serving.schemas import DisambiguateIn
 
-    raw = sys.stdin.read() if arg == "-" else arg
-    if arg != "-" and not arg.lstrip().startswith("{"):
-        raw = Path(arg).read_text(encoding="utf-8")
     try:
+        raw = sys.stdin.read() if arg == "-" else arg
+        if arg != "-" and not arg.lstrip().startswith("{"):
+            raw = Path(arg).read_text(encoding="utf-8")
         body = DisambiguateIn.model_validate_json(raw)
         return body, Document.from_offsets(body.text, [(m.start, m.end) for m in body.mentions])
-    except (ValidationError, ValueError) as exc:
+    except (OSError, ValidationError, ValueError) as exc:
         raise SystemExit(f"error: {exc}") from exc
 
 

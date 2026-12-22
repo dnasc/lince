@@ -444,6 +444,19 @@ def test_disambiguate_refuses_a_bad_request(kb_file, request_):
         main(["--kb", kb_file, "disambiguate", request_])
 
 
+@pytest.mark.parametrize("kind", ["missing", "directory", "array", "number"])
+def test_disambiguate_refuses_an_unreadable_or_non_object_request_file(kb_file, tmp_path, kind):
+    path = tmp_path / "request.json"
+    if kind == "directory":
+        path.mkdir()
+    elif kind != "missing":
+        path.write_text("[1]" if kind == "array" else "1", encoding="utf-8")
+    with pytest.raises(SystemExit, match="^error: "):
+        main(["--kb", kb_file, "disambiguate", str(path)])
+    with pytest.raises(SystemExit, match="^error: "):
+        main(["--kb", kb_file, "disambiguate", "[1]"])
+
+
 def test_disambiguate_answers_in_the_order_of_the_request(kb_file, capsys):
     request = {
         "text": "Angela Merkel in Berlin",
