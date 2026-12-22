@@ -23,7 +23,6 @@ MODEL_BOUND_SETTINGS = (
     "heuristic_expansion",
     "affix_clean",
     "label_preprocess",
-    "mention_norm",
     "fuzzy_kind",
     "common_entities",
     "dense_k",

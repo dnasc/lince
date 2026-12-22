@@ -10,7 +10,6 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from lince.core import mention
 from lince.core.document import Document, Mention
 from lince.core.settings import Settings
 from lince.core.stem import stem_label
@@ -98,9 +97,6 @@ class Candidates:
         for i in order:
             m = doc.mentions[i]
             label = doc.text[m.start : m.end]
-            if self.s.mention_norm == "lince":
-                labels[i] = mention.clean(label)
-                continue
             if self.s.heuristic_expansion:
                 label = heuristic_expansion(seen, label)
             if self.s.affix_clean:
@@ -136,14 +132,8 @@ class Candidates:
         for i, cands in found.items():
             added = False
             for e, cand_label, query_label in cands:
-                if s.mention_norm == "lince":  # an exact hit already shares the folded key
-                    sim = mention.ngram_similarity(
-                        mention.fold(cand_label), mention.fold(query_label)
-                    )
-                    sim = 1.0 if exact else sim
-                else:
-                    cand = preprocess(cand_label) if s.label_preprocess else cand_label
-                    sim = ngram_similarity(cand, query_label)
+                cand = preprocess(cand_label) if s.label_preprocess else cand_label
+                sim = ngram_similarity(cand, query_label)
                 if exact and sim < 1.0:
                     continue  # rdfs:label must match exactly
                 if not exact and sim < s.threshold_trigram:
@@ -410,10 +400,7 @@ class Candidates:
             if out[i]:
                 continue
             lab = labels[i]
-            if self.s.mention_norm == "lince":
-                if (bare := mention.without_possessive(lab)) is not None:
-                    retry[i] = bare
-            elif lab.endswith("'s"):
+            if lab.endswith("'s"):
                 retry[i] = lab[: lab.rfind("'s")]
             elif lab.endswith("s"):
                 retry[i] = lab[: lab.rfind("s")]

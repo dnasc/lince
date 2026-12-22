@@ -21,9 +21,6 @@ class Settings:
     # (re-casing, punctuation, camelCase split) of mentions and of candidate labels before comparing
     affix_clean: bool = True
     label_preprocess: bool = True
-    # "lince" (#271): core/mention.py's normalisation in place of the three steps above and of the
-    # trigram comparison: NFKC labels, exact matches on the folded key, Kondrak's n-gram similarity
-    mention_norm: str = "agdistis"
     algorithm: str = "hits"  # or "pagerank"
     hits_iterations: int = 20
     common_entities: bool = False  # True skips the type whitelist
@@ -122,10 +119,6 @@ class Settings:
             raise ValueError("adaptive pruning requires 1 <= prune_min <= prune_k <= prune_max")
         if self.prune_max is not None and self.coref:
             raise ValueError("adaptive pruning cannot be combined with coreference")
-        if self.mention_norm not in ("agdistis", "lince"):
-            raise ValueError(f"mention_norm: unknown {self.mention_norm!r}")
-        if self.mention_norm == "lince" and self.heuristic_expansion:
-            raise ValueError("mention_norm 'lince' leaves name expansion to coref")
         if self.coref_links not in ("subset", "tokens", "model"):
             raise ValueError(f"coref_links: unknown {self.coref_links!r}")
         if (self.coref_links == "model") != bool(self.coref_model_path) or (

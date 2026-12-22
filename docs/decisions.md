@@ -24,7 +24,9 @@ Evidence: two runs, each with its rule posted on #271 before it ran. The testa r
 91.88 ± 0.15 against 91.81 ± 0.23, recall 99.11 for both. That met the rule for becoming the
 default. The testb run (`experiments/norm_lince_testb/results.md`, seeds 0 and 1, one run)
 compared config D with coref as shipped against the same configuration under lince's
-normalisation with a refitted prune model. Rule: lince ≥ base − 0.20 on testb.
+normalisation with a refitted prune model. Rule: lince ≥ base − 0.20 on testb. The two run
+configs (`experiments/norm_lince.yaml`, `norm_lince_testb.yaml`) and the `mention_norm` setting they
+used were removed with the design; they are in commit d23930f.
 
 | variant | testa | testb | KORE50 | Reuters-128 | OOD pooled | recall testb / Reuters |
 |---|---|---|---|---|---|---|
