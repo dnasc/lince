@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import ANY
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -16,6 +17,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from lince.cli.main import main
+from tests import marks
 from tests.test_kb import BASE, R, nt
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
@@ -79,13 +81,22 @@ def trained(built, tmp_path_factory) -> Path:
 
 def test_kb_commands(kb_file, tmp_path, capsys, monkeypatch):
     assert run(["--kb", kb_file, "stats"], capsys)["version"] == 0
-    out = run(["--kb", kb_file, "disambiguate", "<entity>Berlin</entity> is big."], capsys)
-    assert [e["uri"] for e in out["entities"]] == [R + "Berlin"]
-    assert out["entities"][0]["surface"] == "Berlin" and out["kb_version"] == 0
-
-    monkeypatch.setattr("sys.stdin", io.StringIO("<entity>Angela Merkel</entity> spoke."))
+    request = json.dumps(marks.body("<entity>Berlin</entity> is big."))
+    out = run(["--kb", kb_file, "disambiguate", request], capsys)
+    assert out == {
+        "kb_version": 0,
+        "entities": [
+            {"start": 0, "end": 6, "surface": "Berlin", "entity": R + "Berlin", "score": ANY}
+        ],
+    }
+    stdin = json.dumps(marks.body("<entity>Angela Merkel</entity> spoke."))
+    monkeypatch.setattr("sys.stdin", io.StringIO(stdin))
     out = run(["--kb", kb_file, "disambiguate", "-", "--algorithm", "prior"], capsys)
-    assert [e["uri"] for e in out["entities"]] == [R + "Angela_Merkel"]
+    assert [e["entity"] for e in out["entities"]] == [R + "Angela_Merkel"]
+    request_file = tmp_path / "request.json"
+    request_file.write_text(stdin, encoding="utf-8")
+    out = run(["--kb", kb_file, "disambiguate", str(request_file), "--algorithm", "prior"], capsys)
+    assert [e["entity"] for e in out["entities"]] == [R + "Angela_Merkel"]
 
     add = tmp_path / "add.nt"
     add.write_text(NEW_NT, encoding="utf-8")
@@ -159,8 +170,8 @@ def test_serve_kb_single_worker(kb_file, served):
     [(app, kw)] = served
     assert kw == {"host": "127.0.0.1", "port": 9}
     client = TestClient(app)
-    r = client.post("/disambiguate", json={"text": "<entity>Berlin</entity>"})
-    assert r.json()["entities"][0]["disambiguatedURL"] == R + "Berlin"
+    r = client.post("/disambiguate", json=marks.body("<entity>Berlin</entity>"))
+    assert r.json()["entities"][0]["entity"] == R + "Berlin"
     assert client.post("/kb/compact").status_code == 200
 
 
@@ -317,9 +328,12 @@ def test_project_delta_refresh_and_serve(built, tmp_path, capsys, served):
     del os.environ["LINCE_BATCH_ENGINE"]
     main(["--project", str(root), "--profile", "classic", "serve"])
     [(app, _kw)] = served
-    r = TestClient(app).post("/disambiguate", json={"text": "<entity>Santos</entity> venceu."})
+    r = TestClient(app).post("/disambiguate", json=marks.body("<entity>Santos</entity> venceu."))
     assert r.status_code == 200 and r.json()["kb_version"] == 1
-    docs = [{"text": "<entity>Santos</entity> venceu."}, {"text": "<entity>"}]
+    docs = [
+        marks.body("<entity>Santos</entity> venceu."),
+        {"text": "x", "mentions": [{"start": 0, "end": 2}]},
+    ]
     r = TestClient(app).post("/disambiguate/batch", json={"documents": docs})
     assert [("error" in x) for x in r.json()["results"]] == [False, True]
 
@@ -366,15 +380,15 @@ def test_worker_app_reads_the_handover(kb_file, built, tmp_path, served):
     from lince.serving.api import app_from_env
 
     main(["--kb", kb_file, "serve", "--workers", "2", "--max-depth", "1"])
-    r = TestClient(app_from_env()).post("/disambiguate", json={"text": "<entity>Berlin</entity>"})
-    assert r.json()["entities"][0]["disambiguatedURL"] == R + "Berlin"
+    r = TestClient(app_from_env()).post("/disambiguate", json=marks.body("<entity>Berlin</entity>"))
+    assert r.json()["entities"][0]["entity"] == R + "Berlin"
     root = tmp_path / "p"  # a copy: the served KB stays open
     shutil.copytree(built, root)
     main(["--project", str(root), "--profile", "classic", "serve", "--workers", "2"])
-    r = TestClient(app_from_env()).post("/disambiguate", json={"text": "<entity>Santos</entity>"})
+    r = TestClient(app_from_env()).post("/disambiguate", json=marks.body("<entity>Santos</entity>"))
     assert r.status_code == 200 and r.json()["entities"]
     assert os.environ["LINCE_BATCH_THREADS"] == "1"
-    docs = {"documents": [{"text": "<entity>Santos</entity>"}]}
+    docs = {"documents": [marks.body("<entity>Santos</entity>")]}
     r = TestClient(app_from_env()).post("/disambiguate/batch", json=docs)
     assert r.json()["results"][0]["entities"]
     del os.environ["LINCE_PROJECT"], os.environ["LINCE_KB"]
@@ -416,10 +430,37 @@ def test_experiment_dry_run_and_run(tmp_path, capsys, monkeypatch):
     assert kw == {"select_only": True, "use_cache": False, "seeds": [3, 4], "out_dir": "o"}
 
 
-def test_disambiguate_hints_on_stderr_when_the_text_has_no_marks(kb_file, capsys):
-    main(["--kb", kb_file, "disambiguate", "Berlin is big."])
-    got = capsys.readouterr()
-    assert json.loads(got.out)["entities"] == []
-    assert "no <entity>…</entity> marks" in got.err
-    main(["--kb", kb_file, "disambiguate", "<entity>Berlin</entity> is big."])
-    assert "marks" not in capsys.readouterr().err
+@pytest.mark.parametrize(
+    "request_",
+    [
+        '{"text": "<entity>Berlin</entity> is big."}',  # no mentions: marks are not parsed
+        '{"text": "Berlin", "mentions": [{"start": 0, "end": 7}]}',
+        '{"text": "Berlin", "mentions": [{"start": 0, "end": 6, "type": "LOC"}]}',
+        "{not json",
+    ],
+)
+def test_disambiguate_refuses_a_bad_request(kb_file, request_):
+    with pytest.raises(SystemExit, match="^error: "):
+        main(["--kb", kb_file, "disambiguate", request_])
+
+
+@pytest.mark.parametrize("kind", ["missing", "directory", "array", "number"])
+def test_disambiguate_refuses_an_unreadable_or_non_object_request_file(kb_file, tmp_path, kind):
+    path = tmp_path / "request.json"
+    if kind == "directory":
+        path.mkdir()
+    elif kind != "missing":
+        path.write_text("[1]" if kind == "array" else "1", encoding="utf-8")
+    with pytest.raises(SystemExit, match="^error: "):
+        main(["--kb", kb_file, "disambiguate", str(path)])
+    with pytest.raises(SystemExit, match="^error: "):
+        main(["--kb", kb_file, "disambiguate", "[1]"])
+
+
+def test_disambiguate_answers_in_the_order_of_the_request(kb_file, capsys):
+    request = {
+        "text": "Angela Merkel in Berlin",
+        "mentions": [{"start": 17, "end": 23}, {"start": 0, "end": 13}],
+    }
+    out = run(["--kb", kb_file, "disambiguate", json.dumps(request)], capsys)
+    assert [e["surface"] for e in out["entities"]] == ["Berlin", "Angela Merkel"]

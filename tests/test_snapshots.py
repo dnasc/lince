@@ -17,6 +17,7 @@ from lince.features import registry
 from lince.kb.store import KnowledgeBase
 from lince.ranking.disambiguate import Settings, check_model_card
 from lince.serving.api import create_app
+from tests import marks
 from tests.test_kb import BASE, nt
 
 TEXT = (
@@ -42,75 +43,38 @@ def _rounded(entities: list[dict]) -> list[dict]:
 
 
 def test_disambiguate_response(client):
-    r = client.post("/disambiguate", json={"text": TEXT})
+    r = client.post("/disambiguate", json=marks.body(TEXT))
     assert r.status_code == 200
     body = r.json()
     assert body["kb_version"] == snapshot(0)
     assert _rounded(body["entities"]) == snapshot(
         [
             {
-                "namedEntity": "Angela Merkel",
+                "end": 13,
+                "surface": "Angela Merkel",
+                "entity": "http://dbpedia.org/resource/Angela_Merkel",
                 "start": 0,
-                "offset": 13,
-                "disambiguatedURL": "http://dbpedia.org/resource/Angela_Merkel",
                 "score": 0.0,
             },
             {
-                "namedEntity": "Berlin",
+                "end": 29,
+                "surface": "Berlin",
+                "entity": "http://dbpedia.org/resource/Berlin",
                 "start": 23,
-                "offset": 6,
-                "disambiguatedURL": "http://dbpedia.org/resource/Berlin",
                 "score": 0.382,
             },
             {
-                "namedEntity": "Obama",
+                "end": 36,
+                "surface": "Obama",
+                "entity": "http://dbpedia.org/resource/Barack_Obama",
                 "start": 31,
-                "offset": 5,
-                "disambiguatedURL": "http://dbpedia.org/resource/Barack_Obama",
                 "score": 0.0,
             },
             {
-                "namedEntity": "Japan",
+                "end": 50,
+                "surface": "Japan",
+                "entity": "http://dbpedia.org/resource/Japan",
                 "start": 45,
-                "offset": 5,
-                "disambiguatedURL": "http://dbpedia.org/resource/Japan",
-                "score": 0.0,
-            },
-        ]
-    )
-
-
-def test_agdistis_response(client):
-    r = client.post("/AGDISTIS", data={"text": TEXT, "type": "agdistis"})
-    assert r.status_code == 200
-    assert _rounded(r.json()) == snapshot(
-        [
-            {
-                "namedEntity": "Angela Merkel",
-                "start": 0,
-                "offset": 13,
-                "disambiguatedURL": "http://dbpedia.org/resource/Angela_Merkel",
-                "score": 0.0,
-            },
-            {
-                "namedEntity": "Berlin",
-                "start": 23,
-                "offset": 6,
-                "disambiguatedURL": "http://dbpedia.org/resource/Berlin",
-                "score": 0.382,
-            },
-            {
-                "namedEntity": "Obama",
-                "start": 31,
-                "offset": 5,
-                "disambiguatedURL": "http://dbpedia.org/resource/Barack_Obama",
-                "score": 0.0,
-            },
-            {
-                "namedEntity": "Japan",
-                "start": 45,
-                "offset": 5,
-                "disambiguatedURL": "http://dbpedia.org/resource/Japan",
                 "score": 0.0,
             },
         ]
@@ -118,17 +82,17 @@ def test_agdistis_response(client):
 
 
 def test_link_errors(client):
-    bad = client.post("/disambiguate", json={"text": "<entity>open"})
-    wrong_type = client.post("/AGDISTIS", data={"text": TEXT, "type": "spotlight"})
-    assert (bad.status_code, bad.json()) == snapshot((400, {"detail": "unclosed <entity> tag"}))
-    assert (wrong_type.status_code, wrong_type.json()) == snapshot(
-        (400, {"detail": "only type=agdistis is supported"})
-    )
+    overlap = {"text": "Berlin", "mentions": [{"start": 0, "end": 4}, {"start": 2, "end": 6}]}
+    bad = client.post("/disambiguate", json=overlap)
+    assert (bad.status_code, bad.json()) == snapshot((400, {"detail": "mention offsets overlap"}))
+    gone = client.post("/AGDISTIS", data={"text": TEXT, "type": "agdistis"})
+    assert gone.status_code == 404
 
 
 DISAMBIGUATE_SCHEMAS = (
     "DisambiguateIn",
     "MentionOffsets",
+    "DisambiguateOut",
     "HTTPValidationError",
     "ValidationError",
 )
@@ -165,11 +129,7 @@ def test_openapi_of_the_link_routes(client):
                         "description": "Successful Response",
                         "content": {
                             "application/json": {
-                                "schema": {
-                                    "additionalProperties": True,
-                                    "type": "object",
-                                    "title": "Response Disambiguate Disambiguate Post",
-                                }
+                                "schema": {"$ref": "#/components/schemas/DisambiguateOut"}
                             }
                         },
                     },
@@ -191,28 +151,45 @@ def test_openapi_of_the_link_routes(client):
                 "properties": {
                     "text": {"type": "string", "title": "Text"},
                     "mentions": {
-                        "anyOf": [
-                            {
-                                "items": {"$ref": "#/components/schemas/MentionOffsets"},
-                                "type": "array",
-                            },
-                            {"type": "null"},
-                        ],
+                        "items": {"$ref": "#/components/schemas/MentionOffsets"},
+                        "type": "array",
                         "title": "Mentions",
                     },
                 },
                 "type": "object",
-                "required": ["text"],
+                "required": ["text", "mentions"],
                 "title": "DisambiguateIn",
+                "description": "``mentions`` is required: ``[]`` is a document without mentions.",
+                "examples": [
+                    {"mentions": [{"end": 6, "start": 0}], "text": "Santos venceu o Palmeiras."}
+                ],
             },
             "MentionOffsets": {
                 "properties": {
                     "start": {"type": "integer", "title": "Start"},
                     "end": {"type": "integer", "title": "End"},
                 },
+                "additionalProperties": False,
                 "type": "object",
                 "required": ["start", "end"],
                 "title": "MentionOffsets",
+                "description": """\
+Code point offsets into ``text``, end exclusive. Unknown keys are refused, so optional
+fields can be added later on purpose.\
+""",
+            },
+            "DisambiguateOut": {
+                "properties": {
+                    "kb_version": {"type": "integer", "title": "Kb Version"},
+                    "entities": {
+                        "items": {"$ref": "#/components/schemas/EntityOut"},
+                        "type": "array",
+                        "title": "Entities",
+                    },
+                },
+                "type": "object",
+                "required": ["kb_version", "entities"],
+                "title": "DisambiguateOut",
             },
             "HTTPValidationError": {
                 "properties": {
@@ -301,19 +278,17 @@ as result items. Schema errors return 422 for the request, and batch limits retu
                     "id": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Id"},
                     "text": {"type": "string", "title": "Text"},
                     "mentions": {
-                        "anyOf": [
-                            {
-                                "items": {"$ref": "#/components/schemas/MentionOffsets"},
-                                "type": "array",
-                            },
-                            {"type": "null"},
-                        ],
+                        "items": {"$ref": "#/components/schemas/MentionOffsets"},
+                        "type": "array",
                         "title": "Mentions",
                     },
                 },
                 "type": "object",
-                "required": ["text"],
+                "required": ["text", "mentions"],
                 "title": "BatchDocIn",
+                "examples": [
+                    {"mentions": [{"end": 6, "start": 0}], "text": "Santos venceu o Palmeiras."}
+                ],
             },
             "BatchOut": {
                 "properties": {
@@ -342,13 +317,9 @@ as result items. Schema errors return 422 for the request, and batch limits retu
                         "type": "array",
                         "title": "Entities",
                     },
-                    "warnings": {
-                        "anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}],
-                        "title": "Warnings",
-                    },
                 },
                 "type": "object",
-                "required": ["id", "kb_version", "entities"],
+                "required": ["kb_version", "entities", "id"],
                 "title": "DocOut",
             },
             "DocError": {
@@ -371,17 +342,14 @@ as result items. Schema errors return 422 for the request, and batch limits retu
             },
             "EntityOut": {
                 "properties": {
-                    "namedEntity": {"type": "string", "title": "Namedentity"},
+                    "end": {"type": "integer", "title": "End"},
+                    "surface": {"type": "string", "title": "Surface"},
+                    "entity": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Entity"},
                     "start": {"type": "integer", "title": "Start"},
-                    "offset": {"type": "integer", "title": "Offset"},
-                    "disambiguatedURL": {
-                        "anyOf": [{"type": "string"}, {"type": "null"}],
-                        "title": "Disambiguatedurl",
-                    },
                     "score": {"type": "number", "title": "Score"},
                 },
                 "type": "object",
-                "required": ["namedEntity", "start", "offset", "disambiguatedURL", "score"],
+                "required": ["start", "end", "surface", "entity", "score"],
                 "title": "EntityOut",
             },
         }
@@ -484,7 +452,7 @@ positional arguments:
     convert             convert a benchmark corpus (or any corpus file) to JSONL or Parquet
     ingest              build a KB from N-Triples (or Wikidata5M with --wd5m, DBpedia with
                         --dbpedia)
-    disambiguate        text with <entity>…</entity> marks (or - for stdin)
+    disambiguate        link a /disambiguate JSON request (text, file or -)
     delta               apply N-Triples of added/removed triples as a new version
     pem                 load a mention prior p(e|m) from parquet (mention, qid, count|p)
     experiment          run a declarative ablation (experiments/<name>.yaml) -> one results table
@@ -655,10 +623,10 @@ usage: lince disambiguate [-h] [--algorithm {hits,pagerank,coherence,prior,hybri
                           [--max-depth MAX_DEPTH] [--max-out-degree MAX_OUT_DEGREE]
                           [--partial-names-k PARTIAL_NAMES_K] [--prior-k PRIOR_K] [--model MODEL]
                           [--project PROJECT] [--profile {classic,fast,quality}]
-                          text
+                          request
 
 positional arguments:
-  text
+  request
 
 options:
   -h, --help            show this help message and exit

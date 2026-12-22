@@ -140,10 +140,8 @@ def refresh(kb_path: Path, root: Path, descriptions: Path, entity: str) -> dict:
     return result
 
 
-def batch(client: httpx.Client, url: str, texts: list[str], version: int) -> tuple[int, list]:
-    response = client.post(
-        f"{url}/disambiguate/batch", json={"documents": [{"text": text} for text in texts]}
-    )
+def batch(client: httpx.Client, url: str, texts: list[dict], version: int) -> tuple[int, list]:
+    response = client.post(f"{url}/disambiguate/batch", json={"documents": texts})
     response.raise_for_status()
     data = response.json()
     if data["kb_version"] != version or len(data["results"]) != len(texts):
@@ -152,12 +150,12 @@ def batch(client: httpx.Client, url: str, texts: list[str], version: int) -> tup
     for i, item in enumerate(data["results"]):
         if item["id"] != str(i) or "error" in item or item["kb_version"] != version:
             raise RuntimeError(f"invalid batch result for document {i}: {item}")
-        ordered.append([e["disambiguatedURL"] for e in item["entities"]])
+        ordered.append([e["entity"] for e in item["entities"]])
     return int(response.headers["X-Lince-Bench-Worker"]), ordered
 
 
 def observe_workers(
-    urls: list[str], texts: list[str], version: int, rows: list, concurrent: bool = False
+    urls: list[str], texts: list[dict], version: int, rows: list, concurrent: bool = False
 ) -> str:
     """One batch per worker; ``concurrent`` sends them at once, as a delta makes every worker rebuild."""
     with httpx.Client(timeout=300) as client:
@@ -254,7 +252,7 @@ def serve_group(ports: list[str]) -> int:
                 worker.wait()
 
 
-def measure(args, workers: int, texts: list[str], root: Path, row: dict) -> dict:
+def measure(args, workers: int, texts: list[dict], root: Path, row: dict) -> dict:
     card = prepare_scratch(args.kb, args.card, root)
     kb_path = root / args.kb.name
     require_shared_index(kb_path)

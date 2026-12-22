@@ -8,7 +8,7 @@ while you serve: a delta becomes a new KB version without a rebuild. Ranking is 
 over prior, string, graph, type and GNN features, and a GIL-free Rust engine runs inference.
 
 Lince **disambiguates**; it does not find mentions. Put a NER model, a dictionary spotter or
-editorial tags in front (`<entity>…</entity>`, NIF or JSONL spans). It is not tied to Wikidata,
+editors in front and send their spans as JSON offsets, NIF or JSONL. It is not tied to Wikidata,
 Wikipedia or English: Wikidata5M and AIDA-CoNLL are its benchmarks, not its scope.
 
 ## Results
@@ -98,7 +98,7 @@ graph (N-Triples · Turtle · SQL) ─ lince build ─▶ DuckDB: source of trut
                                                      ▼
                               MemIndex · CSR graph · vectors · types · GNN embeddings
                                                      │
-document with marked mentions ─▶ candidates ─▶ prune ─▶ features ─▶ rank ─▶ entity per mention
+text + mention offsets ──────▶ candidates ─▶ prune ─▶ features ─▶ rank ─▶ entity per mention
                      labels, fuzzy, prior, dense  (GBDT)  prior, string,  (GBDT)
                                                           graph, types, GNN
 ```
@@ -146,7 +146,7 @@ mounted (`HF_HOME`). `make docker-smoke` checks the image against a local server
 ### Config D on Wikidata5M
 
 Serve the trained ranker's model card with the KB it was trained on. Every annotation route
-(single-document, `/AGDISTIS`, NIF and batch) runs on the Rust engine with the card's settings:
+(single-document, NIF and batch) runs on the Rust engine with the card's settings:
 
 ```bash
 LINCE_BATCH_ENGINE=rust lince --kb data/kb/wd5m.duckdb --wikidata serve \
@@ -204,4 +204,4 @@ file version into a private temporary directory. `--model-dir` with `--kb` needs
 
 AGPL-3.0, as AGDISTIS. Lince started as a rebuild of
 [AGDISTIS](https://github.com/dice-group/AGDISTIS) (graph-based named entity disambiguation)
-and keeps its algorithm as the `classic` profile and its form API as `POST /AGDISTIS`.
+and keeps its algorithm as the `classic` profile.

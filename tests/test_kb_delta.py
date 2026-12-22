@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from lince.kb.store import KnowledgeBase
 from lince.serving.api import create_app
 from lince.serving.deltas import spec_from_ops
+from tests import marks
 from tests.test_kb import ALT, BASE, LABEL, O, R, nt
 
 
@@ -37,8 +38,7 @@ def wait_job(client, job_id, timeout=20.0) -> dict:
 
 
 def link(client, text) -> dict:
-    r = client.post("/disambiguate", json={"text": text}).json()
-    return {e["namedEntity"]: e["disambiguatedURL"] for e in r["entities"]}
+    return marks.links(client.post("/disambiguate", json=marks.body(text)).json())
 
 
 NEW = R + "Hamburg"
@@ -293,7 +293,7 @@ FOLLOWER = textwrap.dedent(
     print("ready", kb.version, flush=True)
     sys.stdin.readline()
     kb.refresh()
-    res, _ = d.run(Document.from_annotated("<entity>Hamburg</entity>"))
+    res, _ = d.run(Document.from_offsets("Hamburg", [(0, 7)]))
     print("seen", kb.version, res[0].uri, flush=True)
     """
 )
@@ -384,9 +384,9 @@ def test_multi_worker_server_serves_new_version_from_every_worker(tmp_path):
             with httpx.Client() as c:
                 assert c.get(f"{base}/kb/stats").json()["version"] == 1
                 out = c.post(
-                    f"{base}/disambiguate", json={"text": "<entity>Hamburg</entity>"}
+                    f"{base}/disambiguate", json=marks.body("<entity>Hamburg</entity>")
                 ).json()
-                assert out["entities"][0]["disambiguatedURL"] == NEW and out["kb_version"] == 1
+                assert out["entities"][0]["entity"] == NEW and out["kb_version"] == 1
         offset_doc = {"text": "🙂 Hamburg", "mentions": [{"start": 2, "end": 9}]}
         batch = httpx.post(
             f"{base}/disambiguate/batch", json={"documents": [offset_doc]}, timeout=5
@@ -394,7 +394,7 @@ def test_multi_worker_server_serves_new_version_from_every_worker(tmp_path):
         batch.raise_for_status()
         assert batch.json()["kb_version"] == 1
         entity = batch.json()["results"][0]["entities"][0]
-        assert (entity["disambiguatedURL"], entity["start"], entity["offset"]) == (NEW, 2, 7)
+        assert (entity["entity"], entity["start"], entity["end"]) == (NEW, 2, 9)
     finally:
         server.terminate()
         try:

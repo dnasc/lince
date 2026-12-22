@@ -49,9 +49,9 @@ def test_run_uses_the_labels_of_the_version_it_reports(tmp_path, monkeypatch):
     dis = Disambiguator(kb)
     delta = novel_delta(tmp_path)
     publish_before_candidates(monkeypatch, dis, lambda: kb.apply_delta(added=[delta]))
-    result, trace = dis.run(Document.from_annotated("<entity>Novel</entity>"))
+    result, trace = dis.run(Document.from_offsets("Novel", [(0, 5)]))
     assert (trace.kb_version, result[0].uri) == (0, None)
-    result, trace = dis.run(Document.from_annotated("<entity>Novel</entity>"))
+    result, trace = dis.run(Document.from_offsets("Novel", [(0, 5)]))
     assert (trace.kb_version, result[0].uri) == (1, BERLIN)
     kb.close()
 
@@ -72,9 +72,9 @@ def test_a_follower_run_uses_the_labels_of_the_version_it_reports(tmp_path, monk
         assert follower.refresh()
 
     publish_before_candidates(monkeypatch, dis, write_and_adopt)
-    result, trace = dis.run(Document.from_annotated("<entity>Novel</entity>"))
+    result, trace = dis.run(Document.from_offsets("Novel", [(0, 5)]))
     assert (trace.kb_version, result[0].uri) == (0, None)
-    assert dis.run(Document.from_annotated("<entity>Novel</entity>"))[0][0].uri == BERLIN
+    assert dis.run(Document.from_offsets("Novel", [(0, 5)]))[0][0].uri == BERLIN
     follower.close()
 
 
@@ -83,14 +83,14 @@ def test_a_batch_answers_from_the_version_it_reports(tmp_path, monkeypatch):
     dis = Disambiguator(kb)
     delta = novel_delta(tmp_path)
     publish_before_candidates(monkeypatch, dis, lambda: kb.apply_delta(added=[delta]))
-    docs = [{"id": str(i), "text": "<entity>Novel</entity>"} for i in range(4)]
+    docs = [{"id": str(i), "text": "Novel", "mentions": [{"start": 0, "end": 5}]} for i in range(4)]
     with TestClient(create_app(kb, writable=False, disambiguator=dis)) as client:
         body = client.post("/disambiguate/batch", json={"documents": docs}).json()
         assert body["kb_version"] == 0
-        assert {r["entities"][0]["disambiguatedURL"] for r in body["results"]} == {None}
+        assert {r["entities"][0]["entity"] for r in body["results"]} == {None}
         body = client.post("/disambiguate/batch", json={"documents": docs}).json()
         assert body["kb_version"] == 1
-        assert {r["entities"][0]["disambiguatedURL"] for r in body["results"]} == {BERLIN}
+        assert {r["entities"][0]["entity"] for r in body["results"]} == {BERLIN}
     kb.close()
 
 
