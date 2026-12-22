@@ -31,6 +31,7 @@ from lince.core.document import Document
 from lince.corpus.format import corpus_fingerprint, read_corpus
 from lince.corpus.format import stats as corpus_stats
 from lince.kb.store import ALT, KnowledgeBase
+from lince.project.bundles import staged_bundle, write_model
 from lince.project.config import TrainConfig
 from lince.project.corpora import Corpora, doc_key, read_corpora
 from lince.project.manifest import now
@@ -42,7 +43,7 @@ from lince.project.prior import (
     load_prior,
 )
 from lince.project.project import Project, ProjectError, core_fingerprint
-from lince.ranking.disambiguate import Disambiguator, Settings, model_card_path
+from lince.ranking.disambiguate import Disambiguator, Settings
 
 
 def build_prior(
@@ -168,14 +169,6 @@ def fit_catboost(
     return model
 
 
-def _write_model(model, path: Path, card: dict) -> dict:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    model.save_model(str(path))
-    card = {**card, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "created": now()}
-    Path(model_card_path(str(path))).write_text(json.dumps(card, indent=1))
-    return card
-
-
 _FIT_KEYS = {"iterations", "loss", "depth", "learning_rate", "seed", "threads"}
 
 
@@ -212,10 +205,11 @@ class _Trainer:
     stats_common: dict = field(default_factory=dict)
     card_common: dict = field(default_factory=dict)
     report: dict = field(default_factory=dict)
+    bundle: str = ""
 
     @property
     def models_dir(self) -> Path:
-        return self.project.path("models")
+        return self.project.path("models") / self.bundle
 
     def features(self, settings: Settings, stage: str) -> tuple[Rows, Rows]:
         """(train rows, dev rows), each from a prior without the documents it is measured on."""
@@ -266,7 +260,7 @@ class _Trainer:
         return model, acc, n_va
 
     def write(self, model, name: str, card: dict) -> dict:
-        return _write_model(model, self.models_dir / name, {**card, **self.card_common})
+        return write_model(model, self.models_dir / name, {**card, **self.card_common})
 
     def prune(self, base: Settings) -> str | None:
         """Stage 1: the prune model over the cheap features (no graph step), when it is useful."""
@@ -303,7 +297,9 @@ class _Trainer:
                 "best_iteration": model.get_best_iteration(),
             },
         )
-        manifest.record_model("prune", "models/prune.cbm", card["sha256"], round(acc, 4))
+        manifest.record_model(
+            "prune", f"models/{self.bundle}/prune.cbm", card["sha256"], round(acc, 4)
+        )
         self.report["prune"] = {"dev_accuracy": round(acc, 4), "pairs": len(ytr)}
         self.log(f"prune model: dev accuracy {acc:.3f} over {n_va} mentions")
         return str(self.models_dir / "prune.cbm")
@@ -343,13 +339,12 @@ class _Trainer:
         )
         self.project.manifest.record_model(
             "ranker",
-            "models/ranker.cbm",
+            f"models/{self.bundle}/ranker.cbm",
             card["sha256"],
             round(acc, 4),
             features=len(feats),
             trained=now(),
         )
-        self.project.save()
         self.report["ranker"] = {
             "dev_accuracy_given_gold_in_candidates": round(acc, 4),
             "dev_mentions": n_va,
@@ -431,21 +426,22 @@ def train_project(
         f"kge={bool(base.kge_path)}, prior cross-fitting={crossfit}; in the prior: "
         f"{c.train_overlap} train / {c.dev_overlap} dev docs (dev measured without them)"
     )
-    kb = project.kb(read_only=False, load_index=True)
-    t = _Trainer(project, cfg, kb, c, log)
-    try:
-        t.report = {
-            "train_docs": len(c.train),
-            "dev_docs": len(c.dev),
-            "prior_crossfit": c.crossfit,
-            "prior_overlap": c.overlap,
-        }
-        t.stats_common = _stats_common(project, cfg, c, train_path, dev_path)
-        t.card_common = _card_common(project, cfg, kb, base)
-        prune_path = t.prune(base)
-        t.ranker(dataclasses.replace(base, prune_model_path=prune_path))
-    finally:
-        kb.close()
+    kb = project.kb(read_only=False, load_index=True)  # DuckDB lets one process write: one trainer
+    with staged_bundle(project) as bundle:
+        t = _Trainer(project, cfg, kb, c, log, bundle=bundle)
+        try:
+            t.report = {
+                "train_docs": len(c.train),
+                "dev_docs": len(c.dev),
+                "prior_crossfit": c.crossfit,
+                "prior_overlap": c.overlap,
+            }
+            t.stats_common = _stats_common(project, cfg, c, train_path, dev_path)
+            t.card_common = _card_common(project, cfg, kb, base)
+            prune_path = t.prune(base)
+            t.ranker(dataclasses.replace(base, prune_model_path=prune_path))
+        finally:
+            kb.close()
     return t.report
 
 

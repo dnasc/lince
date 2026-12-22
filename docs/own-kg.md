@@ -251,8 +251,8 @@ Notes:
 | `kge/` (FastRP) | the graph | `kge_coh*` features: similarity to other mentions' candidates when no short path links them | deterministic, no training; new entities get the mean of their neighbours (see section 7) |
 | `graph/` | the graph | global PageRank + reverse CSR for `graph_extra` (`pr`, `mw`, `ppr`) | optional, off in the default profiles |
 | `prior/` + `pem` table | aliases + corpus | p(e\|m): candidate generation (`prior_k`) and the strongest ranker feature | see section 6 |
-| `models/prune.cbm` | corpus | stage 1: keeps the best `prune_k` candidates per mention before the graph step | trained only when some mention has more than `prune_k` candidates |
-| `models/ranker.cbm` | corpus | stage 2: YetiRank over prior, string, dense, kge, coherence and type features | each model has a `.cbm.json` card (features, settings, KB fingerprint, corpus hash, dev accuracy, importances) |
+| `models/<bundle>/prune.cbm` | corpus | stage 1: keeps the best `prune_k` candidates per mention before the graph step | trained only when some mention has more than `prune_k` candidates |
+| `models/<bundle>/ranker.cbm` | corpus | stage 2: YetiRank over prior, string, dense, kge, coherence and type features | each model has a `.cbm.json` card (features, settings, KB fingerprint, corpus hash, dev accuracy, importances) |
 
 The manifest (`manifest.json`) holds the version of the code, the config hash, the resolved config,
 the KB fingerprint and one entry per artefact and model. `lince info DIR` summarises it.
@@ -421,7 +421,15 @@ in the project configuration. The first value reserves slots, the middle defines
 per-document budget as fixed-width pruning, and the last caps any one mention. Training
 records the policy in the model card that serving reads. This policy uses Python inference.
 
-Model cards are written next to the models and referenced in the manifest.
+Model cards are written next to the models and referenced in the manifest. Each `lince train` run
+writes its prune model, ranker and cards to a new `models/<bundle>/` directory, and saving the
+manifest is what switches serving to it: a run that fails or is killed leaves the previous models
+in use. The bundle the manifest named before stays one more run, since a server started on it may
+still read its files; older bundles and leftovers of failed runs are removed after a successful run.
+`<bundle>` is the UTC start time and a random suffix (`20261221T183000Z-a1b2c3`). Projects trained
+before bundles keep `models/prune.cbm` and `models/ranker.cbm` at the top level; they load as
+before, and those files go after the second retraining. Other files in `models/` are never
+touched.
 
 Leakage control: if training documents are among the prior's sources, each one's features use a
 prior computed without that document (`prior_folds` cross-fitting, default 3); otherwise a ranker
@@ -543,7 +551,8 @@ in. Over HTTP the same id goes in `POST /kb/delta?batch_id=B`, and the retry's j
   `refresh: {"error": "..."}`; a refusal adds `"needs_full": true` and its error ends in `run lince refresh
   --full`. `lince delta --refresh` prints the same result and exits with status 3 when the refresh failed
   or was refused (the delta is committed; 1 means the delta itself failed). `lince refresh DIR` repairs it
-  later. If an older release marked a project
+  later. `lince delta` exits with status 4 when the delta committed but its record could not be
+  published (stderr names the error); see "Jobs" below for how that is repaired. If an older release marked a project
   current after skipping a pending delta, run `lince refresh DIR --full` once to rebuild the artefacts.
   Without an online refresh, run `lince refresh DIR` and restart the workers to serve the updated artefacts.
   Writing the files costs O(artefact size) when the entity count grows, so for big KBs batch deltas.
@@ -573,9 +582,15 @@ dictionary (ids are append-only). A malformed body is a `400` before any job exi
 
 `batch_id` makes a retry safe: it is stored in the `versions` table, and a batch that is already there
 is not applied again; the job finishes `done` with the original `version` and `"duplicate": true`.
-Jobs run one at a time; a failed job leaves the KB unchanged. Job records are files under
-`<kb>.duckdb.deltas/jobs/`, so any worker answers for any job (the 500 newest are kept; a record left
-`running` by a killed process stays `running`).
+Jobs run one at a time. A job that fails before the commit leaves the KB unchanged. A job whose
+delta committed but whose record could not be written (a full disk) finishes `done` with
+`"published": false` and a `publish_error`: the delta is in, and workers pick it up after the next
+delta, its retry with the same `batch_id`, or a writer restart. A writer killed between the commit and
+the record is repaired the same way. One case still ends `failed` with the delta committed: an
+exception in the in-memory steps between the commit and the record. Check `version` in
+`/kb/stats` against the version before the job; the same repair (next delta, retry, writer restart)
+publishes it, and `lince refresh DIR` rebuilds derived artefacts a crash may have left stale. Job records are files under `<kb>.duckdb.deltas/jobs/`, so any worker answers for any job
+(the 500 newest are kept; a record left `running` by a killed process stays `running`).
 
 With `--workers N` every worker serves the new version on its next request: the writer publishes the
 delta under `<kb>.duckdb.deltas/` and the workers replay it (design: `docs/decisions.md`, 2026-12-09

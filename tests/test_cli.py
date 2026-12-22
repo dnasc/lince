@@ -126,6 +126,23 @@ def test_delta_retry_with_the_same_batch_id_applies_nothing(kb_file, tmp_path, c
     assert run(["--kb", kb_file, "stats"], capsys)["version"] == 1
 
 
+def test_delta_exits_4_when_the_commit_is_not_published(kb_file, tmp_path, capsys, monkeypatch):
+    from lince.kb import versions
+
+    def disk_full(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(versions, "publish", disk_full)
+    add = tmp_path / "add.nt"
+    add.write_text(NEW_NT, encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        main(["--kb", kb_file, "delta", "--add", str(add)])
+    assert exc.value.code == 4
+    out, err = capsys.readouterr()
+    assert json.loads(out)["published"] is False and json.loads(out)["version"] == 1
+    assert "not published" in err and "No space left" in err
+
+
 def test_kb_command_errors(kb_file, tmp_path):
     with pytest.raises(SystemExit, match="--wikidata applies to --kb files"):
         main(["--project", str(tmp_path), "--wikidata", "stats"])
