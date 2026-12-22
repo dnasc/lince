@@ -67,6 +67,7 @@ COREF_COLUMNS = (
     "coref_added",
     "coref_tokens",
 )
+COREF_MODEL_COLUMNS = ("coref_p",)
 TEAM_COLUMNS = ("cand_is_team", "mention_team_share", "doc_sportiness", "doc_digits")
 DOC_COLUMNS = ("doc_sim", "doc_sim_gap")
 STAGE1_COLUMNS = ("stage1_score", "stage1_gap")
@@ -155,6 +156,13 @@ def _leaf() -> dict[str, Group]:
         g[name] = Group(name, cols, stage, doc=docs[name], **extra)
     g["coref"] = Group(
         "coref", COREF_COLUMNS, setting="coref", doc="in-document coreference candidates"
+    )
+    g["coref_model"] = Group(
+        "coref_model",
+        COREF_MODEL_COLUMNS,
+        setting="coref_model_path",
+        needs=("coref",),
+        doc="pairwise coreference link probability (coref_model_path)",
     )
     g["team"] = Group(
         "team",
@@ -246,6 +254,7 @@ COMPOSITES: dict[str, tuple[str, ...]] = {
         "mention",
         "dense",
         "coref",
+        "coref_model",
         "team",
         "types",
         "doc_context",
@@ -267,6 +276,7 @@ _OPTIONAL_ORDER = (
     "tc",
     "stage1",
     "cbd",
+    "coref_model",
 )
 _GRAPH_EXTRA_ORDER = {g.member_of: g.name for g in LEAVES.values() if g.member_of}
 
@@ -275,11 +285,11 @@ def _check() -> None:
     cols = [c for g in LEAVES.values() for c in g.columns]
     if len(cols) != len(set(cols)):
         raise RuntimeError("a column belongs to two groups")
-    if set(BASE_COLUMNS) | set(COREF_COLUMNS) | set(TEAM_COLUMNS) | set(DOC_COLUMNS) | set(
-        SECOND_COLUMNS
-    ) | set(STAGE1_COLUMNS) | set(CBD_COLUMNS) | set(TYPE_FEATURES) | set(GNN_FEATURES) | {
-        c for v in GRAPH_EXTRA_GROUPS.values() for c in v
-    } != set(cols):
+    if set(BASE_COLUMNS) | set(COREF_COLUMNS) | set(COREF_MODEL_COLUMNS) | set(TEAM_COLUMNS) | set(
+        DOC_COLUMNS
+    ) | set(SECOND_COLUMNS) | set(STAGE1_COLUMNS) | set(CBD_COLUMNS) | set(TYPE_FEATURES) | set(
+        GNN_FEATURES
+    ) | {c for v in GRAPH_EXTRA_GROUPS.values() for c in v} != set(cols):
         raise RuntimeError("feature groups and column lists disagree")
     for members in COMPOSITES.values():
         if not all(m in LEAVES for m in members):

@@ -238,6 +238,9 @@ class Columns:
             c["coref_rank"][k] = rank.get(e, 999)
             c["coref_added"][k] = (mi, e) in added
             c["coref_tokens"][k] = len(mention_tokens(doc.mentions[j].surface))
+        if self.s.coref_model_path:
+            link_p = getattr(self.tl, "coref_p", {})
+            c["coref_p"] = np.array([link_p.get(mi, 0.0) for mi, _ in pairs], dtype=float)
         return c
 
     def cheap_features(

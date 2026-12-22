@@ -19,6 +19,7 @@ from lince.core.text import (
     ngram_similarity,
     preprocess,
 )
+from lince.index.coref import load_pair_model, model_links, token_links
 from lince.index.dense import DenseIndex
 from lince.kb.store import LABEL, TYPE_OTHER, KnowledgeBase
 
@@ -198,7 +199,9 @@ class Candidates:
         self, doc: Document, per_mention: dict[int, list[int]], priors: dict[tuple[int, int], float]
     ) -> None:
         deg = self.kb.in_degree()
-        ante = coref_antecedents(doc.mentions)
+        links = self._links(doc)
+        ante = {i: j for i, (j, _) in links.items()}
+        self.tl.coref_p = {i: p for i, (_, p) in links.items()}
         snap = {j: list(per_mention[j]) for j in set(ante.values())}  # before any borrowing
         for i, j in ante.items():
             ranked = sorted(snap[j], key=lambda e: (-priors.get((j, e), 0.0), -int(deg[e])))
@@ -209,6 +212,24 @@ class Candidates:
                     per_mention[i].append(e)
                     self.tl.coref_added.add((i, e))
                 self.tl.meta.setdefault((i, e), {})["coref"] = 1
+
+    def _links(self, doc: Document) -> dict[int, tuple[int, float]]:
+        s = self.s
+        if s.coref_links == "tokens":
+            return token_links(doc.mentions)
+        if s.coref_links == "model" and s.coref_model_path:
+            surfaces = [m.surface for m in doc.mentions]
+            top = [
+                r[0][0] if r else -1
+                for r in self._cached("prior:1", surfaces, functools.partial(self.kb.prior, k=1))
+            ]
+            model = self.pools.get(("coref_model", s.coref_model_path))
+            if model is None:
+                model = self.pools[("coref_model", s.coref_model_path)] = load_pair_model(
+                    s.coref_model_path
+                )
+            return model_links(doc.mentions, top, model, s.coref_threshold)
+        return {i: (j, 1.0) for i, j in coref_antecedents(doc.mentions).items()}
 
     def _add_prior(
         self, doc: Document, labels: dict[int, str], per_mention: dict[int, list[int]]
