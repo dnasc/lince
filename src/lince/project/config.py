@@ -134,7 +134,12 @@ class TrainConfig(StrictModel):
 
     @model_validator(mode="after")
     def _adaptive_prune(self):
-        Settings(prune_k=self.prune_k, prune_min=self.prune_min, prune_max=self.prune_max)
+        Settings(
+            prune_k=self.prune_k,
+            prune_min=self.prune_min,
+            prune_max=self.prune_max,
+            coref=self.coref,
+        )
         if self.prune_max is not None and self.prune is False:
             raise ValueError("adaptive pruning needs a stage-1 model")
         return self

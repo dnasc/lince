@@ -10,6 +10,7 @@ import pytest
 from lince.core.document import Document, Mention
 from lince.index.coref import PAIR_FEATURES
 from lince.project.builder import build_project
+from lince.project.config import TrainConfig
 from lince.project.coref_training import THRESHOLDS, best_threshold, fit_pair, pair_rows
 from lince.project.project import Project
 from lince.project.training import build_prior, train_project
@@ -167,3 +168,21 @@ def test_the_threshold_is_the_first_best_f1():
 def test_no_coreferent_pair_fits_no_model():
     rows = (np.zeros((3, len(PAIR_FEATURES))), np.zeros(3), [""] * 3)
     assert fit_pair((rows, rows), 0, 1) is None
+
+
+def test_coref_with_adaptive_pruning_is_refused_at_configuration():
+    with pytest.raises(ValueError, match="adaptive pruning cannot be combined with coreference"):
+        TrainConfig(coref=True, prune_max=20)
+
+
+def test_no_coreferent_pair_trains_without_coref_and_drops_the_old_pair(root, corpora, monkeypatch):
+    import lince.project.coref_training as ct
+
+    _, train, dev = corpora
+    monkeypatch.setattr(ct, "fit_pair", lambda *_a, **_k: None)
+    train_project(Project.open(root), train, dev, log=quiet, coref=True, **FIT)
+    cards = _cards(root)
+    assert set(cards) == {"prune", "ranker"}
+    assert "pair_model_sha256" not in cards["ranker"]
+    s = cards["ranker"]["settings"]
+    assert (s["coref"], s["heuristic_expansion"], s["coref_model_path"]) == (False, True, None)
