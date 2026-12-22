@@ -5,6 +5,28 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-21: The Dev Kit integration is optional and lives outside the repo
+
+Status: active (supersedes the installation part of 2026-12-14 "Agent merges pass the Dev Kit merge
+guard, pinned with the planner to one commit")
+
+Owner decision, 2026-12-17 (#243): `dnasc/dev-kit` stays private, so nothing tracked here may need
+it. A reader of a public lince could not install the plugin or fetch the planner. Removed:
+the marketplace and plugin keys of `.claude/settings.json` (its permissions stay),
+`.codex/config.toml`, `.agents/plugins/marketplace.json`, `.copier-answers.yml`, the plugin
+install steps in the README and the planner fetch in AGENTS.md. The development flow moved from
+the README to `CONTRIBUTING.md`.
+
+The merge rule itself does not change: review of the exact head, `ci-local` on that head, a State
+comment and the pinned squash command (AGENTS.md, Process). A maintainer who wants the hook to
+enforce it enables the plugin in their own, untracked settings (user settings or
+`.claude/settings.local.json`).
+
+Evidence: `git grep -i dev-kit` matches only this file.
+
+Reopen if: the Dev Kit becomes public, or the merge rule needs a guard that every contributor
+runs (then a server-side check, not a local plugin).
+
 ## 2026-12-21: A delta committed but not published is published by the next writer open or delta
 
 Status: active (amends 2026-12-09 "A delta is replayed by every worker from a log beside the KB, not
@@ -71,6 +93,42 @@ in the prior also builds one more prior per feature stage (prune and ranker).
 Reopen if: the manifest stores per-document keys at `lince prior` time, so training no longer
 needs the source files; or projects are expected to move between machines, which would call for
 paths relative to the project.
+
+## 2026-12-18: The execution audit of 2fd0b29 found ten defects that the gate passes; each has its own fix issue
+
+Status: active
+
+Finding: `make check` passes on 2fd0b29 (1,015 passed, 1 skipped, 96.24%), but an hour of
+targeted runs on synthetic KBs reproduced ten defects. Review:
+[docs/reviews/2026-12-18-execution-audit/report.md](reviews/2026-12-18-execution-audit/report.md),
+with each claim checked in `claims.md` beside it. Discussion #255 has the summary.
+
+Measured defects, each with a fix issue. Each fix PR must add a synthetic regression test and
+show it failing on 2fd0b29 before the fix:
+A1 stats and delta writes share a DuckDB connection (#244); A2 a stale cached index after the
+prior weights change (#245); A3 a fold prior left after a cross-fitting failure (#246); A4 a
+committed delta never published (#247); A5 a memory-mapped Rust snapshot changes under a file
+rewrite (#248); A6 the automatic holdout leaks through the prior (#249); A7 a response reports
+an older KB version than its labels (#250); A8 retention deletes running job records (#251);
+A9 malformed path fields return 500 (#252); A10 a failed retraining breaks the previous model
+(#253).
+
+Hypotheses, not adopted: graph, index and artefact generations should be captured as one state
+(A5, A7); multi-file state changes should be staged and published atomically (A4, A10). A6 does
+not estimate any inflation of the published AIDA scores, which use the fixed AIDA splits.
+
+Accepted limits, not defects: a job record left `running` by a killed process stays `running`
+(`docs/own-kg.md`); a KB with a higher version than the model card passes the card check with a
+warning (this file, model card entry). Open for a product decision: `delete_entity` keeps the
+entity's prior row, so a prior-based linker can still return it.
+
+Checks that found nothing: 779 stateful seeds (35,037 SQL/index comparisons), 784,900
+documents of Python/Rust candidate parity, 4,012,800 parser triples, and HTTP soaks of 757,604
+(Python) and 1,034,013 (Rust) entity results with deltas committed during the load. All had 0
+failures.
+
+Reopen if: a fix issue closes without its regression test, a later audit reproduces any of
+A1 to A10 on a revision after its fix, or real AIDA numbers turn out to depend on the A6 leak.
 
 ## 2026-12-17: ReFinED's prior is worth at most about 0.7 points of config D's testb over a Wikipedia one
 
@@ -1208,7 +1266,9 @@ refresh leaves a touched entity's flag different from a fresh build.
 
 ## 2026-12-14: Agent merges pass the Dev Kit merge guard, pinned with the planner to one commit
 
-Status: active (amends 2026-12-09 "main is guarded locally; PRs merge only after ci-local passes")
+Status: active for the merge rule; superseded on how the guard is installed by 2026-12-21 "The Dev
+Kit integration is optional and lives outside the repo" (amends 2026-12-09 "main is guarded
+locally; PRs merge only after ci-local passes")
 
 Both clients load `github-flow@lince-dev-kit` from Dev Kit commit `dc19eab` (#126). Its
 PreToolUse hook (`plugins/github-flow/runtime/guard_policy.py`) refuses `gh pr merge` unless the
