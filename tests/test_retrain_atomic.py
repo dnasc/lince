@@ -6,9 +6,9 @@ from unittest.mock import patch
 
 import pytest
 
-from lince.core.document import Document
 from lince.project.project import Project
 from lince.project.training import _Trainer, train_project
+from tests import marks
 from tests.test_annotate import TOY, toy_project
 
 TRAIN, DEV = TOY / "corpus" / "train.jsonl", TOY / "corpus" / "dev.jsonl"
@@ -32,7 +32,7 @@ def _predict(root: Path) -> list:
     kb = proj.kb()
     try:
         dis = proj.disambiguator(kb, "fast")
-        return [dis.run(Document.from_annotated(t))[0][0].uri for t in TEXTS]
+        return [dis.run(marks.doc(t))[0][0].uri for t in TEXTS]
     finally:
         kb.close()
 
