@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import os
+import shutil
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -86,7 +87,7 @@ def mapped_file(arr) -> str | None:
 def _at_head(kb, patch: dict) -> bool:
     """Whether ``patch`` is the newest record: only then do the files hold this version's rows.
 
-    Files are updated in place, so a worker replaying an older record would map rows of later
+    The files hold the newest rows, so a worker replaying an older record would map rows of later
     versions; it keeps the overlay until it reaches the head record."""
     from lince.kb.versions import head
 
@@ -131,24 +132,29 @@ def unpack_rows(p: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 def write_array(path: Path, ids: np.ndarray, rows: np.ndarray, n: int) -> None:
     """Set ``rows`` at ``ids`` in the ``.npy`` file at ``path``, growing it to ``n`` rows.
 
-    Without growth the file is updated in place (a worker that mapped it sees the same rows the
-    record carries); with growth a new file replaces it by rename, so mapped readers keep the
-    old inode."""
-    old = np.load(path, mmap_mode="r+") if path.exists() else None
-    if old is not None and len(old) >= n:
-        old[ids] = rows.astype(old.dtype)
-        old.flush()
-        return
-    dtype = rows.dtype if old is None else old.dtype
-    tail = rows.shape[1:] if old is None else old.shape[1:]
-    new = np.zeros((n, *tail), dtype=dtype)
-    if old is not None:
-        new[: len(old)] = old
-    new[ids] = rows.astype(dtype)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    with open(tmp, "wb") as f:
-        np.save(f, new)
-    tmp.replace(path)
+    A new file always replaces the old one by rename: an engine that mapped the old file keeps
+    its inode, so a held snapshot never sees rows of a record it has not replayed (#248)."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        old = np.load(path, mmap_mode="r") if path.exists() else None
+        if old is not None and len(old) >= n:
+            shutil.copyfile(path, tmp)
+            new = np.load(tmp, mmap_mode="r+")
+            new[ids] = rows.astype(new.dtype)
+            new.flush()
+            del new
+        else:
+            dtype = rows.dtype if old is None else old.dtype
+            tail = rows.shape[1:] if old is None else old.shape[1:]
+            grown = np.zeros((n, *tail), dtype=dtype)
+            if old is not None:
+                grown[: len(old)] = old
+            grown[ids] = rows.astype(dtype)
+            with open(tmp, "wb") as f:
+                np.save(f, grown)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def patched(base, ids, rows, n) -> np.ndarray:
