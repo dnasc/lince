@@ -105,7 +105,7 @@ def rust_blockers(settings) -> list[str]:
         why.append(f"algorithm {s.algorithm!r} (the engine runs the trained ranker only)")
     if s.graph_mode != "fast":
         why.append(f"graph_mode {s.graph_mode!r}")
-    for f in ("coref", "second_pass", "drop_features", "acronym", "stem_fallback"):
+    for f in ("second_pass", "drop_features", "acronym", "stem_fallback"):
         if getattr(s, f):
             why.append(f"{f} is set")
     why += [
@@ -165,6 +165,11 @@ def make_rust_engine(proj: Project | None, kb, settings, model_dir: str | None):
             "fuzzy_kind",
             "prune_k",
             "max_out_degree",
+            "coref",
+            "coref_k",
+            "coref_links",
+            "coref_threshold",
+            "coref_model_path",
         )
     }
     if s.dense_path:

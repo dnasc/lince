@@ -162,7 +162,7 @@ impl Engine {
         (self.search(retry, kind, exact), retry.to_string())
     }
 
-    fn prior(&self, q: &str, k: usize) -> Vec<(i32, f64)> {
+    pub(super) fn prior(&self, q: &str, k: usize) -> Vec<(i32, f64)> {
         let key = duck_key_impl(q);
         if key.is_empty() || self.a.pem_hash.is_empty() {
             return vec![];
@@ -258,7 +258,15 @@ impl Engine {
         ents
     }
 
-    pub(super) fn run(&self, text: &str, spans: &[(usize, usize)], qv: Option<&[f32]>) -> Out {
+    /// `tags` and `chars` (code-point offsets) are read by coreference only.
+    pub(super) fn run(
+        &self,
+        text: &str,
+        spans: &[(usize, usize)],
+        tags: &[u8],
+        chars: &[(usize, usize)],
+        qv: Option<&[f32]>,
+    ) -> Out {
         let cfg = &self.cfg;
         let n = spans.len();
         let surf: Vec<&str> = spans.iter().map(|&(s, e)| &text[s..e]).collect();
@@ -352,6 +360,11 @@ impl Engine {
             }
         }
 
+        let coref = match &cfg.coref {
+            Some(cc) => self.coref(cc, &surf, tags, chars, &mut per, &priors),
+            None => super::coref::Coref::default(),
+        };
+
         let mut seeds = Vec::new();
         let mut in_seeds: HashSet<i32> = HashSet::new();
         for &i in &order {
@@ -368,6 +381,6 @@ impl Engine {
                 meta_out.push((i, e, f, s));
             }
         }
-        (per, seeds, priors, meta_out)
+        (per, seeds, priors, meta_out, coref)
     }
 }

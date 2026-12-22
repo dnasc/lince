@@ -38,7 +38,6 @@ from lince.features.registry import (
     feature_columns,
 )
 from lince.index.candidates import Candidates
-from lince.index.coref import CAT_FEATURES
 from lince.kb.store import KnowledgeBase
 from lince.project.builder import build_project
 from lince.project.training import build_prior
@@ -315,13 +314,8 @@ def coref_model_tables(fx: Fixture) -> dict[str, Table]:
     path = fx.root / "pair.cbm"
     if not path.exists():
         rng = np.random.default_rng(0)
-        x = [
-            [*rng.integers(1, 4, 2), *rng.random(6), "PER", "LOC", *rng.random(7)]
-            for _ in range(80)
-        ]
-        model = CatBoostClassifier(
-            iterations=10, verbose=False, thread_count=1, cat_features=list(CAT_FEATURES)
-        )
+        x = [[*rng.integers(1, 4, 2), *rng.random(6), 1, 2, *rng.random(7)] for _ in range(80)]
+        model = CatBoostClassifier(iterations=10, verbose=False, thread_count=1)
         model.fit(x, [int(r[3] > 0.5) for r in x])
         model.save_model(str(path))
     store = FeatureStore(

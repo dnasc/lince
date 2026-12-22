@@ -46,7 +46,8 @@ impl Engine {
         } else {
             None
         };
-        let (mut per, mut seeds, priors, meta_v) = self.run(text, &spans, qv.as_deref());
+        let (mut per, mut seeds, priors, meta_v, coref) =
+            self.run(text, &spans, tags, mentions, qv.as_deref());
         let pr: HashMap<(usize, i32), f64> = priors.iter().map(|&(i, e, p)| ((i, e), p)).collect();
         let meta: HashMap<(usize, i32), (u8, f64)> = meta_v
             .iter()
@@ -92,8 +93,18 @@ impl Engine {
                 let k = pipe.prune_k;
                 let (kept, sc) = stage1::prune(pm, &colv, &x, &ps.groups, k, block, pipe.stage1);
                 let mut keep_set: HashSet<i32> = HashSet::new();
+                let ck = self.cfg.coref.as_ref().map_or(0, |c| c.k);
                 for (&(lo, _), rows) in ps.groups.iter().zip(&kept) {
-                    let keep: HashSet<i32> = rows.iter().map(|&r| ps.pairs[r].1).collect();
+                    let mut keep: HashSet<i32> = rows.iter().map(|&r| ps.pairs[r].1).collect();
+                    // `keep_best`: a linked mention also keeps the antecedent's top `coref_k`
+                    if let Some((_, _, info)) = coref.info.get(&ps.pairs[lo].0) {
+                        let mi = ps.pairs[lo].0;
+                        keep.extend(
+                            per[mi]
+                                .iter()
+                                .filter(|e| info.get(e).is_some_and(|&r| r < ck)),
+                        );
+                    }
                     per[ps.pairs[lo].0].retain(|e| keep.contains(e));
                     keep_set.extend(keep);
                 }
@@ -114,6 +125,11 @@ impl Engine {
         // stage 2
         let t2 = perf::start();
         let (ps, mut cols) = self.cheap_cols(pipe, &per, &pr, &meta, &surf, tags, qv.as_deref());
+        if self.cfg.coref.is_some() {
+            for (name, v) in self.coref_cols(&coref, &ps.pairs, &pr) {
+                cols.put(name, v);
+            }
+        }
         perf::end(perf::S2_FEAT, t2);
         let m = ps.pairs.len();
         let mut best = vec![(-1i32, 0.0f64); n];

@@ -10,7 +10,6 @@ from lince.core.settings import Settings
 from lince.features import registry as F
 from lince.index.candidates import Candidates
 from lince.index.coref import (
-    CAT_FEATURES,
     PAIR_FEATURES,
     fold,
     model_links,
@@ -36,7 +35,7 @@ def test_pair_features_follow_their_definitions():
     f = _feat(m("Bill Clinton", "PER", 0), m("Clinton", "PER", 40), (7, 7))
     assert (f["suffix"], f["prefix"], f["same"], f["jaccard"]) == (1.0, 0.0, 0.0, 0.5)
     assert (f["n_tok_short"], f["n_tok_long"], f["long_first"], f["same_top"]) == (1, 2, 1.0, 1.0)
-    assert f["tag_short"] == f["tag_long"] == "PER" and f["char_gap"] == pytest.approx(np.log1p(28))
+    assert f["tag_short"] == f["tag_long"] == 1.0 and f["char_gap"] == pytest.approx(np.log1p(28))
     assert _feat(m("UN"), m("United Nations"))["acronym"] == 1.0
     assert _feat(m("Israel"), m("Israeli"))["suffix"] == 0.0
     g = _feat(m("Israel"), m("Israeli"), (1, -1))
@@ -58,9 +57,10 @@ class _Fixed:
     def __init__(self, p):
         self.p = p
 
-    def predict_proba(self, x):
+    def predict(self, x, prediction_type):
+        assert prediction_type == "RawFormulaVal"
         p = np.asarray(self.p[: len(x)], dtype=float)
-        return np.stack([1 - p, p], axis=1)
+        return np.log(p / (1 - p))
 
 
 def test_model_links_take_the_best_longer_mention_above_threshold():
@@ -85,9 +85,7 @@ def _model(tmp_path) -> str:
         _, f = pair_features([a, b], [-1, -1])
         x.append(f[0])
         y.append(label)
-    model = CatBoostClassifier(
-        iterations=20, verbose=False, thread_count=1, cat_features=list(CAT_FEATURES)
-    )
+    model = CatBoostClassifier(iterations=20, verbose=False, thread_count=1)
     model.fit(x, y)
     path = str(tmp_path / "pair.cbm")
     model.save_model(path)

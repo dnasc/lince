@@ -1,5 +1,6 @@
 """Parity of lince_core.Engine.candidates with Disambiguator._candidates (ranker settings)."""
 
+import dataclasses
 import errno
 import json
 import os
@@ -340,6 +341,12 @@ def combo_d_parity(real_kb, model: str = COMBO_D) -> tuple[dict, dict, int]:
         context_chars=s.context_chars,
         prune_k=s.prune_k,
         max_out_degree=s.max_out_degree,
+        heuristic_expansion=s.heuristic_expansion,
+        coref=s.coref,
+        coref_k=s.coref_k,
+        coref_links=s.coref_links,
+        coref_threshold=s.coref_threshold,
+        coref_model_path=s.coref_model_path,
     )
     feats = d.feature_names()
     mx = np.zeros(len(feats))
@@ -390,6 +397,72 @@ def test_aida_testb_stage1_parity(real_kb, tmp_path, prune_k):
     Path(model + ".json").write_text(json.dumps(card | {"features": feats, "settings": settings}))
     _, off, rows = combo_d_parity(real_kb, model)
     assert rows > 30_000 and max(off[c] for c in STAGE1_COLUMNS) <= 10  # a border flip, not a bug
+
+
+def _pair_model(real_kb, docs, path: Path) -> str:
+    """A pair model fitted on ``docs`` (parity needs its scores, not its accuracy)."""
+    from catboost import CatBoostClassifier
+
+    from lince.index.coref import pair_features
+
+    x, y = [], []
+    for doc in docs:
+        top = [r[0][0] if r else -1 for r in real_kb.prior([m.surface for m in doc.mentions], 1)]
+        pairs, f = pair_features(doc.mentions, top)
+        x += f
+        y += [
+            int(bool(doc.mentions[i].gold) and doc.mentions[i].gold == doc.mentions[j].gold)
+            for i, j in pairs
+        ]
+    cb = CatBoostClassifier(iterations=60, depth=4, random_seed=0, verbose=False, thread_count=4)
+    cb.fit(x, y)
+    cb.save_model(str(path))
+    return str(path)
+
+
+@pytest.mark.parametrize("links", ["subset", "tokens", "model"])
+def test_aida_testb_coref_parity(real_kb, tmp_path, links):
+    """Config D with coreference instead of the AGDISTIS rewrite: borrowed candidates, the coref
+    columns and (``model``) the pair model's links and ``coref_p`` match Python. The ranker is
+    fitted on random rows that lean on the coref columns; the prune model gets a card for these
+    settings (its columns do not change)."""
+    from catboost import CatBoost
+
+    from lince.corpus.aida import read_aida
+    from lince.features.registry import COREF_COLUMNS, COREF_MODEL_COLUMNS, feature_columns
+
+    if not Path(COMBO_D + ".json").exists() or not Path(PRUNE).exists():
+        refuse("config D model missing")
+    card = json.loads(Path(COMBO_D + ".json").read_text())
+    extra = [*COREF_COLUMNS, *(COREF_MODEL_COLUMNS if links == "model" else ())]
+    settings = card["settings"] | {
+        "heuristic_expansion": False,
+        "coref": True,
+        "coref_links": links,
+        "prune_model_path": str(tmp_path / "prune.cbm"),
+    }
+    if links == "model":
+        pair = _pair_model(real_kb, read_aida("testb")[:40], tmp_path / "pair.cbm")
+        settings |= {"coref_model_path": pair, "coref_threshold": 0.45}
+    fields = {f.name for f in dataclasses.fields(Settings)}
+    s = Settings(
+        **{k: tuple(v) if isinstance(v, list) else v for k, v in settings.items() if k in fields}
+    )
+    feats = list(feature_columns(s))
+    assert set(feats) == {*card["features"], *extra}
+    prune_card = json.loads(Path(PRUNE + ".json").read_text())
+    (tmp_path / "prune.cbm").write_bytes(Path(PRUNE).read_bytes())
+    (tmp_path / "prune.cbm.json").write_text(json.dumps(prune_card | {"settings": settings}))
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(400, len(feats))) * 3
+    cb = CatBoost({"iterations": 20, "depth": 3, "verbose": False, "allow_writing_files": False})
+    lean = [feats.index(c) for c in extra]
+    cb.fit(x, x[:, lean].sum(1) + 0.2 * x[:, 0])
+    model = str(tmp_path / "d_coref.cbm")
+    cb.save_model(model)
+    Path(model + ".json").write_text(json.dumps(card | {"features": feats, "settings": settings}))
+    mx, off, rows = combo_d_parity(real_kb, model)
+    assert rows > 30_000 and max(off[c] for c in extra) == 0, (mx, off)
 
 
 def test_engine_refuses_unknown_features(real_kb, tmp_path):

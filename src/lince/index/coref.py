@@ -14,11 +14,10 @@ candidate generator (``Settings.coref_links``) uses it instead of rewriting the 
 
 from __future__ import annotations
 
+import math
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
-
-import numpy as np
 
 from lince.core.document import Mention
 
@@ -41,7 +40,8 @@ PAIR_FEATURES = (
     "has_top",
     "same_top",
 )
-CAT_FEATURES = (PAIR_FEATURES.index("tag_short"), PAIR_FEATURES.index("tag_long"))
+# NER tags as the engine codes them (rust engine::tag_codes): numeric, so the Rust GBDT reads them
+TAG_CODES = {"PER": 1, "LOC": 2, "ORG": 3, "MISC": 4}
 
 
 def fold(text: str) -> str:
@@ -87,7 +87,7 @@ class _M:
     pos: int
     surface: str
     toks: list[str]
-    tag: str
+    tag: int
     start: int
     end: int
     top: int
@@ -95,7 +95,15 @@ class _M:
 
 def _views(mentions: Sequence[Mention], top: Sequence[int]) -> list[_M]:
     return [
-        _M(k, m.surface, fold(m.surface).split(), m.tag or "", m.start, m.end, top[k])
+        _M(
+            k,
+            m.surface,
+            fold(m.surface).split(),
+            TAG_CODES.get(m.tag or "", 0),
+            m.start,
+            m.end,
+            top[k],
+        )
         for k, m in enumerate(mentions)
     ]
 
@@ -104,24 +112,24 @@ def _order(a: _M, b: _M) -> tuple[_M, _M]:
     return (a, b) if (len(a.toks), -a.pos) <= (len(b.toks), -b.pos) else (b, a)
 
 
-def _features(a: _M, b: _M) -> list[object]:
+def _features(a: _M, b: _M) -> list[float]:
     s, lo = _order(a, b)
     n = len(s.toks)
     first, second = (a, b) if a.pos < b.pos else (b, a)
     union = set(s.toks) | set(lo.toks)
     return [
-        n,
-        len(lo.toks),
+        float(n),
+        float(len(lo.toks)),
         float(s.toks == lo.toks),
         float(0 < n < len(lo.toks) and lo.toks[-n:] == s.toks),
         float(0 < n < len(lo.toks) and lo.toks[:n] == s.toks),
         len(set(s.toks) & set(lo.toks)) / max(1, len(union)),
         float(_acronym(s.surface, lo.toks)),
         _dice(" ".join(s.toks), " ".join(lo.toks)),
-        s.tag,
-        lo.tag,
-        abs(a.pos - b.pos),
-        float(np.log1p(max(0, second.start - first.end))),
+        float(s.tag),
+        float(lo.tag),
+        float(abs(a.pos - b.pos)),
+        math.log1p(max(0, second.start - first.end)),
         float(lo.pos < s.pos),
         float(s.surface.isupper()),
         float(lo.surface.isupper()),
@@ -132,7 +140,7 @@ def _features(a: _M, b: _M) -> list[object]:
 
 def pair_features(
     mentions: Sequence[Mention], top: Sequence[int]
-) -> tuple[list[tuple[int, int]], list[list[object]]]:
+) -> tuple[list[tuple[int, int]], list[list[float]]]:
     """Every pair (i < j) of the document and its features; ``top`` is each mention's top prior
     entity (-1 when it has none)."""
     v = _views(mentions, top)
@@ -142,13 +150,14 @@ def pair_features(
 
 def token_links(mentions: Sequence[Mention]) -> dict[int, tuple[int, float]]:
     toks = [fold(m.surface).split() for m in mentions]
+    tags = [TAG_CODES.get(m.tag or "", 0) for m in mentions]
     out: dict[int, tuple[int, float]] = {}
     for i, ti in enumerate(toks):
         best: tuple[tuple[int, int], int] | None = None
         for j, tj in enumerate(toks):
             if not ti or len(tj) <= len(ti) or tj[-len(ti) :] != ti:
                 continue
-            if mentions[i].tag and mentions[j].tag and mentions[j].tag != "PER":
+            if tags[i] and tags[j] and tags[j] != TAG_CODES["PER"]:
                 continue
             key = (int(j < i), -abs(j - i))
             if best is None or key > best[0]:
@@ -164,7 +173,7 @@ def model_links(
     pairs, x = pair_features(mentions, top)
     if not pairs:
         return {}
-    p = model.predict_proba(x)[:, 1]
+    p = link_probability(model, x)
     ntok = [len(fold(m.surface).split()) for m in mentions]
     out: dict[int, tuple[int, float]] = {}
     for (i, j), pij in zip(pairs, p, strict=True):
@@ -174,6 +183,12 @@ def model_links(
         if short not in out or pij > out[short][1]:
             out[short] = (long_, float(pij))
     return out
+
+
+def link_probability(model, x: list[list[float]]) -> list[float]:
+    """The logistic of the raw score, with libm's exp as the Rust engine computes it."""
+    raw = model.predict(x, prediction_type="RawFormulaVal")
+    return [1.0 / (1.0 + math.exp(-float(r))) for r in raw]
 
 
 def load_pair_model(path: str):

@@ -127,6 +127,7 @@ def make_engine(
     graph_dir: str | None = None,
     mention_model_dir: str | None = None,
     mention_encoder: str | None = None,
+    coref_model_path: str | None = None,
     **settings,
 ):
     """Build an ``lince_core.Engine`` over the current snapshot of ``kb.index`` and ``kb.graph``.
@@ -138,7 +139,8 @@ def make_engine(
     in-degree are read from ``kb``. ``VersionedEngine`` rebuilds it when the KB version or overlay changes.
 
     Keyword settings go to the engine (prior_k, common_entities, heuristic_expansion,
-    threshold_trigram, search_limit, fuzzy_kind, and with the dense stage dense_k, dense_pool,
+    threshold_trigram, search_limit, fuzzy_kind, coref, coref_k, coref_links, coref_threshold,
+    and with the dense stage dense_k, dense_pool,
     dense_pop, dense_gate, context_chars). The dense stage is on when ``dense_path`` (a
     ``DenseIndex`` directory) and ``model_dir`` (the local model2vec directory, e.g.
     ``data/raw/models/potion-base-8M``) are given.
@@ -204,6 +206,8 @@ def make_engine(
                 solid_dense(kge_path).vectors, dtype=np.float16
             )
     with ExitStack() as exports:
+        if coref_model_path is not None:
+            settings["pair_json"] = exports.enter_context(model_json(coref_model_path))
         if model_path is not None:
             settings["ranker_json"] = exports.enter_context(model_json(model_path))
             if prune_model_path is not None:

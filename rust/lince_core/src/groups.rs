@@ -73,13 +73,24 @@ pub const TEAM: [&str; 4] = [
 ];
 pub const DOC: [&str; 2] = ["doc_sim", "doc_sim_gap"];
 pub const STAGE1: [&str; 2] = ["stage1_score", "stage1_gap"];
+pub const COREF: [&str; 6] = [
+    "coref_has",
+    "coref_cand",
+    "coref_prior",
+    "coref_rank",
+    "coref_added",
+    "coref_tokens",
+];
+pub const COREF_MODEL: [&str; 1] = ["coref_p"];
 pub const CSR_COHERENCE: [&str; 2] = ["coherence", "coherence_gap"];
 pub const HITS: [&str; 2] = ["hits_auth", "local_pagerank"];
 pub const KGE: [&str; 3] = ["kge_coh", "kge_coh_w", "kge_gap"];
 
 /// Leaf groups of `features/registry.py` the engine computes as a unit, skipping one whose columns
 /// the ranker card does not list.
-pub const GROUPS: [(&str, &[&str]); 11] = [
+pub const GROUPS: [(&str, &[&str]); 13] = [
+    ("coref", &COREF),
+    ("coref_model", &COREF_MODEL),
     ("csr_coherence", &CSR_COHERENCE),
     ("hits", &HITS),
     ("kge", &KGE),
