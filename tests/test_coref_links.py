@@ -40,7 +40,8 @@ def test_pair_features_follow_their_definitions():
     assert _feat(m("UN"), m("United Nations"))["acronym"] == 1.0
     assert _feat(m("Israel"), m("Israeli"))["suffix"] == 0.0
     g = _feat(m("Israel"), m("Israeli"), (1, -1))
-    assert g["trigram"] > 0.5 and g["has_top"] == 0.0 and g["same_top"] == 0.0
+    tri = g["trigram"]
+    assert isinstance(tri, float) and tri > 0.5 and g["has_top"] == 0.0 and g["same_top"] == 0.0
 
 
 def test_token_rule_matches_tokens_not_substrings():
