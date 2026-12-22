@@ -423,11 +423,29 @@ records the policy in the model card that serving reads. This policy uses Python
 
 Model cards are written next to the models and referenced in the manifest.
 
-Leakage control: if the training file is one of the prior's sources, each training document's features
-use a prior computed without that document (`prior_folds` cross-fitting, default 3); otherwise a ranker
-would learn to trust a table that memorised its answers. The dev documents see the full prior, so
-dev accuracy is optimistic if dev is part of the prior corpus: build the prior from `train` only.
-Fold priors replace the KB's prior table while training runs; the full prior is loaded back when
+Leakage control: if training documents are among the prior's sources, each one's features use a
+prior computed without that document (`prior_folds` cross-fitting, default 3); otherwise a ranker
+would learn to trust a table that memorised its answers. Dev documents found among the sources
+(always the case for the automatic every-5th-document split) are taken out of every prior the
+training run measures with, so dev accuracy is not inflated by their own labels. Overlap is matched
+by document content (text plus each mention's span and gold, in any order), not by file, so a
+subset or copy of a source counts. A document that differs in anything else (whitespace, one more
+or one fewer mention, another URI form of the same gold) is not matched, and its labels stay in
+the prior without a warning. The model card records the counts under `train.prior_overlap`. The
+served prior keeps every source: `lince evaluate` on a corpus that is part of the prior is still
+optimistic (#262).
+
+Training reads every prior source again. A source whose fingerprint equals the training or dev
+file's is taken from that file; any other source must be at its recorded absolute path,
+unchanged. Otherwise `lince train` stops, even when that source has nothing to do with the
+training corpus, and after moving the project to another directory or machine. Rebuild the prior
+from the corpora as they are now, then train again:
+
+```sh
+lince prior DIR train.jsonl other-source.jsonl ...
+```
+
+Fold priors, and the dev prior without dev documents, replace the KB's prior table while training runs; the full prior is loaded back when
 training ends, also when it fails. If the process is killed in between, `prior/fold.active` stays:
 the next writable open of the project (`lince train`, `lince prior`) restores the full prior, and a
 read-only open (`lince serve`, `lince annotate`) refuses until then.

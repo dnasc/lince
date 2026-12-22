@@ -54,10 +54,14 @@ def _boom(*_a, **_k):
     raise RuntimeError("injected extraction failure")
 
 
-def test_an_extraction_failure_restores_the_full_prior(setup):
+# dev = train puts the dev documents in the prior: with 2 folds the failure hits a fold prior,
+# with 1 fold (no cross-fitting) the prior without the dev documents
+@pytest.mark.parametrize("folds", [2, 1])
+def test_an_extraction_failure_restores_the_full_prior(setup, folds):
     root, train, before = setup
+    fit = {**FIT, "prior_folds": folds}
     with patch("lince.project.training.collect", _boom), pytest.raises(RuntimeError):
-        train_project(Project.open(root), train, train, log=lambda _m: None, **FIT)
+        train_project(Project.open(root), train, train, log=lambda _m: None, **fit)
     assert _pem(root) == before
     assert not list((root / "prior").glob("fold.active"))
 

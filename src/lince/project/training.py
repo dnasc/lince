@@ -7,6 +7,9 @@ these functions; they update the project manifest and write model cards next to 
 Leakage control: when the prior is built from the same corpus the ranker trains on, each training
 document's features use a prior computed WITHOUT that document (``prior_folds`` cross-fitting), so
 the ranker learns how much to trust the prior instead of trusting a table that memorised its answer.
+Dev documents found among the prior's sources (the automatic split always is) are measured, and the
+training rows built, with a prior without them. Overlap is by document content (``doc_key``), not
+by file, so a subset or a copy of a prior source is caught too.
 """
 
 from __future__ import annotations
@@ -15,7 +18,6 @@ import dataclasses
 import functools
 import hashlib
 import json
-import random
 import statistics
 import time
 from collections.abc import Callable
@@ -30,6 +32,7 @@ from lince.corpus.format import corpus_fingerprint, read_corpus
 from lince.corpus.format import stats as corpus_stats
 from lince.kb.store import ALT, KnowledgeBase
 from lince.project.config import TrainConfig
+from lince.project.corpora import Corpora, doc_key, read_corpora
 from lince.project.manifest import now
 from lince.project.prior import MEMORY_LIMIT, fold_priors, full_prior_after, load_prior
 from lince.project.project import Project, ProjectError, core_fingerprint
@@ -68,17 +71,6 @@ def build_prior(
     finally:
         kb.close()
     return prior.model_dump(mode="json", exclude_unset=True)
-
-
-def drop_tags(docs: list[Document], rate: float, seed: int = 0) -> list[Document]:
-    """Hide NER tags on a fraction of documents so the model also works without a tagger."""
-    rng = random.Random(seed)  # noqa: S311 (sampling, not secrets)
-    out = []
-    for d in docs:
-        if rng.random() < rate:
-            d = Document(d.id, d.text, [dataclasses.replace(m, tag=None) for m in d.mentions])
-        out.append(d)
-    return out
 
 
 def collect(dis: Disambiguator, kb: KnowledgeBase, docs: list[Document], stage: str = "full"):
@@ -178,34 +170,6 @@ def _write_model(model, path: Path, card: dict) -> dict:
 _FIT_KEYS = {"iterations", "loss", "depth", "learning_rate", "seed", "threads"}
 
 
-@dataclass
-class _Corpora:
-    train: list[Document]
-    dev: list[Document]
-    train_sha: str
-    crossfit: bool
-    train_aug: list[Document]  # ``train`` with NER tags dropped (``TrainConfig.tag_dropout``)
-
-
-def _read_corpora(
-    project: Project, cfg: TrainConfig, train_path: str | Path, dev_path: str | Path | None
-) -> _Corpora:
-    train_docs = read_corpus(train_path)
-    train_sha = corpus_fingerprint(train_path)
-    if dev_path:
-        dev_docs = read_corpus(dev_path)
-    else:  # no dev corpus: hold out every 5th training document for early stopping
-        dev_docs = train_docs[::5]
-        train_docs = [d for i, d in enumerate(train_docs) if i % 5]
-    if not any(m.gold for d in train_docs for m in d.mentions):
-        raise ProjectError(f"{train_path} has no linked mentions (entity: null everywhere)")
-    crossfit = cfg.prior_folds >= 2 and any(
-        s["sha256"] == train_sha for s in project.manifest.prior_sources()
-    )
-    train_aug = drop_tags(train_docs, cfg.tag_dropout, cfg.seed)
-    return _Corpora(train_docs, dev_docs, train_sha, crossfit, train_aug)
-
-
 def _base_settings(project: Project, cfg: TrainConfig) -> Settings:
     use = set(cfg.use)
     return Settings(
@@ -234,7 +198,7 @@ class _Trainer:
     project: Project
     cfg: TrainConfig
     kb: KnowledgeBase
-    corpora: _Corpora
+    corpora: Corpora
     log: Callable[[str], object]
     stats_common: dict = field(default_factory=dict)
     card_common: dict = field(default_factory=dict)
@@ -245,36 +209,45 @@ class _Trainer:
         return self.project.path("models")
 
     def features(self, settings: Settings, stage: str) -> tuple[Rows, Rows]:
-        """(train rows, dev rows); train rows use the cross-fitted prior when it applies."""
+        """(train rows, dev rows), each from a prior without the documents it is measured on."""
         make = functools.partial(Disambiguator, self.kb, settings)
-        train_aug = self.corpora.train_aug
-        if self.corpora.crossfit:
-            tr = self._crossfit_rows(make, train_aug, stage)
-        else:
-            tr = collect(make(), self.kb, train_aug, stage)[:3]
-        return tr, collect(make(), self.kb, self.corpora.dev, stage)[:3]
+        c = self.corpora
+        if c.crossfit or c.dev_overlap:
+            return self._held_out_rows(make, stage)
+        return collect(make(), self.kb, c.train_aug, stage)[:3], collect(
+            make(), self.kb, c.dev, stage
+        )[:3]
 
-    def _crossfit_rows(self, make, docs_train: list[Document], stage: str) -> Rows:
-        project, kb, folds = self.project, self.kb, self.cfg.prior_folds
+    def _held_out_rows(self, make, stage: str) -> tuple[Rows, Rows]:
+        project, kb, c, folds = self.project, self.kb, self.corpora, self.cfg.prior_folds
         prior = project.manifest.prior
         if prior is None or prior.alias_weight is None:
             raise ProjectError("cross-fitting the prior needs one: run lince prior")
-        aw = prior.alias_weight
-        others: list[Document] = []
-        for s in project.manifest.prior_sources():
-            if s["sha256"] != self.corpora.train_sha:
-                others += read_corpus(s["path"])
-        parts, train = [], self.corpora.train
-        helds = [{d.id for d in train[f::folds]} for f in range(folds)]
-        fold_docs = (others + [d for d in train if d.id not in h] for h in helds)
+        clean = [d for d, k in zip(c.prior_docs, c.prior_keys, strict=True) if k not in c.dev_keys]
+        clean_keys = [k for k in c.prior_keys if k not in c.dev_keys]
+        helds = (
+            [{doc_key(d) for d in c.train[f::folds]} for f in range(folds)] if c.crossfit else []
+        )
+        doc_sets = [
+            [d for d, k in zip(clean, clean_keys, strict=True) if k not in h] for h in helds
+        ] + ([clean] if c.dev_overlap else [])
+        parts: list[Rows] = []
+        dev: Rows | None = None
         fold_path = project.path("prior") / "fold.parquet"
         with full_prior_after(kb, project.path("prior")):
-            for held, _ in zip(helds, fold_priors(kb, fold_docs, fold_path, aw), strict=True):
+            for i, _ in enumerate(fold_priors(kb, iter(doc_sets), fold_path, prior.alias_weight)):
                 kb.load_index(cache=None)
-                parts.append(collect(make(), kb, [d for d in docs_train if d.id in held], stage))
+                if i < len(helds):
+                    parts.append(collect(make(), kb, c.train_aug[i::folds], stage)[:3])
+                    continue
+                if not c.crossfit:
+                    parts.append(collect(make(), kb, c.train_aug, stage)[:3])
+                dev = collect(make(), kb, c.dev, stage)[:3]
+        if dev is None:
+            dev = collect(make(), kb, c.dev, stage)[:3]
         xtr = np.vstack([p[0] for p in parts if len(p[0])])
         ytr = np.concatenate([p[1] for p in parts])
-        return xtr, ytr, [g for p in parts for g in p[2]]
+        return (xtr, ytr, [g for p in parts for g in p[2]]), dev
 
     def fit(self, rows: tuple[Rows, Rows], feats: list[str]) -> tuple[Any, float, int]:
         (xtr, ytr, gtr), (xva, yva, gva) = rows
@@ -381,7 +354,7 @@ class _Trainer:
         )
 
 
-def _stats_common(project: Project, cfg: TrainConfig, c: _Corpora, train_path, dev_path) -> dict:
+def _stats_common(project: Project, cfg: TrainConfig, c: Corpora, train_path, dev_path) -> dict:
     return {
         "corpus": {
             "path": str(Path(train_path).resolve()),
@@ -396,6 +369,7 @@ def _stats_common(project: Project, cfg: TrainConfig, c: _Corpora, train_path, d
         "tag_dropout": cfg.tag_dropout,
         "seed": cfg.seed,
         "prior_crossfit_folds": cfg.prior_folds if c.crossfit else None,
+        "prior_overlap": c.overlap,
         "prior_sources": [s["sha256"] for s in project.manifest.prior_sources()],
     }
 
@@ -440,12 +414,13 @@ def train_project(
         raise ProjectError(
             "train needs a prior: run `lince prior DIR corpus.jsonl` (or `build`) first"
         )
-    c = _read_corpora(project, cfg, train_path, dev_path)
+    c = read_corpora(project, cfg, train_path, dev_path)
     base = _base_settings(project, cfg)
-    crossfit = f"{cfg.prior_folds} folds" if c.crossfit else "off (prior built from other data)"
+    crossfit = f"{cfg.prior_folds} folds" if c.crossfit else "off"
     log(
         f"train: {len(c.train)} docs, dev {len(c.dev)} docs, dense={bool(base.dense_path)} "
-        f"kge={bool(base.kge_path)}, prior cross-fitting={crossfit}"
+        f"kge={bool(base.kge_path)}, prior cross-fitting={crossfit}; in the prior: "
+        f"{c.train_overlap} train / {c.dev_overlap} dev docs (dev measured without them)"
     )
     kb = project.kb(read_only=False, load_index=True)
     t = _Trainer(project, cfg, kb, c, log)
@@ -454,6 +429,7 @@ def train_project(
             "train_docs": len(c.train),
             "dev_docs": len(c.dev),
             "prior_crossfit": c.crossfit,
+            "prior_overlap": c.overlap,
         }
         t.stats_common = _stats_common(project, cfg, c, train_path, dev_path)
         t.card_common = _card_common(project, cfg, kb, base)
