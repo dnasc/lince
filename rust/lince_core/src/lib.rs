@@ -21,7 +21,6 @@ use half::f16;
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use std::collections::HashMap;
 
 #[cfg(feature = "stubs")]
 pyo3_stub_gen::define_stub_info_gatherer!(stub_info);
