@@ -321,7 +321,9 @@ WORKER = textwrap.dedent(
     print("ready", flush=True)
     club = int(sys.stdin.readline())
     kb.refresh()
-    res, _ = dis.run(marks.doc(sys.argv[2]))
+    body = json.loads(sys.argv[2])
+    offsets = [(m["start"], m["end"]) for m in body["mentions"]]
+    res, _ = dis.run(Document.from_offsets(body["text"], offsets))
     d, k = DenseIndex.load(proj.path("dense")), DenseIndex.load(proj.path("kge"))
     print(json.dumps({
         "version": kb.version,
@@ -337,7 +339,7 @@ WORKER = textwrap.dedent(
 def test_every_worker_sees_the_refreshed_rows(work):
     procs = [
         subprocess.Popen(
-            [sys.executable, "-c", WORKER, str(work.root), TEXT],
+            [sys.executable, "-c", WORKER, str(work.root), json.dumps(marks.body(TEXT))],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,

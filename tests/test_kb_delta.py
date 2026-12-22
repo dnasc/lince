@@ -293,7 +293,7 @@ FOLLOWER = textwrap.dedent(
     print("ready", kb.version, flush=True)
     sys.stdin.readline()
     kb.refresh()
-    res, _ = d.run(marks.doc("<entity>Hamburg</entity>"))
+    res, _ = d.run(Document.from_offsets("Hamburg", [(0, 7)]))
     print("seen", kb.version, res[0].uri, flush=True)
     """
 )

@@ -260,7 +260,7 @@ def _disambiguate_request(arg: str):
     """The request of ``lince disambiguate``: JSON as the argument, a file, or ``-`` for stdin."""
     from pydantic import ValidationError
 
-    from lince.serving.api import DisambiguateIn
+    from lince.serving.schemas import DisambiguateIn
 
     raw = sys.stdin.read() if arg == "-" else arg
     if arg != "-" and not arg.lstrip().startswith("{"):
@@ -274,8 +274,8 @@ def _disambiguate_request(arg: str):
 
 @kb_command
 def disambiguate(args) -> None:
-    from lince.serving.api import request_order
     from lince.serving.linking import entity
+    from lince.serving.schemas import request_order
 
     body, doc = _disambiguate_request(args.request)
     kb = _kb(args, read_only=True)

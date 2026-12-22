@@ -207,11 +207,7 @@ def _add_kb_parsers(sub: _Sub) -> None:
         help="N-Triples parser; rust stages the triples to Parquet first (same KB)",
     )
 
-    p = sub.add_parser(
-        "disambiguate",
-        help='link {"text": ..., "mentions": [{"start": ..., "end": ...}]}: JSON, a file or - '
-        "(stdin); prints the /disambiguate response",
-    )
+    p = sub.add_parser("disambiguate", help="link a /disambiguate JSON request (text, file or -)")
     p.set_defaults(func=cmd.disambiguate)
     p.add_argument("request")
     _ranking_args(p)

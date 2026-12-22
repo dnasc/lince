@@ -152,10 +152,10 @@ def test_api_smoke_and_cli_flags(trained, capsys):
             "--profile",
             "classic",
             "disambiguate",
-            "<entity>Palmeiras</entity> joga.",
+            json.dumps(marks.body("<entity>Palmeiras</entity> joga.")),
         ]
     )
-    assert json.loads(capsys.readouterr().out)["entities"][0]["uri"].endswith("clube_palmeiras")
+    assert json.loads(capsys.readouterr().out)["entities"][0]["entity"].endswith("clube_palmeiras")
     main(
         [
             "disambiguate",
@@ -165,7 +165,7 @@ def test_api_smoke_and_cli_flags(trained, capsys):
             "fast",
             "--algorithm",
             "hybrid",
-            "<entity>Palmeiras</entity> joga.",
+            json.dumps(marks.body("<entity>Palmeiras</entity> joga.")),
         ]
     )  # an explicit flag overrides the profile
     assert json.loads(capsys.readouterr().out)["entities"]
@@ -255,10 +255,12 @@ def test_legacy_kb_flags_still_work(tmp_path, capsys):
             "disambiguate",
             "--algorithm",
             "pagerank",
-            "<entity>Angela Merkel</entity> lives in <entity>Berlin</entity>.",
+            json.dumps(
+                marks.body("<entity>Angela Merkel</entity> lives in <entity>Berlin</entity>.")
+            ),
         ]
     )
     out = json.loads(capsys.readouterr().out)
-    assert [e["uri"].rsplit("/", 1)[-1] for e in out["entities"]] == ["Angela_Merkel", "Berlin"]
+    assert [e["entity"].rsplit("/", 1)[-1] for e in out["entities"]] == ["Angela_Merkel", "Berlin"]
     with pytest.raises(SystemExit, match="--kb"):
         main(["stats"])

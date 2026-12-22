@@ -220,7 +220,7 @@ dis = Disambiguator(kb, s)
 dis.warm()
 ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, s, None))
 held = ve.get()
-doc = marks.doc("<entity>Harbor FC</entity>")
+doc = Document.from_offsets("Harbor FC", [(0, 9)])
 
 
 def state(eng):
