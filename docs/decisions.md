@@ -5,6 +5,41 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-22: Our own mention normalisation failed its testb rule; #271 becomes a clean-room reimplementation
+
+Status: active. Reopen if the clean-room reimplementation cannot reproduce the current candidate
+lists (the equivalence dumps), or the owner accepts a normalisation that changes behaviour.
+
+Decision (#271, owner): the normalisation designed for #271 (`mention_norm: lince`: NFKC labels,
+no re-casing, no corporate-affix strip, exact matches on the folded key, Kondrak's n-gram
+similarity over folded forms, only a possessive retry) is not adopted. The AGDISTIS-derived
+normalisation and lookup are reimplemented in a clean room, with the same behaviour. One agent
+writes a behaviour specification from the current code. Another agent implements it from the
+specification alone. The specification gives prose, data and worked examples, and no code. The
+implementation must reproduce the candidate lists the current code dumps for AIDA, KORE50 and
+Reuters-128, including their order.
+
+Evidence: two runs, each with its rule posted on #271 before it ran. The testa run
+(`experiments/norm_lince/results.md`) compared both normalisations without the prune model:
+91.88 ± 0.15 against 91.81 ± 0.23, recall 99.11 for both. That met the rule for becoming the
+default. The testb run (`experiments/norm_lince_testb/results.md`, seeds 0 and 1, one run)
+compared config D with coref as shipped against the same configuration under lince's
+normalisation with a refitted prune model. Rule: lince ≥ base − 0.20 on testb.
+
+| variant | testa | testb | KORE50 | Reuters-128 | OOD pooled | recall testb / Reuters |
+|---|---|---|---|---|---|---|
+| D + coref, shipped | 92.41 ± 0.26 | 90.55 ± 0.27 | 60.64 | 77.79 | 74.61 | 97.96 / 86.43 |
+| lince normalisation, refitted prune | 91.67 ± 0.03 | 90.05 ± 0.13 | 60.64 | 71.97 | 69.87 | 97.87 / 81.58 |
+
+- Testb was 90.05 against a bar of 90.35, so the rule failed. Out of domain the change loses
+  4.74 points pooled. Reuters-128 loses 5.82, with 4.85 points less candidate recall.
+- The prune model refitted for lince's candidates did not recover the prune gain: 91.67 on testa
+  with it, 91.88 without. Base gains 0.60 from its prune model.
+- No step was redesigned after testb, and testb is not read again for #271.
+
+Alternative not taken: diagnosing which dropped step loses the Reuters-128 candidates and
+redesigning it. That would choose on report-only splits.
+
 ## 2026-12-22: Name expansion by a pairwise coreference model, confirmed on testb
 
 Status: active (supersedes 2026-12-21 "Provisional (testa only, testb in #274): name expansion by
