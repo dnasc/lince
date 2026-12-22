@@ -1,0 +1,295 @@
+{
+ "experiment": "norm_lince_testb",
+ "description": "Issue #271: the accuracy-protocol report for lince's own mention normalisation, chosen on testa (experiments/norm_lince). base is config D with coref as #274 shipped it (the AGDISTIS steps, pair model t = 0.35, prune_potion_coref.cbm); lince is the same under mention_norm lince with a stage-1 prune model refitted for its candidates (scripts/refit_prune.py). Run before the AGDISTIS code is deleted, so both variants run in one run. Rule, fixed before the run: testb confirms lince when its mean in-KB accuracy over seeds 0 and 1 is at least base - 0.20. KORE50, Reuters-128 and OOD pooled are reported, not part of the rule.\n",
+ "corpora": [
+  "testa",
+  "testb",
+  "kore50",
+  "reuters128"
+ ],
+ "ood": [
+  "kore50",
+  "reuters128"
+ ],
+ "catboost": {
+  "iterations": 1500,
+  "depth": 6,
+  "learning_rate": 0.05,
+  "loss": "YetiRank",
+  "od_wait": 100,
+  "threads": 8
+ },
+ "tag_dropout": 0.3,
+ "base_settings_changed_by_variant": {
+  "lince": {
+   "mention_norm": "lince",
+   "prune_model_path": "data/kb/prune_potion_lince.cbm"
+  }
+ },
+ "variants": [
+  {
+   "name": "base",
+   "ops": [],
+   "n_features": 59,
+   "removed": [],
+   "added": [],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "base",
+     "seed": 0,
+     "n_features": 59,
+     "train_rows": 162194,
+     "best_iteration": 841,
+     "early_stop_acc_given_gold": 0.9366,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4330,
+       "acc": 0.9222577209797657,
+       "recall": 0.9882854100106496
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 4011,
+       "acc": 0.9074660633484163,
+       "recall": 0.9796380090497737
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 87,
+       "acc": 0.6170212765957447,
+       "recall": 0.851063829787234
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 486,
+       "acc": 0.7851373182552503,
+       "recall": 0.864297253634895
+      }
+     },
+     "seconds": 34.2
+    },
+    {
+     "variant": "base",
+     "seed": 1,
+     "n_features": 59,
+     "train_rows": 162194,
+     "best_iteration": 1090,
+     "early_stop_acc_given_gold": 0.9381,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4347,
+       "acc": 0.9258785942492013,
+       "recall": 0.9882854100106496
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3994,
+       "acc": 0.9036199095022625,
+       "recall": 0.9796380090497737
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 84,
+       "acc": 0.5957446808510638,
+       "recall": 0.851063829787234
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 477,
+       "acc": 0.7705977382875606,
+       "recall": 0.864297253634895
+      }
+     },
+     "seconds": 56.3
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 92.40681576144834,
+     "sd": 0.25603440426350244,
+     "delta": 0.0
+    },
+    "testb": {
+     "mean": 90.55429864253394,
+     "sd": 0.2719641466102096,
+     "delta": 0.0
+    },
+    "kore50": {
+     "mean": 60.63829787234043,
+     "sd": 1.5044825131628692,
+     "delta": 0.0
+    },
+    "reuters128": {
+     "mean": 77.78675282714055,
+     "sd": 1.0281035590757492,
+     "delta": 0.0
+    },
+    "ood_pooled": {
+     "mean": 74.60526315789473,
+     "sd": 1.1164843913471758,
+     "delta": 0.0
+    }
+   },
+   "recall": {
+    "testa": 98.82854100106496,
+    "testb": 97.96380090497738,
+    "kore50": 85.1063829787234,
+    "reuters128": 86.4297253634895
+   },
+   "best_iteration_mean": 965.5
+  },
+  {
+   "name": "lince",
+   "ops": [],
+   "n_features": 59,
+   "removed": [],
+   "added": [],
+   "noop": null,
+   "runs": [
+    {
+     "variant": "lince",
+     "seed": 0,
+     "n_features": 59,
+     "train_rows": 161979,
+     "best_iteration": 265,
+     "early_stop_acc_given_gold": 0.9293,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4303,
+       "acc": 0.916506922257721,
+       "recall": 0.9884984025559106
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3984,
+       "acc": 0.9013574660633484,
+       "recall": 0.9787330316742081
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 86,
+       "acc": 0.6099290780141844,
+       "recall": 0.8439716312056738
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 446,
+       "acc": 0.7205169628432956,
+       "recall": 0.815831987075929
+      }
+     },
+     "seconds": 10.9
+    },
+    {
+     "variant": "lince",
+     "seed": 1,
+     "n_features": 59,
+     "train_rows": 161979,
+     "best_iteration": 215,
+     "early_stop_acc_given_gold": 0.9285,
+     "acc": {
+      "testa": {
+       "n": 4695,
+       "correct": 4305,
+       "acc": 0.9169329073482428,
+       "recall": 0.9884984025559106
+      },
+      "testb": {
+       "n": 4420,
+       "correct": 3976,
+       "acc": 0.8995475113122172,
+       "recall": 0.9787330316742081
+      },
+      "kore50": {
+       "n": 141,
+       "correct": 85,
+       "acc": 0.6028368794326241,
+       "recall": 0.8439716312056738
+      },
+      "reuters128": {
+       "n": 619,
+       "correct": 445,
+       "acc": 0.7189014539579968,
+       "recall": 0.815831987075929
+      }
+     },
+     "seconds": 12.3
+    }
+   ],
+   "acc": {
+    "testa": {
+     "mean": 91.67199148029819,
+     "sd": 0.03012169461923512,
+     "delta": -0.7348242811501535
+    },
+    "testb": {
+     "mean": 90.04524886877829,
+     "sd": 0.12798312781656923,
+     "delta": -0.509049773755649
+    },
+    "kore50": {
+     "mean": 60.63829787234043,
+     "sd": 0.5014941710542897,
+     "delta": 0.0
+    },
+    "reuters128": {
+     "mean": 71.97092084006462,
+     "sd": 0.11423372878619174,
+     "delta": -5.815831987075924
+    },
+    "ood_pooled": {
+     "mean": 69.86842105263158,
+     "sd": 0.18608073189119728,
+     "delta": -4.73684210526315
+    }
+   },
+   "recall": {
+    "testa": 98.84984025559106,
+    "testb": 97.87330316742081,
+    "kore50": 84.39716312056737,
+    "reuters128": 81.5831987075929
+   },
+   "best_iteration_mean": 240.0
+  }
+ ],
+ "meta": {
+  "commit": "0708e5f",
+  "dirty": true,
+  "config_hash": "639cec73d21efb75",
+  "created": "2026-12-22T13:09:31-0300",
+  "seconds": 665.8,
+  "seeds": [
+   0,
+   1
+  ],
+  "kb": {
+   "version": 0,
+   "entities": 4818311,
+   "labels": 24014973,
+   "edges": 16686993,
+   "types": 3937582,
+   "redirects": 0,
+   "label_chars": 479820872,
+   "pem": 16081769
+  },
+  "cache": {
+   "hit": 6,
+   "extract": 6,
+   "sliced": 0
+  },
+  "select_only": false,
+  "splits": {
+   "train": "train",
+   "select": "testa",
+   "report": [
+    "testb",
+    "kore50",
+    "reuters128"
+   ]
+  }
+ }
+}
