@@ -20,7 +20,6 @@ ARGUMENT_LIMIT = 5
 PY_FILE_EXCEPTIONS = {
     "src/lince/index/memindex.py": 600,
     "src/lince/project/training.py": 550,
-    "src/lince/kb/versions.py": 501,
 }
 
 RS_FILE_EXCEPTIONS: dict[str, int] = {}
@@ -88,7 +87,7 @@ ARGUMENT_EXCEPTIONS = {
     "src/lince/kb/store.py:KnowledgeBase.apply_delta": 6,
     "src/lince/kb/versions.py:_commit": 6,
     "src/lince/kb/versions.py:apply_delta": 8,
-    "src/lince/kb/versions.py:publish": 8,
+    "src/lince/kb/publication.py:publish": 8,
     "src/lince/kb/versions.py:record_touched": 6,
     "src/lince/project/manifest.py:Manifest.record_refresh": 6,
     "src/lince/project/refresh.py:refresh_project": 6,

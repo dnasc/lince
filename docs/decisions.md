@@ -39,6 +39,68 @@ compatibility path; clients send offsets.
 Reopen if: a client needs mentions in another unit (bytes, UTF-16, as NIF has), or optional
 per-mention fields (a type hint, a candidate list) are wanted: they go in the mention object.
 
+## 2026-12-21: The Dev Kit integration is optional and lives outside the repo
+
+Status: active (supersedes the installation part of 2026-12-14 "Agent merges pass the Dev Kit merge
+guard, pinned with the planner to one commit")
+
+Owner decision, 2026-12-17 (#243): `dnasc/dev-kit` stays private, so nothing tracked here may need
+it. A reader of a public lince could not install the plugin or fetch the planner. Removed:
+the marketplace and plugin keys of `.claude/settings.json` (its permissions stay),
+`.codex/config.toml`, `.agents/plugins/marketplace.json`, `.copier-answers.yml`, the plugin
+install steps in the README and the planner fetch in AGENTS.md. The development flow moved from
+the README to `CONTRIBUTING.md`.
+
+The merge rule itself does not change: review of the exact head, `ci-local` on that head, a State
+comment and the pinned squash command (AGENTS.md, Process). A maintainer who wants the hook to
+enforce it enables the plugin in their own, untracked settings (user settings or
+`.claude/settings.local.json`).
+
+Evidence: `git grep -i dev-kit` matches only this file.
+
+Reopen if: the Dev Kit becomes public, or the merge rule needs a guard that every contributor
+runs (then a server-side check, not a local plugin).
+
+## 2026-12-21: A delta committed but not published is published by the next writer open or delta
+
+Status: active (amends 2026-12-09 "A delta is replayed by every worker from a log beside the KB, not
+re-read from DuckDB")
+
+The 2026-12-09 entry said a crash between commit and publish makes a worker reload. It did not:
+the worker reloads only when HEAD is ahead of it, and that crash leaves HEAD behind. The
+2026-12-18 execution audit (Discussion #255, finding A4, issue #247) reproduced it: a writer killed
+after the commit left the durable version at 1 and every follower at 0; a retry with the same
+`batch_id` answered `duplicate` and changed nothing; only an unrelated later delta healed the
+followers. An injected `ENOSPC` in the publication marked the job `failed`, which the docs read as
+"KB unchanged", while the delta was committed.
+
+Chosen (`src/lince/kb/publication.py`):
+
+- `repair_publication` moves HEAD up to the committed version (`max(version)` in `versions`) when it
+  is behind. It runs under the writer's file lock when a writer opens the KB and at the start of
+  every `apply_delta`, before the `batch_id` check, so a retry of the same batch repairs it too.
+  No record is written for the missing versions; a follower finds none and reloads from DuckDB,
+  the path it already takes for a pruned record.
+- A publication that raises after the commit is returned, not raised: `published: false` and
+  `publish_error` in the result, job status `done`; `lince delta` prints it on stderr and exits 4.
+  `failed` means the KB is unchanged, with one exception: an error in the in-memory steps between
+  the commit and the record (`_gone`, `index_parts`, the graph and index swap) still ends the job
+  `failed` with the delta committed. The same repair publishes it on the next delta, retry or
+  writer open; `lince refresh DIR` rebuilds derived artefacts a crash may have left stale.
+
+Evidence: `tests/test_kb_delta.py::test_a_writer_that_dies_between_commit_and_publish_is_repaired_on_restart`
+(a child process exits with 73 inside `publish`; after a writer reopens, the follower refreshes to
+version 1 and finds the label) and `::test_a_failed_publication_reports_the_commit_and_a_retry_publishes_it`
+(injected `OSError(28)`; the job is `done` with `published: false`; the duplicate retry moves HEAD
+to 1). Both fail on 2fd0b29.
+
+Rejected: rebuilding the lost record from DuckDB (it needs the pre-delta state the record
+diffs against); a transactional outbox table in DuckDB (followers cannot read DuckDB while a
+writer holds it, so they would still need the file).
+
+Reopen if: a follower must catch up without any writer activity after a crash (it would need to
+compare against DuckDB itself), or reloads after repairs show up as latency spikes.
+
 ## 2026-12-21: `lince train` reads the prior's sources and stops when one is missing or changed
 
 Status: active
@@ -1238,7 +1300,9 @@ refresh leaves a touched entity's flag different from a fresh build.
 
 ## 2026-12-14: Agent merges pass the Dev Kit merge guard, pinned with the planner to one commit
 
-Status: active (amends 2026-12-09 "main is guarded locally; PRs merge only after ci-local passes")
+Status: active for the merge rule; superseded on how the guard is installed by 2026-12-21 "The Dev
+Kit integration is optional and lives outside the repo" (amends 2026-12-09 "main is guarded
+locally; PRs merge only after ci-local passes")
 
 Both clients load `github-flow@lince-dev-kit` from Dev Kit commit `dc19eab` (#126). Its
 PreToolUse hook (`plugins/github-flow/runtime/guard_policy.py`) refuses `gh pr merge` unless the
@@ -1973,7 +2037,8 @@ arrays), or the Rust engine (issue 13) needs the rows in another form.
 
 ## 2026-12-09: A delta is replayed by every worker from a log beside the KB, not re-read from DuckDB
 
-Status: active
+Status: active (amended by 2026-12-21 "A delta committed but not published is published by the next
+writer open or delta": a crash between commit and publish left HEAD behind, so no worker reloaded)
 
 Question: after `POST /kb/delta`, how do all `serve --workers N` processes serve the new version?
 DuckDB gives one read-write process or many read-only ones, never both, so workers that keep a

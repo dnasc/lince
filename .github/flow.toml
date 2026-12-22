@@ -1,4 +1,4 @@
-# Shared workflow configuration, also read by the optional dev-kit github-flow integration.
+# Shared workflow configuration, also read by optional local agent tooling (a backlog planner).
 # Keep repository-specific settings here so they survive agent sessions and directory moves.
 
 repo = "dnasc/lince"
@@ -58,7 +58,7 @@ checks = ["check", "process"]
 app_id = 15368
 
 [plan]
-# The Dev Kit classes use provisional Lince time slots until calibrated against delivered work.
+# Effort classes use provisional Lince time slots until calibrated against delivered work.
 agents = 4
 one_per_lane = true
 lane_prefix = "lane:"

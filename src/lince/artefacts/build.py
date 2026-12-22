@@ -18,8 +18,8 @@ import numpy as np
 import scipy.sparse as sp
 
 from lince.core.text import sql_str
+from lince.kb.publication import atomic_write
 from lince.kb.store import KnowledgeBase
-from lince.kb.versions import atomic_write
 
 
 def _now() -> str:
