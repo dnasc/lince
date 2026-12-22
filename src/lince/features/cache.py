@@ -190,6 +190,7 @@ LATE_FIELDS = {
     "stem_fallback": False,
     "affix_clean": True,
     "label_preprocess": True,
+    "mention_norm": "agdistis",
     "coref_links": "subset",
     "coref_model_path": None,
     "coref_threshold": 0.5,

@@ -64,6 +64,7 @@ BLOCKED = {
     "cbd_path": "data/kb/cbd",
     "affix_clean": False,
     "label_preprocess": False,
+    "mention_norm": "lince",
 }
 
 IRRELEVANT = {
@@ -127,6 +128,7 @@ def test_blocked_fields_are_refused(field, value):
     assert rust_blockers(RUNNABLE) == []
     assert getattr(RUNNABLE, field) != value
     kw = {"prune_k": 10, "prune_min": 5} if field == "prune_max" else {}
+    kw |= {"heuristic_expansion": False} if field == "mention_norm" else {}
     assert rust_blockers(dataclasses.replace(RUNNABLE, **kw, **{field: value}))
 
 

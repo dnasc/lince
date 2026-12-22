@@ -113,6 +113,8 @@ def rust_blockers(settings) -> list[str]:
         for f in ("affix_clean", "label_preprocess")
         if not getattr(s, f)
     ]
+    if s.mention_norm != "agdistis":
+        why.append(f"mention_norm {s.mention_norm!r} runs in Python only")
     if s.prune_max is not None:
         why.append("adaptive pruning (prune_max) runs in Python only")
     if s.partial_names_k:
