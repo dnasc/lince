@@ -40,6 +40,11 @@ FORWARDED = {
     "graph_dir",
     "ppr_iters",
     "ppr_alpha",
+    "coref",
+    "coref_k",
+    "coref_links",
+    "coref_threshold",
+    "coref_model_path",
 }
 
 # Rust reads these from the ranker card that model_path names, not from Settings.
@@ -50,7 +55,6 @@ FROM_CARD = {
 BLOCKED = {
     "algorithm": "hits",
     "graph_mode": "bfs",
-    "coref": True,
     "second_pass": True,
     "drop_features": ("graph",),
     "acronym": True,
@@ -67,10 +71,6 @@ IRRELEVANT = {
     "hits_iterations": "HITS runs on the BFS subgraph only",
     "beta": "algorithm hybrid only",
     "prune_min": "lower bound of adaptive pruning, which needs prune_max",
-    "coref_k": "needs coref",
-    "coref_links": "needs coref",
-    "coref_model_path": "needs coref",
-    "coref_threshold": "needs coref",
     "model2_path": "needs second_pass",
     "mw_k": "graph_extra mw, refused",
     "mw_hub_cap": "graph_extra mw, refused",

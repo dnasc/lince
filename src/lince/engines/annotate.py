@@ -105,7 +105,7 @@ def rust_blockers(settings) -> list[str]:
         why.append(f"algorithm {s.algorithm!r} (the engine runs the trained ranker only)")
     if s.graph_mode != "fast":
         why.append(f"graph_mode {s.graph_mode!r}")
-    for f in ("coref", "second_pass", "drop_features", "acronym", "stem_fallback"):
+    for f in ("second_pass", "drop_features", "acronym", "stem_fallback"):
         if getattr(s, f):
             why.append(f"{f} is set")
     why += [
@@ -146,6 +146,13 @@ def rust_refusal(proj: Project | None, settings, model_dir: str | None) -> str |
     return None
 
 
+ENGINE_SETTINGS = (
+    *("prior_k", "common_entities", "heuristic_expansion", "threshold_trigram", "search_limit"),
+    *("fuzzy_kind", "prune_k", "max_out_degree"),
+    *("coref", "coref_k", "coref_links", "coref_threshold", "coref_model_path"),
+)
+
+
 def make_rust_engine(proj: Project | None, kb, settings, model_dir: str | None):
     """A ``lince_core.Engine`` for ``settings`` or ``ValueError`` saying why not (callers fall back)."""
     why = rust_refusal(proj, settings, model_dir)
@@ -154,19 +161,7 @@ def make_rust_engine(proj: Project | None, kb, settings, model_dir: str | None):
     from lince.engines.rust import make_engine
 
     s = settings
-    over = {
-        k: getattr(s, k)
-        for k in (
-            "prior_k",
-            "common_entities",
-            "heuristic_expansion",
-            "threshold_trigram",
-            "search_limit",
-            "fuzzy_kind",
-            "prune_k",
-            "max_out_degree",
-        )
-    }
+    over = {k: getattr(s, k) for k in ENGINE_SETTINGS}
     if s.dense_path:
         over.update(
             dense_k=s.dense_k,

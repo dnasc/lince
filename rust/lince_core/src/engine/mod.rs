@@ -7,6 +7,7 @@
 mod annotate;
 mod bindings;
 mod candidates;
+mod coref;
 mod dense;
 mod features;
 
@@ -77,6 +78,7 @@ struct Cfg {
     threshold: f64,
     search_limit: usize,
     fuzzy_kind: i8,
+    coref: Option<coref::CorefCfg>,
 }
 
 /// Dense stage: model2vec encoder + entity description vectors (f16, row = entity id).
@@ -240,6 +242,7 @@ type Out = (
     Vec<i32>,
     Vec<(usize, i32, f64)>,
     Vec<(usize, i32, u8, f64)>,
+    coref::Coref,
 );
 
 /// Python slice semantics on code-point offsets -> byte offsets.

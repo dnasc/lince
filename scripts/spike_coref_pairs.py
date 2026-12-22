@@ -22,7 +22,13 @@ from catboost import CatBoostClassifier
 
 from lince.core.text import heuristic_expansion
 from lince.features.cache import load_docs
-from lince.index.coref import CAT_FEATURES, PAIR_FEATURES, fold, pair_features, token_links
+from lince.index.coref import (
+    PAIR_FEATURES,
+    fold,
+    link_probability,
+    pair_features,
+    token_links,
+)
 
 SPLITS = ("train", "testa")
 
@@ -145,13 +151,12 @@ def fit(top_path: str, model_path: str, report_dir: str, seed: int = 0) -> None:
         od_wait=50,
         random_seed=seed,
         verbose=False,
-        cat_features=list(CAT_FEATURES),
         thread_count=8,
     )
     model.fit(xt, yt, eval_set=(xa, ya), use_best_model=True)
     fit_s = time.time() - t
     t = time.time()
-    p = model.predict_proba(xa)[:, 1]
+    p = np.array(link_probability(model, xa))
     infer_s = time.time() - t
     gold = _flat(_by_doc(ia, ya))
     t_direct, direct = _best_threshold(p, lambda th: _prf(_flat(_by_doc(ia, p >= th)), gold))

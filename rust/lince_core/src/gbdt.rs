@@ -14,6 +14,7 @@ use serde_json::Value;
 #[pyclass]
 pub struct Gbdt {
     n_features: usize,
+    n_categorical: usize,
     /// per tree: offset into splits (feat, border) and leaves
     depth: Vec<u8>,
     split_off: Vec<usize>,
@@ -76,8 +77,12 @@ impl Gbdt {
         let trees = v["oblivious_trees"]
             .as_array()
             .ok_or("no oblivious_trees")?;
+        let n_categorical = v["features_info"]["categorical_features"]
+            .as_array()
+            .map_or(0, |a| a.len());
         let mut g = Gbdt {
             n_features,
+            n_categorical,
             depth: vec![],
             split_off: vec![0],
             leaf_off: vec![0],
@@ -184,6 +189,10 @@ impl Gbdt {
 
     pub fn n_features(&self) -> usize {
         self.n_features
+    }
+
+    pub fn n_categorical(&self) -> usize {
+        self.n_categorical
     }
 
     /// Number of borders strictly below x (NaN: 0 for Min/AsIs, u16::MAX when the feature's splits use Max).

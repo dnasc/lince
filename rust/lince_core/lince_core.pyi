@@ -30,7 +30,7 @@ __all__ = [
 
 @typing.final
 class Engine:
-    def __new__(cls, arrays: dict, prior_k: builtins.int = ..., common_entities: builtins.bool = ..., heuristic_expansion: builtins.bool = ..., threshold_trigram: builtins.float = ..., search_limit: builtins.int = ..., fuzzy_kind: builtins.int = ..., model_dir: typing.Optional[builtins.str] = None, dense_k: builtins.int = ..., dense_pool: builtins.int = ..., dense_pop: builtins.float = ..., dense_gate: builtins.float = ..., context_chars: builtins.int = ..., ranker_json: typing.Optional[builtins.str] = None, prune_json: typing.Optional[builtins.str] = None, prune_k: builtins.int = ..., max_out_degree: typing.Optional[builtins.int] = None, ranker_features: typing.Optional[typing.Sequence[builtins.str]] = None, prune_features: typing.Optional[typing.Sequence[builtins.str]] = None, doc_context: builtins.bool = ..., ppr_iters: builtins.int = ..., ppr_alpha: builtins.float = ..., gnn_window: builtins.int = ..., type_window: builtins.int = ..., mention_model_dir: typing.Optional[builtins.str] = None, feature_groups: typing.Optional[typing.Mapping[builtins.str, typing.Sequence[builtins.str]]] = None) -> Engine:
+    def __new__(cls, arrays: dict, prior_k: builtins.int = ..., common_entities: builtins.bool = ..., heuristic_expansion: builtins.bool = ..., threshold_trigram: builtins.float = ..., search_limit: builtins.int = ..., fuzzy_kind: builtins.int = ..., model_dir: typing.Optional[builtins.str] = None, dense_k: builtins.int = ..., dense_pool: builtins.int = ..., dense_pop: builtins.float = ..., dense_gate: builtins.float = ..., context_chars: builtins.int = ..., ranker_json: typing.Optional[builtins.str] = None, prune_json: typing.Optional[builtins.str] = None, prune_k: builtins.int = ..., max_out_degree: typing.Optional[builtins.int] = None, ranker_features: typing.Optional[typing.Sequence[builtins.str]] = None, prune_features: typing.Optional[typing.Sequence[builtins.str]] = None, doc_context: builtins.bool = ..., ppr_iters: builtins.int = ..., ppr_alpha: builtins.float = ..., gnn_window: builtins.int = ..., type_window: builtins.int = ..., mention_model_dir: typing.Optional[builtins.str] = None, feature_groups: typing.Optional[typing.Mapping[builtins.str, typing.Sequence[builtins.str]]] = None, coref: builtins.bool = ..., coref_k: builtins.int = ..., coref_links: builtins.str = ..., coref_threshold: builtins.float = ..., pair_json: typing.Optional[builtins.str] = None) -> Engine:
         r"""
         `arrays`: name -> 1-d numpy array. Arrow arrays are passed as `<name>_offsets` / `<name>_data`
         (int32 or int64 offsets, uint8 data) for `l_text` and `uri`.
@@ -68,12 +68,13 @@ class Engine:
         r"""
         URI of an entity of the base snapshot (phase 1 does not use it; kept for the server).
         """
-    def candidates(self, doc_text: builtins.str, mentions: typing.Sequence[tuple[builtins.int, builtins.int]]) -> tuple[builtins.list[builtins.list[builtins.int]], builtins.list[builtins.int], dict, builtins.list[tuple[builtins.int, builtins.int, builtins.int, builtins.float]], typing.Optional[numpy.typing.NDArray[numpy.float32]]]:
+    def candidates(self, doc_text: builtins.str, mentions: typing.Sequence[tuple[builtins.int, builtins.int]], tags: typing.Optional[typing.Sequence[typing.Optional[builtins.str]]] = None) -> tuple[builtins.list[builtins.list[builtins.int]], builtins.list[builtins.int], dict, builtins.list[tuple[builtins.int, builtins.int, builtins.int, builtins.float]], typing.Optional[numpy.typing.NDArray[numpy.float32]]]:
         r"""
         Returns `(per_mention, seeds, priors, meta, qvec)`; qvec is a float32 [n_mentions, d] array of
         the L2-normalised context embeddings (None without a dense model). Rest:: priors maps `(mention, entity) -> p(e|m)`;
         meta lists `(mention, entity, flags, best_sim)` for every candidate pair in per-mention order
         (flags: 1 exact, 2 fuzzy, 4 prior; best_sim = -1.0 when no string match).
+        `tags` (NER tag per mention) are needed when coreference links by tokens or the pair model.
         """
 
 @typing.final
