@@ -19,8 +19,16 @@ measurement on testa only. Date 2026-12-21.
 - Pair features, written from their definitions: token counts, same folded tokens, token suffix,
   token prefix, Jaccard, acronym (letters of the short one equal the initials of the long one),
   character trigram Dice, NER tags of both, mention and character distance, which comes first,
-  all-caps of both, whether both have a top prior entity and whether it is the same (the KB's
-  `pem`, top-1 per raw surface).
+  all-caps of both, whether both have a top prior entity and whether it is the same (top-1 per
+  raw surface from the shared KB's `pem`, which is ReFinED's, not the AIDA-free prior of
+  decisions.md 2026-12-17). Every variant, rules included, shares that prior, so the comparison
+  is relative; the absolute pair F1 may be optimistic if ReFinED's prior holds AIDA annotations.
+  #274 refits the pair model on the AIDA-free prior.
+- Reproduce the pair model the end-to-end run reads (`.tmp/coref/pair.cbm`), from the worktree root
+  with `data/` linked to the main checkout, under the KB lock:
+  `uv run python -I scripts/spike_coref_pairs.py top data/kb/wd5m.duckdb .tmp/coref/top.json`, then
+  `uv run python -I scripts/spike_coref_pairs.py fit .tmp/coref/top.json .tmp/coref/pair.cbm
+  results/272-mention-coref 0`.
 - Model: CatBoost classifier, depth 6, learning rate 0.1, up to 1000 iterations, early stopping on
   testa (od_wait 50), seed 0. Thresholds: the testa F1 maxima, direct links and transitive
   closure separately.
@@ -33,7 +41,10 @@ measurement on testa only. Date 2026-12-21.
 
 End to end: config D without the stage-1 prune model (its model is bound to `heuristic_expansion`),
 train on AIDA train, testa, seeds 0 and 1, mean in-KB accuracy and candidate recall.
-`coref_threshold` is the pairwise direct-link threshold above, fixed before this run.
+`coref_threshold` is the pairwise direct-link threshold above, fixed before this run. Commit
+`c78f827` fixed the rule, not the number: the number, 0.45, is the testa F1 maximum that
+`scripts/spike_coref_pairs.py fit` printed afterwards, and it went into
+`experiments/coref_spike.yaml` before the end-to-end run started.
 Variants:
 
 - `base`: AGDISTIS expansion (rewrite), no coreference;
