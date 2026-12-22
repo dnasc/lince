@@ -157,11 +157,17 @@ read. The index is built once per KB fingerprint; deltas do not rebuild it.
 
 ## 5. Fidelity to the Java code (`classic` profile)
 
-Ported as written: label preprocessing (`PreprocessingNLP`), corporation-affix cleaning,
-heuristic expansion, Lucene's `NGramDistance` (n=3), exact match for `rdfs:label` and ≥ 0.87 for
-surface forms, the "'s"/"s" retries, single-redirect following, disambiguation-page and
-type-whitelist filters, BFS to `maxDepth` over `edgeType` edges, and HITS (20 iterations, L1)
-and PageRank (0.85, 50 iterations, threshold 0.1).
+Candidate generation has the classic behaviour, reimplemented in a clean room from a behaviour
+specification (#271; `docs/decisions.md`, 2026-12-22). That behaviour covers:
+- label preprocessing, corporate-affix removal and heuristic name expansion;
+- Kondrak's n-gram similarity (n = 3) with an exact match for the main label and ≥ 0.87 for
+  surface forms;
+- the "'s"/"s" retries and single-redirect following;
+- the disambiguation-page and type-whitelist filters.
+
+The graph stage follows the Java code: BFS to `maxDepth` over `edgeType` edges, HITS (20
+iterations, L1) and PageRank (0.85, 50 iterations, threshold 0.1). #281 rewrites it from the
+papers or retires it.
 
 The deliberate departures (marked `DEPARTURE` in the code where they live) are a decision:
 `docs/decisions.md`, 2026-12-09, "The `classic` profile departs from the Java AGDISTIS code in

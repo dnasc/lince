@@ -5,6 +5,74 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-22: Candidate generation's label rules reimplemented in a clean room, same behaviour
+
+Status: active. Reopen if a candidate list differs from the code it replaced on any corpus. Also
+reopen if a review finds AGDISTIS-derived code in `src/` or `rust/` outside the graph stage
+(#281).
+
+Decision (#271): the label rules and lookup that came from the AGDISTIS Java code are
+reimplemented in Python and in the Rust engine, with identical behaviour. They are label
+preprocessing, corporate-affix removal, heuristic name expansion, the n-gram similarity, the type
+whitelist, and the lookup passes with their retries, redirect and filters. The affix list and the
+whitelist are constants in `lince.core.text`. Old model cards keep serving unchanged: the
+candidates, and so the features, are the same, so no retrain is needed.
+
+Method:
+1. One agent, which knew the old code, wrote a behaviour specification. It holds prose, data and
+   worked examples, no code. The n-gram similarity is defined from Kondrak (2005), "N-Gram
+   Similarity and Distance", SPIRE 2005, LNCS 3772, pp. 115–126, with the variant that reproduces
+   the old scores.
+2. That agent dumped a baseline from the old code with `scripts/cleanroom_equiv.py`:
+   - candidate lists in order, with flags, similarities and priors, for AIDA train/testa/testb,
+     KORE50 and Reuters-128;
+   - 7 settings profiles: 4 on Wikidata5M (classic, config D lookup, config D with coref, the
+     MAG rules), 3 on DBpedia 2016-10 (classic with the whitelist filter, classic common, the MAG
+     rules);
+   - the raw label table of both search passes;
+   - 9,485 pinned string-function values in Python and Rust.
+
+   A second dump of the old code matched it, once the label table was sorted. The token search
+   orders tied rows arbitrarily, and 19 queries are cut at its 2,000-row limit; neither affects
+   candidates.
+3. The derived code was then removed on `feat/cleanroom-271` (8156268): stubs with the same
+   signatures, the resource files deleted, the comments citing the Java rewritten.
+4. A second agent implemented from the specification and the dumps (15f8e92).
+
+The spec, the dumps and the implementer's statement are in the main checkout's
+`.tmp/cleanroom/` (not committed).
+
+Evidence:
+- `cleanroom_equiv.py compare` prints OK on all 38 files: 35 candidate dumps, both label tables,
+  and the pins, with 0 Python/Rust differences.
+- `LINCE_REQUIRE_KB=1 make check` passes under the lock, including the Rust engine's parity on
+  AIDA testb.
+- The one difference found along the way was an implementer's misreading of the specification.
+  It read the disambiguation and type flags from the label's entity instead of its redirect
+  target, which DBpedia exposed. Fixing it brought the dumps to OK.
+
+The implementer's statement, in its own words. It is self-reported: `main` and other branches
+still held the old code, so the isolation relied on the implementer following the rules.
+
+> I followed the rules. Outside the worktree I opened only these, nothing else: `.tmp/cleanroom/spec.md`;
+> the baseline dumps under `.tmp/cleanroom/baseline/` (the compare read them, and I inspected the
+> dbp candidate and label rows for the DIFF); main-checkout data the harness and tests read (the
+> `data/` symlink for the corpus and KB, and `.tmp/kb.lock` through `bench/kb_lock.py`). I never
+> opened the main checkout's `src/` or `rust/`, any other worktree, other branches, `origin/main`,
+> history before 8156268, AGDISTIS, Lucene or any Java. My only git use was status, `git diff` of
+> my own uncommitted work against HEAD, `log -2`, commit and push. `make check`'s diff-cover
+> compared against `origin/main` by itself; it reports only coverage percentages, not code.
+
+One behaviour was undefined in the old code and is now defined. In the n-gram similarity, an
+n-gram pair that is padding on both sides (inputs starting with U+0000) raised a division by zero
+in Python and gave not-a-number-tainted scores in Rust. It now costs 0. No corpus or KB string
+reaches it.
+
+What remains derived: the graph stage (BFS, HITS, PageRank in `graph/csr.py` and the classic
+pipeline in `ranking/disambiguate.py`), in #281. The KB search code (exact key, conjunctive token
+query, single-redirect rule) was written for DuckDB and the index. It is kept: it only implements
+the same behaviour.
+
 ## 2026-12-22: Our own mention normalisation failed its testb rule; #271 becomes a clean-room reimplementation
 
 Status: active. Reopen if the clean-room reimplementation cannot reproduce the current candidate
