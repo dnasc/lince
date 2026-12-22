@@ -194,7 +194,7 @@ class MemIndex:
         ).fetchnumpy()
         vals = list(t.values())
         type_flag[vals[0]] = vals[1]
-        # max() picks 2 when any non-white type exists; Java says "white wins", so fix those up
+        # max() picks 2 when any non-white type exists, but one whitelisted type makes it white
         w = con.execute(
             "SELECT DISTINCT entity FROM types WHERE type IN (SELECT unnest(?::VARCHAR[]))", [white]
         ).fetchnumpy()["entity"]

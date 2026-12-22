@@ -203,6 +203,14 @@ def test_settings_overrides_keep_the_value_given():
 
 
 DRY_RUN = {
+    "norm_ablation": """\
+base: 52 features, extraction group 14622b70c4
+no_expansion: 52 features, extraction group bc6611b2ee
+no_affix: 52 features, extraction group 373812c713
+no_preprocess: 52 features, extraction group 3603c1f45d
+no_fuzzy: 52 features, extraction group 1de04d1120
+none: 52 features, extraction group 2ad10a7642
+""",
     "coref_ship": """\
 base: 52 features, extraction group 4970f6ceac
 model: 59 features, extraction group 588ce792c9

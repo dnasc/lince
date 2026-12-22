@@ -171,3 +171,29 @@ def test_token_search_after_new_token_delta(kb, tmp_path):
     assert sorted(label for _, label in found[2]) == ["Berlin", "Berlin Spreeufer"]
     kb.apply_delta(removed=[patch])
     assert kb.search_tokens(query, ALT_KIND) == [[], [], [found[2][0]]]
+
+
+@pytest.mark.parametrize("common", [False, True])
+def test_label_filters_read_the_redirect_target(tmp_path, common):
+    """An untyped page redirecting to a typed, non-whitelisted entity is filtered as the target."""
+    f = tmp_path / "kb.nt"
+    f.write_text(
+        nt(
+            [
+                (R + "Stevo_(alias)", LABEL, "@Stevo"),
+                (R + "Stevo_(alias)", O + "wikiPageRedirects", R + "Stevo_band"),
+                (R + "Stevo_band", LABEL, "@Stevo band"),
+                (R + "Stevo_band", TYPE, O + "Band"),
+            ]
+        ),
+        encoding="utf-8",
+    )
+    k = KnowledgeBase(tmp_path / "kb.duckdb")
+    k.ingest([f])
+    try:
+        dis = Disambiguator(k, Settings(common_entities=common))
+        per, _, _ = dis._candidates(marks.doc("<entity>Stevo</entity> plays."))
+        band = k.ids([R + "Stevo_band"])[R + "Stevo_band"]
+        assert per == [[band] if common else []]
+    finally:
+        k.close()

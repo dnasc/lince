@@ -3,32 +3,35 @@
 use super::{facts, Engine, Out, Row, F_EXACT, F_FUZZY, F_PRIOR, TYPE_OTHER};
 use crate::perf;
 use crate::text::{
-    clean_affix_impl, duck_hash_bytes, duck_key_impl, duck_tokens_impl, ngram_impl, preprocess_impl,
+    clean_affix_impl, duck_hash_bytes, duck_key_impl, duck_tokens_impl, expand_impl, ngram_impl,
+    preprocess_impl,
 };
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 
-fn heuristic_expansion(seen: &mut Vec<String>, label: &str) -> String {
-    let mut best: Option<&String> = None;
-    for k in seen.iter() {
-        if k.contains(label)
-            && k != label
-            && best.is_none_or(|b| k.chars().count() < b.chars().count())
-        {
-            best = Some(k);
-        }
+/// Longest surface (in code points) first, ties in document order: `Candidates._processing_order`.
+fn processing_order(surf: &[&str]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..surf.len()).collect();
+    order.sort_by_key(|&i| Reverse(surf[i].chars().count()));
+    order
+}
+
+/// The search label of each mention, indexed like `surf`: `Candidates._labels` with affix removal
+/// and preprocessing on (the engine refuses them off).
+fn mention_labels(surf: &[&str], order: &[usize], expand: bool) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = vec![String::new(); surf.len()];
+    for &i in order {
+        let label = if expand {
+            expand_impl(&mut seen, surf[i])
+        } else {
+            surf[i].to_string()
+        };
+        out[i] = preprocess_impl(&clean_affix_impl(&label));
     }
-    match best.cloned() {
-        Some(b) => b,
-        None => {
-            if !seen.iter().any(|k| k == label) {
-                seen.push(label.to_string());
-            }
-            label.to_string()
-        }
-    }
+    out
 }
 
 impl Engine {
@@ -146,20 +149,16 @@ impl Engine {
         }
     }
 
-    /// `_search_with_fallbacks` for one label; returns the rows and the query label they answer.
+    /// One label's search; when it finds no rows at all, one retry without a final "'s" or "s".
+    /// Returns the rows and the query label they are compared against.
     fn search_fallback(&self, label: &str, kind: i8, exact: bool) -> (Vec<Row>, String) {
-        let r = self.search(label, kind, exact);
-        if !r.is_empty() {
-            return (r, label.to_string());
+        let rows = self.search(label, kind, exact);
+        if rows.is_empty() {
+            if let Some(cut) = label.strip_suffix("'s").or_else(|| label.strip_suffix('s')) {
+                return (self.search(cut, kind, exact), cut.to_string());
+            }
         }
-        let retry = if label.ends_with("'s") {
-            &label[..label.rfind("'s").unwrap()]
-        } else if label.ends_with('s') {
-            &label[..label.rfind('s').unwrap()]
-        } else {
-            return (r, label.to_string());
-        };
-        (self.search(retry, kind, exact), retry.to_string())
+        (rows, label.to_string())
     }
 
     pub(super) fn prior(&self, q: &str, k: usize) -> Vec<(i32, f64)> {
@@ -176,22 +175,26 @@ impl Engine {
             .collect()
     }
 
-    /// One search phase (exact or fuzzy) for a label: candidate rows with their trigram similarity, filtered and
-    /// mapped to redirect targets, in search order (duplicates kept: the caller keeps the best similarity).
+    /// One search phase (exact or fuzzy) for a label: the redirect targets of the rows whose
+    /// similarity passes the phase's bar and that survive the disambiguation and type filters, in
+    /// row order. Duplicates may be kept: the caller keeps the best similarity.
     fn phase_candidates(&self, label: &str, kind: i8, exact: bool) -> Arc<[(i32, f64)]> {
-        let (a, cfg) = (&self.a, &self.cfg);
-        let (cands, q) = self.search_fallback(label, kind, exact);
+        let cfg = &self.cfg;
+        let (rows, query) = self.search_fallback(label, kind, exact);
         let mut out = Vec::new();
-        for (e, cl) in cands {
-            let sim = ngram_impl(&preprocess_impl(cl), &q, 3);
-            if exact && sim < 1.0 {
+        for (e, kb_label) in rows {
+            let sim = ngram_impl(&preprocess_impl(kb_label), &query, 3);
+            let pass = if exact {
+                sim == 1.0
+            } else {
+                sim >= cfg.threshold
+            };
+            if !pass {
                 continue;
             }
-            if !exact && sim < cfg.threshold {
-                continue;
-            }
-            let target = facts(a, e).0;
-            let (_, disamb, tflag) = facts(a, target);
+            // the filters read the redirect target, not the entity the label belongs to
+            let target = facts(&self.a, e).0;
+            let (_, disamb, tflag) = facts(&self.a, target);
             if disamb || (!cfg.common_entities && tflag == TYPE_OTHER) {
                 continue;
             }
@@ -270,19 +273,9 @@ impl Engine {
         let cfg = &self.cfg;
         let n = spans.len();
         let surf: Vec<&str> = spans.iter().map(|&(s, e)| &text[s..e]).collect();
-        let nch: Vec<usize> = surf.iter().map(|s| s.chars().count()).collect();
-        let mut order: Vec<usize> = (0..n).collect();
-        order.sort_by(|&x, &y| nch[y].cmp(&nch[x]).then(x.cmp(&y))); // longest first, stable
-        let mut seen: Vec<String> = Vec::new();
-        let mut labels = vec![String::new(); n];
+        let order = processing_order(&surf);
         let tm = perf::start();
-        for &i in &order {
-            let mut label = surf[i].to_string();
-            if cfg.heuristic_expansion {
-                label = heuristic_expansion(&mut seen, &label);
-            }
-            labels[i] = preprocess_impl(&clean_affix_impl(&label));
-        }
+        let labels = mention_labels(&surf, &order, cfg.heuristic_expansion);
         perf::end(perf::LABELS, tm);
         let gen = self.caches.gen.load(Relaxed);
 

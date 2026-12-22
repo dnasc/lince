@@ -1,23 +1,11 @@
-//! Rust ports of lince.core.text and of the DuckDB normalisations/hash used to build the index.
+//! The DuckDB normalisations and hash used to build the index, and the label normalisation and
+//! string similarity of `lince.core.text`, which stays the reference: same values, to the bit.
 use numpy::{IntoPyArray, PyArray1};
 use pyo3::prelude::*;
 use pyo3::types::PyList;
-use std::sync::OnceLock;
 use unicode_general_category::{get_general_category as gc, GeneralCategory as G};
-use unicode_normalization::char::canonical_combining_class;
 use unicode_normalization::UnicodeNormalization;
 
-const AFFIXES_RAW: &str = include_str!("../../../src/lince/core/corporationAffixes.txt");
-
-// ---- Python str semantics -------------------------------------------------------------
-
-fn is_py_space(c: char) -> bool {
-    matches!(c, '\t'..='\r' | '\x1c'..='\x1f' | ' ' | '\u{85}' | '\u{a0}' | '\u{1680}'
-        | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}')
-}
-fn py_strip(s: &str) -> &str {
-    s.trim_matches(is_py_space)
-}
 fn is_letter(c: char) -> bool {
     matches!(
         gc(c),
@@ -31,135 +19,139 @@ fn is_letter(c: char) -> bool {
 fn is_number(c: char) -> bool {
     matches!(gc(c), G::DecimalNumber | G::LetterNumber | G::OtherNumber)
 }
-/// Python `[^\W\d_]`: alphanumeric, not a decimal digit, not '_' (so letters plus Nl/No).
-fn is_py_letter_run_char(c: char) -> bool {
-    is_letter(c) || matches!(gc(c), G::LetterNumber | G::OtherNumber)
+
+/// Python's `str.isspace`: Unicode White_Space plus the separators U+001C..U+001F.
+fn py_space(c: char) -> bool {
+    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
-pub fn py_tokens(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let flush = |cur: &mut String, out: &mut Vec<String>| {
-        if !cur.is_empty() {
-            let lower = cur.to_lowercase();
-            let folded: String = lower
-                .nfkd()
-                .filter(|&c| canonical_combining_class(c) == 0)
-                .collect();
-            if !folded.is_empty() {
-                out.push(folded);
-            }
-            cur.clear();
-        }
-    };
-    for c in text.chars() {
-        if is_py_letter_run_char(c) {
-            cur.push(c);
-        } else {
-            flush(&mut cur, &mut out);
-        }
-    }
-    flush(&mut cur, &mut out);
-    out
+fn py_strip(s: &str) -> &str {
+    s.trim_matches(py_space)
+}
+
+/// Python's `s[0].upper() + rest`, with `rest` already cased by the caller.
+fn upper_first(s: &str, rest: impl FnOnce(&str) -> String) -> String {
+    let mut it = s.chars();
+    let first: String = it
+        .next()
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default();
+    first + &rest(it.as_str())
 }
 
 pub fn preprocess_impl(label: &str) -> String {
-    let mut l: String = py_strip(label)
+    let mut s: String = py_strip(label)
         .chars()
         .filter(|c| !matches!(c, '#' | ',' | '.'))
+        .map(|c| if c == '_' || c == '-' { ' ' } else { c })
         .collect();
-    l = l.replace(['_', '-'], " ");
-    let n = l.chars().count();
-    if n > 4 && l == l.to_uppercase() {
-        l = cap_first_lower_rest(&l);
+    if s.chars().count() > 4 && s == s.to_uppercase() {
+        s = upper_first(&s, str::to_lowercase);
     }
-    if l.chars().count() > 4 && l == l.to_lowercase() {
-        let mut it = l.chars();
-        let f = it.next().unwrap();
-        l = f.to_uppercase().chain(it).collect();
+    if s.chars().count() > 4 && s == s.to_lowercase() {
+        s = upper_first(&s, str::to_string);
     }
-    if !l.contains(' ') {
-        let mut o = String::with_capacity(l.len() + 4);
-        let mut prev_lower = false;
-        for c in l.chars() {
-            if prev_lower && c.is_ascii_uppercase() {
-                o.push(' ');
+    if !s.contains(' ') {
+        let mut out = String::with_capacity(s.len() + 4);
+        let mut prev = '\0';
+        for c in s.chars() {
+            if prev.is_ascii_lowercase() && c.is_ascii_uppercase() {
+                out.push(' ');
             }
-            prev_lower = c.is_ascii_lowercase();
-            o.push(c);
+            out.push(c);
+            prev = c;
         }
-        l = py_strip(&o).to_string();
+        s = py_strip(&out).to_string();
     }
-    l
-}
-
-fn cap_first_lower_rest(l: &str) -> String {
-    let mut it = l.chars();
-    let f = it.next().unwrap();
-    let rest: String = it.collect();
-    let mut s: String = f.to_uppercase().collect();
-    s.push_str(&rest.to_lowercase());
     s
 }
 
+/// U+0000 is the pad: an input holding it compares as padding, like the Python version.
+const PAD: char = '\0';
+
+/// 1 - NGRAM-DIST / max length (Kondrak 2005, "N-Gram Similarity and Distance", SPIRE), with
+/// n - 1 leading pads and positional n-gram costs. A position where both n-grams hold a pad is
+/// left out of the cost's denominator. Same float operations as `ngram_similarity` in Python.
 pub fn ngram_impl(source: &str, target: &str, n: usize) -> f64 {
-    let s: Vec<char> = source.chars().collect();
-    let t: Vec<char> = target.chars().collect();
-    let (sl, tl) = (s.len(), t.len());
-    if sl == 0 || tl == 0 {
-        return if sl == tl { 1.0 } else { 0.0 };
+    let a: Vec<char> = source.chars().collect();
+    let b: Vec<char> = target.chars().collect();
+    let (k, m) = (a.len(), b.len());
+    if k == 0 || m == 0 {
+        return if k == m { 1.0 } else { 0.0 };
     }
-    if sl < n || tl < n {
-        let cost = (0..sl.min(tl)).filter(|&i| s[i] == t[i]).count();
-        return cost as f64 / sl.max(tl) as f64;
+    if k < n || m < n {
+        let same = a.iter().zip(&b).filter(|(x, y)| x == y).count();
+        return same as f64 / k.max(m) as f64;
     }
-    let mut sa = vec!['\0'; n - 1];
-    sa.extend_from_slice(&s);
-    let mut p: Vec<f64> = (0..=sl).map(|i| i as f64).collect();
-    let mut d = vec![0.0f64; sl + 1];
-    let mut tj = vec!['\0'; n];
-    for j in 1..=tl {
-        if j < n {
-            for k in 0..n - j {
-                tj[k] = '\0';
-            }
-            tj[n - j..].copy_from_slice(&t[..j]);
-        } else {
-            tj.copy_from_slice(&t[j - n..j]);
-        }
-        d[0] = j as f64;
-        for i in 1..=sl {
-            let mut cost = 0i64;
-            let mut tn = n as i64;
-            for ni in 0..n {
-                let a = sa[i - 1 + ni];
-                if a != tj[ni] {
-                    cost += 1;
-                } else if a == '\0' {
-                    tn -= 1;
+    let pad = |v: &[char]| {
+        let mut p = vec![PAD; n - 1];
+        p.extend_from_slice(v);
+        p
+    };
+    let (ap, bp) = (pad(&a), pad(&b));
+    let mut prev: Vec<f64> = (0..=m).map(|j| j as f64).collect();
+    let mut cur = vec![0f64; m + 1];
+    for i in 1..=k {
+        let ga = &ap[i - 1..i - 1 + n];
+        cur[0] = i as f64;
+        for j in 1..=m {
+            let gb = &bp[j - 1..j - 1 + n];
+            let (mut diff, mut both) = (0usize, 0usize);
+            for (x, y) in ga.iter().zip(gb) {
+                if x != y {
+                    diff += 1;
+                } else if *x == PAD {
+                    both += 1;
                 }
             }
-            let ec = cost as f64 / tn as f64;
-            d[i] = (d[i - 1] + 1.0).min(p[i] + 1.0).min(p[i - 1] + ec);
+            let cost = if diff == 0 {
+                0.0
+            } else {
+                diff as f64 / (n - both) as f64
+            };
+            cur[j] = (cur[j - 1] + 1.0)
+                .min(prev[j] + 1.0)
+                .min(prev[j - 1] + cost);
         }
-        std::mem::swap(&mut p, &mut d);
+        std::mem::swap(&mut prev, &mut cur);
     }
-    1.0 - p[sl] / tl.max(sl) as f64
+    1.0 - prev[m] / k.max(m) as f64
 }
 
-fn affixes() -> &'static Vec<&'static str> {
-    static A: OnceLock<Vec<&'static str>> = OnceLock::new();
-    A.get_or_init(|| AFFIXES_RAW.split('\n').filter(|l| !l.is_empty()).collect())
-}
+/// Checked in this order, each once, as `CORPORATION_AFFIXES` in Python.
+const CORPORATION_AFFIXES: [&str; 8] = [
+    " corp", " Corp", " ltd", " Ltd", " inc", " Inc", " co", " Co",
+];
 
 pub fn clean_affix_impl(label: &str) -> String {
-    let mut l = label;
-    for a in affixes() {
-        if l.ends_with(a) {
-            l = &l[..l.rfind(a).unwrap()];
+    let mut s = label;
+    for affix in CORPORATION_AFFIXES {
+        if let Some(cut) = s.strip_suffix(affix) {
+            s = cut;
         }
     }
-    py_strip(l).to_string()
+    py_strip(s).to_string()
+}
+
+/// `heuristic_expansion` of Python: the shortest remembered label strictly containing `label`
+/// (first remembered on ties), else `label`, remembered unless already there.
+pub fn expand_impl(seen: &mut Vec<String>, label: &str) -> String {
+    let mut best: Option<(usize, &String)> = None;
+    for r in seen.iter() {
+        if r != label && r.contains(label) {
+            let len = r.chars().count();
+            if best.is_none_or(|(l, _)| len < l) {
+                best = Some((len, r));
+            }
+        }
+    }
+    if let Some((_, r)) = best {
+        return r.clone();
+    }
+    if !seen.iter().any(|r| r == label) {
+        seen.push(label.to_string());
+    }
+    label.to_string()
 }
 
 // ---- DuckDB ---------------------------------------------------------------------------
@@ -226,14 +218,8 @@ pub fn duck_hash_bytes(b: &[u8]) -> u64 {
     }
     murmur64(h)
 }
-
 // ---- Python API -----------------------------------------------------------------------
 
-#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
-#[pyfunction]
-fn tokens(text: &str) -> Vec<String> {
-    py_tokens(text)
-}
 #[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 fn preprocess(label: &str) -> String {
@@ -250,29 +236,17 @@ fn ngram_similarity(source: &str, target: &str, n: usize) -> f64 {
 fn clean_corporation_affix(label: &str) -> String {
     clean_affix_impl(label)
 }
-/// Mutates `seen` in place like the Python version.
+/// Appends to `seen` like the Python version.
 #[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 fn heuristic_expansion(seen: &Bound<'_, PyList>, label: &str) -> PyResult<String> {
-    let seen_v: Vec<String> = seen.extract()?;
-    let mut best: Option<&String> = None;
-    for k in &seen_v {
-        if k.contains(label)
-            && k != label
-            && best.is_none_or(|b| k.chars().count() < b.chars().count())
-        {
-            best = Some(k);
-        }
+    let mut v: Vec<String> = seen.extract()?;
+    let before = v.len();
+    let out = expand_impl(&mut v, label);
+    for r in &v[before..] {
+        seen.append(r)?;
     }
-    match best {
-        Some(b) => Ok(b.clone()),
-        None => {
-            if !seen_v.iter().any(|k| k == label) {
-                seen.append(label)?;
-            }
-            Ok(label.to_string())
-        }
-    }
+    Ok(out)
 }
 #[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -300,7 +274,6 @@ fn duck_hash_many<'py>(py: Python<'py>, xs: Vec<String>) -> Bound<'py, PyArray1<
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(tokens, m)?)?;
     m.add_function(wrap_pyfunction!(preprocess, m)?)?;
     m.add_function(wrap_pyfunction!(ngram_similarity, m)?)?;
     m.add_function(wrap_pyfunction!(clean_corporation_affix, m)?)?;

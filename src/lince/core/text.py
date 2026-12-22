@@ -1,7 +1,8 @@
-"""Label normalisation and string similarity, ported from AGDISTIS.
+"""Label normalisation, string similarity and the DuckDB-side key normalisation.
 
-Each function names the Java code it reproduces, so behaviour can be checked
-line by line. Deliberate departures are marked ``DEPARTURE``.
+Mention labels go through name expansion, corporate affix removal and ``preprocess``; KB labels
+through ``preprocess`` only. ``ngram_similarity`` compares the two. ``lince_core`` (Rust) holds a
+copy of each that must return the same values.
 """
 
 from __future__ import annotations
@@ -9,32 +10,21 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable
-from functools import lru_cache
-from importlib import resources
 from pathlib import Path
 
-_CAMEL = re.compile(r"(?<=[a-z])([A-Z])")
-_LETTERS = re.compile(r"[^\W\d_]+", re.UNICODE)
+_DROPPED = str.maketrans({"#": None, ",": None, ".": None, "_": " ", "-": " "})
+_CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
 
 
 def preprocess(label: str) -> str:
-    """``util/PreprocessingNLP.Preprocessing``.
-
-    DEPARTURE: ``Word2num`` (English number words to digits) is skipped. The
-    Java parser returns the label unchanged unless it is made only of number
-    words, which named-entity mentions almost never are.
-    """
-    label = label.strip()
-    for ch in "#,.":
-        label = label.replace(ch, "")
-    label = label.replace("_", " ").replace("-", " ")
-    if label == label.upper() and len(label) > 4:
-        label = label[:1].upper() + label[1:].lower()
-    if label == label.lower() and len(label) > 4:
-        label = label[:1].upper() + label[1:]
-    if " " not in label:
-        label = _CAMEL.sub(r" \1", label).strip()
-    return label
+    s = label.strip().translate(_DROPPED)
+    if len(s) > 4 and s == s.upper():
+        s = s[0].upper() + s[1:].lower()
+    if len(s) > 4 and s == s.lower():
+        s = s[0].upper() + s[1:]
+    if " " not in s:
+        s = _CAMEL.sub(" ", s).strip()
+    return s
 
 
 # ----- DuckDB-side normalisation (what built the index and the prior table) -------------------
@@ -84,115 +74,83 @@ def sql_tokens(text: str) -> list[str]:
     return out
 
 
-def tokens(text: str) -> list[str]:
-    """Lucene 4.4 ``LowerCaseTokenizer`` + ``ASCIIFoldingFilter`` (``util/LiteralAnalyzer``).
-
-    Tokens are maximal runs of letters, lower-cased and folded to ASCII. Digits
-    and punctuation split tokens and are dropped, as in Lucene.
-    """
-    out = []
-    for tok in _LETTERS.findall(text):
-        folded = unicodedata.normalize("NFKD", tok.lower())
-        folded = "".join(c for c in folded if not unicodedata.combining(c))
-        if folded:
-            out.append(folded)
-    return out
+_PAD = "\0"
 
 
-@lru_cache(maxsize=200_000)
 def ngram_similarity(source: str, target: str, n: int = 3) -> float:
-    """Lucene ``spell.NGramDistance(n).getDistance`` (Kondrak's n-gram edit similarity).
+    """1 - NGRAM-DIST / max length (Kondrak 2005, "N-Gram Similarity and Distance", SPIRE),
+    with n - 1 leading pads and positional n-gram costs. A position where both n-grams hold a
+    pad is left out of the cost's denominator, so a short prefix mismatch weighs more."""
+    k, m = len(source), len(target)
+    if not k or not m:
+        return 1.0 if k == m else 0.0
+    if k < n or m < n:
+        return sum(a == b for a, b in zip(source, target, strict=False)) / max(k, m)
+    pad = _PAD * (n - 1)
+    sp, tp = pad + source, pad + target
+    sg = [sp[i : i + n] for i in range(k)]
+    tg = [tp[j : j + n] for j in range(m)]
+    prev = [float(j) for j in range(m + 1)]
+    for i in range(1, k + 1):
+        a = sg[i - 1]
+        cur = [float(i)] + [0.0] * m
+        for j in range(1, m + 1):
+            b = tg[j - 1]
+            if a == b:
+                cost = 0.0
+            else:
+                diff = both = 0
+                for x, y in zip(a, b, strict=True):
+                    if x != y:
+                        diff += 1
+                    elif x == _PAD:
+                        both += 1
+                cost = diff / (n - both)
+            cur[j] = min(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+        prev = cur
+    return 1.0 - prev[m] / max(k, m)
 
-    Returns 1.0 for identical strings and values towards 0.0 as they diverge.
-    AGDISTIS uses n = 3 (``ngramDistance`` in agdistis.properties).
-    """
-    sl, tl = len(source), len(target)
-    if sl == 0 or tl == 0:
-        return 1.0 if sl == tl else 0.0
-    if sl < n or tl < n:
-        cost = sum(1 for i in range(min(sl, tl)) if source[i] == target[i])
-        return cost / max(sl, tl)
 
-    pad = "\0" * (n - 1)
-    sa = pad + source
-    p = [float(i) for i in range(sl + 1)]
-    d = [0.0] * (sl + 1)
-    for j in range(1, tl + 1):
-        t_j = "\x00" * (n - j) + target[:j] if j < n else target[j - n : j]
-        d[0] = float(j)
-        for i in range(1, sl + 1):
-            cost = 0
-            tn = n
-            for ni in range(n):
-                a = sa[i - 1 + ni]
-                if a != t_j[ni]:
-                    cost += 1
-                elif a == "\0":
-                    tn -= 1
-            ec = cost / tn
-            d[i] = min(d[i - 1] + 1, p[i] + 1, p[i - 1] + ec)
-        p, d = d, p
-    return 1.0 - p[sl] / max(tl, sl)
-
-
-@lru_cache(maxsize=1)
-def corporation_affixes() -> tuple[str, ...]:
-    raw = resources.files("lince.core").joinpath("corporationAffixes.txt").read_text()
-    return tuple(line for line in raw.split("\n") if line)
+# Checked in this order, each once: "Apple Corp Ltd" loses " Ltd" only.
+CORPORATION_AFFIXES = (" corp", " Corp", " ltd", " Ltd", " inc", " Inc", " co", " Co")
 
 
 def clean_corporation_affix(label: str) -> str:
-    """``algorithm/CorporationAffixCleaner.cleanLabelsfromCorporationIdentifier``.
-
-    The Java code iterates a ``HashSet``, so the affix order is arbitrary; the
-    file order is used here. The result is the same unless two affixes stack.
-    """
-    for affix in corporation_affixes():
+    for affix in CORPORATION_AFFIXES:
         if label.endswith(affix):
-            label = label[: label.rfind(affix)]
+            label = label[: -len(affix)]
     return label.strip()
 
 
-@lru_cache(maxsize=1)
+# Type URIs an entity may carry and stay a candidate when ``common_entities`` is off.
+DOMAIN_WHITELIST = frozenset(
+    {
+        "http://dbpedia.org/ontology/Place",
+        "http://dbpedia.org/ontology/Person",
+        "http://dbpedia.org/ontology/Organisation",
+        "http://dbpedia.org/class/yago/YagoGeoEntity",
+        "http://xmlns.com/foaf/0.1/Person",
+        "http://dbpedia.org/ontology/WrittenWork",
+    }
+)
+
+
 def domain_whitelist() -> frozenset[str]:
-    raw = resources.files("lince.core").joinpath("whiteList.txt").read_text()
-    return frozenset(line.strip() for line in raw.split("\n") if line.strip())
+    return DOMAIN_WHITELIST
 
 
 def heuristic_expansion(seen: list[str], label: str) -> str:
-    """``CandidateUtil.heuristicExpansion``: "Obama" -> "Barack Obama" when both occur.
-
-    Mentions are visited longest first. A label contained in an earlier, longer
-    label is replaced by the shortest such label; otherwise it is remembered.
-
-    DEPARTURE: Java keeps ``seen`` in a ``HashSet`` and its tie-break depends on
-    iteration order and on reference equality (``tmp != label``). Here ``seen``
-    keeps insertion order and the shortest containing label wins, which is the
-    stated intent of the Java comment ("take the shortest possible expansion").
-    """
-    best: str | None = None
-    for key in seen:
-        if label in key and key != label and (best is None or len(key) < len(best)):
-            best = key
-    if best is None:
-        if label not in seen:
-            seen.append(label)
-        return label
-    return best
-
-
-def label_variants(label: str) -> list[str]:
-    """The label forms AGDISTIS may query for one mention, in query order.
-
-    Used to build KB subsets that contain every label the algorithm can look up.
-    """
-    base = preprocess(clean_corporation_affix(label))
-    out = [base]
-    if base.endswith("'s"):
-        out.append(base[: base.rfind("'s")])
-    elif base.endswith("s"):
-        out.append(base[: base.rfind("s")])
-    return out
+    """The shortest remembered label that strictly contains ``label`` (first remembered on ties);
+    otherwise ``label`` itself, remembered. Call in processing order: longest mention first."""
+    best = None
+    for r in seen:
+        if label in r and r != label and (best is None or len(r) < len(best)):
+            best = r
+    if best is not None:
+        return best
+    if label not in seen:
+        seen.append(label)
+    return label
 
 
 def sql_str(value: object) -> str:

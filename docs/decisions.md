@@ -5,6 +5,141 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-22: Candidate generation's label rules reimplemented in a clean room, same behaviour
+
+Status: active. Reopen if a candidate list differs from the code it replaced on any corpus, or if
+the owner judges the structural closeness below insufficient for #256's licence.
+
+Decision (#271): the label rules and lookup that came from the AGDISTIS Java code are
+reimplemented in Python and in the Rust engine, with identical behaviour. They are label
+preprocessing, corporate-affix removal, heuristic name expansion, the n-gram similarity, the type
+whitelist, and the lookup passes with their retries, redirect and filters. The affix list and the
+whitelist are constants in `lince.core.text`. Old model cards keep serving unchanged: the
+candidates, and so the features, are the same, so no retrain is needed.
+
+Method:
+1. One agent, which knew the old code, wrote a behaviour specification. It holds prose, data and
+   worked examples, no code. The n-gram similarity is defined from Kondrak (2005), "N-Gram
+   Similarity and Distance", SPIRE 2005, LNCS 3772, pp. 115–126, with the variant that reproduces
+   the old scores.
+2. That agent dumped a baseline from the old code with `scripts/cleanroom_equiv.py`:
+   - candidate lists in order, with flags, similarities and priors, for AIDA train/testa/testb,
+     KORE50 and Reuters-128;
+   - 7 settings profiles: 4 on Wikidata5M (classic, config D lookup, config D with coref, the
+     MAG rules), 3 on DBpedia 2016-10 (classic with the whitelist filter, classic common, the MAG
+     rules);
+   - the raw label table of both search passes;
+   - 9,485 pinned string-function values in Python and Rust.
+
+   The baseline was dumped from be433b0 (the old lookup code; the rejected `mention_norm` draft
+   was present but off), with the harness as committed in 0c4d366. The label tables were then
+   sorted and their truncated queries marked, as 9e06d7d does. A second dump of the old code
+   matched it. The token search
+   orders tied rows arbitrarily, and 19 queries are cut at its 2,000-row limit; neither affects
+   candidates.
+3. The derived code was then removed on `feat/cleanroom-271` (8156268): stubs with the same
+   signatures, the resource files deleted, the comments citing the Java rewritten.
+4. A second agent implemented from the specification and the dumps (15f8e92).
+
+The spec, the dumps and the implementer's statement are in the main checkout's
+`.tmp/cleanroom/` (not committed).
+
+Evidence:
+- `cleanroom_equiv.py compare` prints OK on all 38 files: 35 candidate dumps, both label tables,
+  and the pins, with 0 Python/Rust differences.
+- `LINCE_REQUIRE_KB=1 make check` passes under the lock, including the Rust engine's parity on
+  AIDA testb.
+- The one difference found along the way was an implementer's misreading of the specification.
+  It read the disambiguation and type flags from the label's entity instead of its redirect
+  target, which DBpedia exposed. Fixing it brought the dumps to OK.
+
+The implementer's statement, in its own words. It is self-reported: `main` and other branches
+still held the old code, so the isolation relied on the implementer following the rules.
+
+> I followed the rules. Outside the worktree I opened only these, nothing else: `.tmp/cleanroom/spec.md`;
+> the baseline dumps under `.tmp/cleanroom/baseline/` (the compare read them, and I inspected the
+> dbp candidate and label rows for the DIFF); main-checkout data the harness and tests read (the
+> `data/` symlink for the corpus and KB, and `.tmp/kb.lock` through `bench/kb_lock.py`). I never
+> opened the main checkout's `src/` or `rust/`, any other worktree, other branches, `origin/main`,
+> history before 8156268, AGDISTIS, Lucene or any Java. My only git use was status, `git diff` of
+> my own uncommitted work against HEAD, `log -2`, commit and push. `make check`'s diff-cover
+> compared against `origin/main` by itself; it reports only coverage percentages, not code.
+
+One behaviour was undefined in the old code and is now defined. In the n-gram similarity, an
+n-gram pair that is padding on both sides (inputs starting with U+0000) raised a division by zero
+in Python and gave not-a-number-tainted scores in Rust. It now costs 0. No corpus or KB string
+reaches it. `tests/test_text_rules.py` pins `("\0abc", "\0abd")` at 0.9166666666666666 and
+`("\0ab", "\0ab")` at 1.0 in both languages. The old code could not pass either: Python raised,
+and Rust gave 0.41666666666666663 and 0.33333333333333337.
+
+What the clean room gives, and what it does not:
+- The behaviour is identical to the removed code.
+- The bulk of the code is written anew: the n-gram dynamic programme, the lookup fallbacks, the
+  popularity cap, the acronym search, the all-ids order, Rust's `search_fallback` and
+  `preprocess_impl`.
+- The short functions are structurally close to the removed code, because the specification
+  fixed their steps in order and §11 named the old private methods. They are:
+  - `heuristic_expansion` in Python and `expand_impl` in Rust;
+  - `clean_corporation_affix` in both languages;
+  - `preprocess`'s three re-casing steps;
+  - the n-gram cost rule for padding, which is Lucene's idiom;
+  - `Candidates._labels`, in the old step order;
+  - `Candidates._accept`, its statements in the old order, including the running maximum of the
+    similarity.
+
+  The function decomposition and names also come from the stubs.
+- The implementer is a language model whose training data may include Lucene's `NGramDistance`;
+  its self-report cannot exclude that.
+- So the claim is "reimplemented by an agent that was not shown the old code, behaviour-identical",
+  not "no shared structure". Whether that suffices for the licence is the owner's call (#256).
+
+What remains derived as written: the graph stage (BFS, HITS, PageRank in `graph/csr.py` and the classic
+pipeline in `ranking/disambiguate.py`), in #281. The KB search code (exact key, conjunctive token
+query, single-redirect rule) was written for DuckDB and the index. It is kept: it only implements
+the same behaviour.
+
+## 2026-12-22: Our own mention normalisation failed its testb rule; #271 becomes a clean-room reimplementation
+
+Status: active. Reopen if the clean-room reimplementation cannot reproduce the current candidate
+lists (the equivalence dumps), or the owner accepts a normalisation that changes behaviour.
+
+Decision (#271, owner): the normalisation designed for #271 (`mention_norm: lince`: NFKC labels,
+no re-casing, no corporate-affix strip, exact matches on the folded key, Kondrak's n-gram
+similarity over folded forms, only a possessive retry) is not adopted. The AGDISTIS-derived
+normalisation and lookup are reimplemented in a clean room, with the same behaviour. One agent
+writes a behaviour specification from the current code. Another agent implements it from the
+specification alone. The specification gives prose, data and worked examples, and no code. The
+implementation must reproduce the candidate lists the current code dumps for AIDA, KORE50 and
+Reuters-128, including their order.
+
+Before the design, a select-only testa ablation (`experiments/norm_ablation.yaml` and its results,
+with a dry-run pin in `tests/test_config.py`) switched each inherited step off. It used config D
+without the prune model. Only name expansion mattered (−0.48). The others were within noise:
+affix +0.06, preprocessing −0.07, fuzzy pass +0.02.
+
+Evidence: two runs, each with its rule posted on #271 before it ran. The testa run
+(`experiments/norm_lince/results.md`) compared both normalisations without the prune model:
+91.88 ± 0.15 against 91.81 ± 0.23, recall 99.11 for both. That met the rule for becoming the
+default. The testb run (`experiments/norm_lince_testb/results.md`, seeds 0 and 1, one run)
+compared config D with coref as shipped against the same configuration under lince's
+normalisation with a refitted prune model. Rule: lince ≥ base − 0.20 on testb. The two run
+configs (`experiments/norm_lince.yaml`, `norm_lince_testb.yaml`) and the `mention_norm` setting they
+used were removed with the design; they are in commit d23930f.
+
+| variant | testa | testb | KORE50 | Reuters-128 | OOD pooled | recall testb / Reuters |
+|---|---|---|---|---|---|---|
+| D + coref, shipped | 92.41 ± 0.26 | 90.55 ± 0.27 | 60.64 | 77.79 | 74.61 | 97.96 / 86.43 |
+| lince normalisation, refitted prune | 91.67 ± 0.03 | 90.05 ± 0.13 | 60.64 | 71.97 | 69.87 | 97.87 / 81.58 |
+
+- Testb was 90.05 against a bar of 90.35, so the rule failed. Out of domain the change loses
+  4.74 points pooled. Reuters-128 loses 5.82, with 4.85 points less candidate recall.
+- The prune model refitted for lince's candidates did not recover the prune gain: 91.67 on testa
+  with it, 91.88 without. Base gains 0.60 from its prune model.
+- No step was redesigned after testb, and testb is not read again for #271.
+
+Alternative not taken: diagnosing which dropped step loses the Reuters-128 candidates and
+redesigning it. That would choose on report-only splits.
+
 ## 2026-12-22: Name expansion by a pairwise coreference model, confirmed on testb
 
 Status: active (supersedes 2026-12-21 "Provisional (testa only, testb in #274): name expansion by
