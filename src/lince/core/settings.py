@@ -59,7 +59,7 @@ class Settings:
     # similarity to the candidate's z (gnn_sim/rank/gap) and embedding coherence with the other mentions.
     gnn_path: str | None = None
     # IMPROVEMENT: two-stage ranking. A stage-1 model over CHEAP_FEATURES keeps the best
-    # prune_k candidates per mention before the BFS and graph features.
+    # prune_k candidates per mention before the graph features.
     prune_model_path: str | None = None
     prune_k: int = 10
     # With prune_max set, redistribute the fixed-width document budget within these bounds.
@@ -69,8 +69,7 @@ class Settings:
     # ranker columns (group "stage1"). Scored on the whole candidate pool before the cut, so the
     # values do not depend on prune_k; needs prune_model_path.
     stage1_score: bool = False
-    # ranker graph columns: coherence straight from the global CSR between candidates. The only
-    # mode since #281 removed "bfs" (a local subgraph with HITS and PageRank columns).
+    # ranker graph columns: coherence straight from the global CSR between candidates
     graph_mode: str = "fast"
     # IMPROVEMENT: in-document coreference. A mention whose tokens are a proper subset of another
     # mention's tokens in the same document ("Jones" / "Dean Jones") borrows that mention's top

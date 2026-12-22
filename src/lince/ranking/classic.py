@@ -16,6 +16,8 @@ def classic_scores(
     s: Settings, sub: Subgraph, per_mention: list[list[int]], priors: dict[tuple[int, int], float]
 ) -> dict[tuple[int, int], float]:
     """The score of every (mention index, candidate id) pair under ``s.algorithm``."""
+    if s.algorithm not in CLASSIC_ALGORITHMS:
+        raise ValueError(f"unknown algorithm {s.algorithm!r}")
     pairs = [(i, e) for i, cands in enumerate(per_mention) for e in cands]
     if not pairs:
         return {}

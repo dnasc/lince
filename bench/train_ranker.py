@@ -7,7 +7,7 @@ Rows are (mention, candidate) pairs from the same candidate generation used at
 serving time; label = candidate is the gold entity. Mentions whose gold is not
 among the candidates still contribute negatives. Report testb with
 ``bench/evaluate.py ... --algorithm ranker --prior-k 30 --max-out-degree 200 --model data/kb/ranker.cbm``
-(serve with the same candidate and BFS settings the model was trained with).
+(serve with the same candidate and graph settings the model was trained with).
 
 Feature extraction and the cache live in ``lince.features.cache`` (content-hash key, one superset table per
 split sliced by column, ``.tmp/featcache/``). To compare variants of one configuration (``-graph``, ``+gnn``,

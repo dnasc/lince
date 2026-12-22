@@ -51,3 +51,10 @@ def test_bfs_prune_card_without_graph_columns_loads(tmp_path):
     assert "graph_mode" not in PRUNE_UNBOUND_SETTINGS
     f = _card(tmp_path, CHEAP_COLUMNS, "bfs")
     check_model_card(f, CHEAP_COLUMNS, Settings(), ignore=PRUNE_UNBOUND_SETTINGS)
+
+
+@pytest.mark.parametrize("stored", ["bfs", None], ids=["bfs", "absent"])
+def test_bfs_card_without_graph_columns_serves(tmp_path, stored):
+    f = _card(tmp_path, CHEAP_COLUMNS, stored)
+    check_model_card(f, CHEAP_COLUMNS, Settings(), ignore=PRUNE_UNBOUND_SETTINGS)
+    assert serving_settings(f + ".json").graph_mode == "fast"

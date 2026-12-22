@@ -138,7 +138,7 @@ def _leaf() -> dict[str, Group]:
         "mention": "mention shape, tag, coarse type match",
         "dense": "dense context similarity of the description (dense_path)",
         "csr_coherence": "coherence of the candidate with the other mentions' candidates (CSR)",
-        "hits": "HITS authority and local PageRank on the BFS subgraph",
+        "hits": "always zero; kept so trained cards keep their column positions",
         "kge": "FastRP embedding coherence (kge_path)",
     }
     g: dict[str, Group] = {}

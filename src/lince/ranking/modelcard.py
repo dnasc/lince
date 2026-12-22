@@ -54,7 +54,7 @@ MODEL_BOUND_SETTINGS = (
 )
 
 
-# the columns a "bfs" card took from the local subgraph that #281 removed
+# the columns a "bfs" card computed from a local subgraph
 _BFS_COLUMNS = frozenset(LEAVES["csr_coherence"].columns + LEAVES["hits"].columns)
 
 

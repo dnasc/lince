@@ -19,8 +19,8 @@ of the expansion was removed with the ranker's `bfs` mode (entry below).
 
 Method, as in #271:
 1. The spec writer, an agent that knew the old code, wrote a behaviour specification of 330
-   lines in prose. It names no old private method or variable and prescribes no step order. Its
-   sources:
+   lines in prose. It names no old private method or variable and prescribes no step order. It
+   cites the papers the algorithms come from:
    - Kleinberg (1999), "Authoritative Sources in a Hyperlinked Environment", *JACM* 46(5),
      pp. 604–632;
    - Page, Brin, Motwani and Winograd (1998), "The PageRank Citation Ranking: Bringing Order to
@@ -73,19 +73,26 @@ Evidence:
 - Speed, timed in the same lock session over 946 AIDA train documents: the graph stage takes
   1.7 s against 1.6 s before, and the totals are within noise.
 - The scores match bit for bit, not within a tolerance.
+- The gate does not run the KB comparison, so `tests/test_classic_graph.py` pins the spec's
+  worked examples. They cover the expansion with and without the cap, depth 0 and the levels,
+  HITS, PageRank (dangling mass, the float32 reciprocal, the stop rule), and each classic
+  algorithm on a toy graph. Twelve mutations of the new code, such as `<` for `<=` in the cap
+  or the distance taken after normalising, each fail at least one of these tests.
 
 Structural comparison, old against new, read side by side by the spec writer:
 - `classic_scores` is structured differently. It returns early per algorithm, takes the maximum
   coherence through a dict instead of an indexed array maximum, and computes coherence once for
   both algorithms that use it.
-- `hits` and `pagerank` have the shape the mathematics and the spec fix: start vectors, a
-  transposed CSR product, then the update. The PageRank update expression is identical to the
-  old one because the spec fixed its grouping for bit equality. The differences are in the
-  helpers:
-  - an L1 helper;
-  - weights applied only when given;
-  - the out-degree read from the CSR row pointers;
-  - an explicit float32 reciprocal, where the old code got float32 implicitly.
+- `hits` has the shape the mathematics and the spec fix: start vectors, two products from the
+  previous vectors, then the L1 normalisation, with that last step in a helper.
+- `pagerank`'s whole loop body follows the old statement sequence: the dangling share, the
+  update, the distance, the normalisation, then the stop test. The spec required that order of
+  effects, since the distance compares against the unnormalised update. It also fixed the
+  update's grouping for bit equality, so that expression is the old one with other names. The
+  differences are the out-degree read from the CSR row pointers, an explicit float32 reciprocal
+  where the old code got float32 implicitly, and the jump term computed once.
+- Review (#284) then removed the two `hits` weight parameters, which nothing passed, and made
+  `hits` work on a copy instead of sorting its caller's matrix in place.
 - `bfs_subgraph` is a near-restructuring of the old Python function. 12 of the new function's 31
   body lines appear verbatim in the old one; one of them differs only by a trailing comment. The
   shared parts:
@@ -145,6 +152,9 @@ Cost:
   `ranker_potion_kge` and `ranker_types`. None is shipped.
 - The golden feature fixture's unpruned table was in `bfs` mode. Its digest moved, so
   `FEATURE_VERSION` is 2 and the cached feature tables re-extract once.
+- That bump is mechanical: the fixture's table was renamed (the digest hashes table names) and
+  its `hits_auth` and `local_pagerank` columns are now zero. No config D table changed: 1,340
+  documents hash equal. The re-extraction is a cost of the fixture, not of any changed output.
 
 The classic profile keeps its own subgraph, HITS and PageRank. Their clean-room rewrite is #281's
 second part.

@@ -166,11 +166,17 @@ specification (#271; `docs/decisions.md`, 2026-12-22). That behaviour covers:
 - the disambiguation-page and type-whitelist filters.
 
 The graph stage was also reimplemented in a clean room (#281; `docs/decisions.md`,
-2026-12-22). The specification came from Kleinberg (1999), Page et al. (1998) and the AGDISTIS
-paper. The stage keeps AGDISTIS's behaviour:
-- breadth-first expansion of the candidates to depth 2 along out-edges;
+2026-12-22). The algorithms come from Kleinberg (1999), Page et al. (1998) and the AGDISTIS
+paper. The specification was written by an agent that knew the old code. It fixes as
+requirements, taken from the baseline, the behaviours of AGDISTIS and of lince's earlier code:
+- breadth-first expansion of the candidates to depth 2 along out-edges, in a fixed node order;
+- the optional hub cap;
 - HITS with 20 simultaneous updates and L1 normalisation;
-- PageRank with damping 0.85, at most 50 iterations and threshold 0.1.
+- PageRank with damping 0.85, at most 50 iterations, a stop at L1 distance ≤ 0.1 against the
+  unnormalised update, and the out-degree reciprocal rounded through float32.
+
+The subgraph expansion is close in structure to lince's earlier Python function, not to the
+Java code. The decisions entry records how close.
 
 The deliberate departures (marked `DEPARTURE` in the code where they live) are a decision:
 `docs/decisions.md`, 2026-12-09, "The `classic` profile departs from the Java AGDISTIS code in

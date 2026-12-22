@@ -66,7 +66,7 @@ BLOCKED = {
 }
 
 IRRELEVANT = {
-    "graph_mode": "one value since #281",
+    "graph_mode": "one value, fast",
     "max_depth": "BFS depth; graph_mode fast reads the global CSR",
     "hits_iterations": "HITS runs on the BFS subgraph only",
     "beta": "algorithm hybrid only",

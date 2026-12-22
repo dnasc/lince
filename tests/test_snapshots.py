@@ -986,7 +986,7 @@ def test_features_export(tmp_path, capsys):
                 "graph_extra_key": None,
                 "artefact": None,
                 "needs": [],
-                "doc": "HITS authority and local PageRank on the BFS subgraph",
+                "doc": "always zero; kept so trained cards keep their column positions",
             },
             "kge": {
                 "columns": ["kge_coh", "kge_coh_w", "kge_gap"],

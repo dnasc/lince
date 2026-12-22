@@ -289,15 +289,10 @@ def bfs_subgraph(
     return Subgraph(nodes, level, build_csr(ls, ld, len(nodes)))
 
 
-def hits(
-    adj: sp.csr_matrix,
-    iterations: int = 20,
-    w_auth: np.ndarray | None = None,
-    w_hub: np.ndarray | None = None,
-) -> tuple[np.ndarray, np.ndarray]:
+def hits(adj: sp.csr_matrix, iterations: int = 20) -> tuple[np.ndarray, np.ndarray]:
     """(authority, hub) after ``iterations`` HITS updates on ``adj``."""
     n = adj.shape[0]
-    a_out = adj.tocsr()
+    a_out = adj.tocsr(copy=True)
     a_out.sort_indices()
     a_in = adj.T.tocsr()
     a_in.sort_indices()
@@ -305,10 +300,6 @@ def hits(
     for _ in range(iterations):
         new_auth = a_in @ hub
         new_hub = a_out @ auth
-        if w_auth is not None:
-            new_auth = w_auth * new_auth
-        if w_hub is not None:
-            new_hub = w_hub * new_hub
         auth, hub = _l1(new_auth), _l1(new_hub)
     return auth, hub
 
@@ -328,7 +319,7 @@ def pagerank(
     a_out = adj.tocsr()
     outdeg = np.diff(a_out.indptr)
     dangling = outdeg == 0
-    # The reciprocal out-degree is rounded through float32: the baseline depends on those bits.
+    # the reciprocal out-degree is rounded through float32, as the float32 adjacency always gave
     r = np.zeros(n)
     r[~dangling] = (np.float32(1) / outdeg[~dangling].astype(np.float32)).astype(np.float64)
     a_in = adj.T.tocsr()

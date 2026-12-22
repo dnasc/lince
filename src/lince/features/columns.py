@@ -268,8 +268,7 @@ class Columns:
             len(per_mention),
             self.s.max_out_degree,
         ) / max(1, len(per_mention) - 1)
-        # hits_auth and local_pagerank keep their positions as zeros: the subgraph that fed them
-        # left the ranker path in #281
+        # zero columns: cards index features by position, and nothing computes these any more
         hits_col = pr_col = np.zeros(m)
         coh_gap = np.empty(m)
         for lo, hi in groups:
