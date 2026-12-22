@@ -544,7 +544,8 @@ in. Over HTTP the same id goes in `POST /kb/delta?batch_id=B`, and the retry's j
   `refresh: {"error": "..."}`; a refusal adds `"needs_full": true` and its error ends in `run lince refresh
   --full`. `lince delta --refresh` prints the same result and exits with status 3 when the refresh failed
   or was refused (the delta is committed; 1 means the delta itself failed). `lince refresh DIR` repairs it
-  later. If an older release marked a project
+  later. `lince delta` exits with status 4 when the delta committed but its record could not be
+  published (stderr names the error); see "Jobs" below for how that is repaired. If an older release marked a project
   current after skipping a pending delta, run `lince refresh DIR --full` once to rebuild the artefacts.
   Without an online refresh, run `lince refresh DIR` and restart the workers to serve the updated artefacts.
   Writing the files costs O(artefact size) when the entity count grows, so for big KBs batch deltas.
@@ -574,9 +575,15 @@ dictionary (ids are append-only). A malformed body is a `400` before any job exi
 
 `batch_id` makes a retry safe: it is stored in the `versions` table, and a batch that is already there
 is not applied again; the job finishes `done` with the original `version` and `"duplicate": true`.
-Jobs run one at a time; a failed job leaves the KB unchanged. Job records are files under
-`<kb>.duckdb.deltas/jobs/`, so any worker answers for any job (the 500 newest are kept; a record left
-`running` by a killed process stays `running`).
+Jobs run one at a time. A job that fails before the commit leaves the KB unchanged. A job whose
+delta committed but whose record could not be written (a full disk) finishes `done` with
+`"published": false` and a `publish_error`: the delta is in, and workers pick it up after the next
+delta, its retry with the same `batch_id`, or a writer restart. A writer killed between the commit and
+the record is repaired the same way. One case still ends `failed` with the delta committed: an
+exception in the in-memory steps between the commit and the record. Check `version` in
+`/kb/stats` against the version before the job; the same repair (next delta, retry, writer restart)
+publishes it, and `lince refresh DIR` rebuilds derived artefacts a crash may have left stale. Job records are files under `<kb>.duckdb.deltas/jobs/`, so any worker answers for any job
+(the 500 newest are kept; a record left `running` by a killed process stays `running`).
 
 With `--workers N` every worker serves the new version on its next request: the writer publishes the
 delta under `<kb>.duckdb.deltas/` and the workers replay it (design: `docs/decisions.md`, 2026-12-09

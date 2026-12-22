@@ -214,6 +214,39 @@ def test_rebuilt_engine_serves_refreshed_rows(setup):
         patches.reset(kb)
 
 
+@pytest.mark.parametrize("mmap", [False, True])
+def test_a_held_snapshot_keeps_its_values_while_files_are_rewritten(
+    setup, tmp_path, monkeypatch, mmap
+):
+    """A refresh persists rows into the artefact files before it publishes the record; an engine
+    built from mapped files must not see them until it is rebuilt for that record (#248)."""
+    import shutil
+
+    from lince.artefacts import patches
+    from lince.engines.rust import VersionedEngine
+    from lince.index import dense
+
+    kb, s, model_dir = setup
+    monkeypatch.setattr(dense, "_MMAP_DEFAULT", mmap)
+    kge = tmp_path / "kge"
+    shutil.copytree(s.kge_path, kge)
+    s = dataclasses.replace(s, kge_path=kge)
+    ve = VersionedEngine(kb, lambda: engine(kb, s, model_dir))
+    try:
+        _, held = ve.snapshot()
+        args = annotate_args(Document.from_annotated(TEXTS[1]))
+        before = held.annotate_debug(*args)
+        data = np.load(kge / "vectors.npy")
+        patches.write_array(
+            kge / "vectors.npy", np.arange(len(data)), np.zeros_like(data), len(data)
+        )
+        after = held.annotate_debug(*args)
+        assert after["pairs2"] == before["pairs2"]
+        assert np.array_equal(np.asarray(after["x2"]), np.asarray(before["x2"]))
+    finally:
+        patches.reset(kb)
+
+
 def stage1_settings(s, tmp_path, prune_k):
     """``s`` with a tiny stage-1 model over the cheap columns (and its card) and the stage1 group."""
     prune = _fit(tmp_path / "prune.cbm", len(CHEAP_COLUMNS), 1)
