@@ -1,0 +1,26 @@
+name: coref_spike
+description: >
+  Issue #272: end-to-end testa of name expansion by rule rewrite, by mention links from a token rule
+  and from a pairwise coreference model (docs/spikes/2026-12-21-mention-coreference.md, decision rule
+  fixed there before this run). Config D without the stage-1 prune model; select-only.
+kb: data/kb/wd5m.duckdb
+wikidata: true
+base:
+  card: data/kb/ranker_combo_D_s0.cbm
+  settings: {prune_model_path: null}
+variants:
+  - name: none
+    settings: {heuristic_expansion: false}
+  - name: tokens
+    settings: {heuristic_expansion: false, coref: true, coref_links: tokens}
+  - name: model
+    settings: {heuristic_expansion: false, coref: true, coref_links: model, coref_model_path: .tmp/coref/pair.cbm, coref_threshold: 0.45}
+  - name: base_model
+    settings: {coref: true, coref_links: model, coref_model_path: .tmp/coref/pair.cbm, coref_threshold: 0.45}
+seeds: [0, 1]
+splits:
+  train: train
+  select: testa
+  report: [testb, kore50, reuters128]
+catboost: {iterations: 1500, depth: 6, learning_rate: 0.05, loss: YetiRank, od_wait: 100, threads: 8}
+tag_dropout: 0.3

@@ -127,6 +127,8 @@ def test_cheap_columns_and_stage_flags():
 def test_group_columns_round_trip():
     everything = Settings(
         coref=True,
+        coref_links="model",
+        coref_model_path="m",
         team_path="t",
         type_path="y",
         doc_context=True,

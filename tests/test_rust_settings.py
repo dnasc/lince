@@ -58,6 +58,8 @@ BLOCKED = {
     "prune_max": 20,
     "partial_names_k": 3,
     "cbd_path": "data/kb/cbd",
+    "affix_clean": False,
+    "label_preprocess": False,
 }
 
 IRRELEVANT = {
@@ -66,6 +68,9 @@ IRRELEVANT = {
     "beta": "algorithm hybrid only",
     "prune_min": "lower bound of adaptive pruning, which needs prune_max",
     "coref_k": "needs coref",
+    "coref_links": "needs coref",
+    "coref_model_path": "needs coref",
+    "coref_threshold": "needs coref",
     "model2_path": "needs second_pass",
     "mw_k": "graph_extra mw, refused",
     "mw_hub_cap": "graph_extra mw, refused",

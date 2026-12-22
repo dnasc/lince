@@ -20,12 +20,13 @@ def _mention_bounds(tab: Table):
 def score_accuracy(tab: Table, score) -> dict:
     """In-KB accuracy of the top-scored candidate per mention; mentions without candidates count wrong."""
     if not len(tab.y):
-        return {"n": tab.n_inkb, "correct": 0, "acc": 0.0}
+        return {"n": tab.n_inkb, "correct": 0, "acc": 0.0, "recall": 0.0}
     starts, ends = _mention_bounds(tab)
-    correct = sum(
-        int(tab.y[lo + int(np.argmax(score[lo:hi]))]) for lo, hi in zip(starts, ends, strict=True)
-    )
-    return {"n": tab.n_inkb, "correct": correct, "acc": correct / max(1, tab.n_inkb)}
+    bounds = list(zip(starts, ends, strict=True))
+    correct = sum(int(tab.y[lo + int(np.argmax(score[lo:hi]))]) for lo, hi in bounds)
+    found = sum(int(tab.y[lo:hi].any()) for lo, hi in bounds)
+    n = max(1, tab.n_inkb)
+    return {"n": tab.n_inkb, "correct": correct, "acc": correct / n, "recall": found / n}
 
 
 def table_accuracy(model, tab: Table, columns) -> dict:

@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from catboost import CatBoostClassifier
 
 from lince.artefacts.cbd import build_cbd
 from lince.core.settings import Settings
@@ -37,6 +38,7 @@ from lince.features.registry import (
     feature_columns,
 )
 from lince.index.candidates import Candidates
+from lince.index.coref import CAT_FEATURES
 from lince.kb.store import KnowledgeBase
 from lince.project.builder import build_project
 from lince.project.training import build_prior
@@ -308,6 +310,34 @@ def cbd_digest(fx: Fixture) -> str:
     return cache.sha1_hex(json.dumps(parts, sort_keys=True))[:16]
 
 
+def coref_model_tables(fx: Fixture) -> dict[str, Table]:
+    """The ``bfs`` table with links from a pair model fitted to the token-suffix feature."""
+    path = fx.root / "pair.cbm"
+    if not path.exists():
+        rng = np.random.default_rng(0)
+        x = [
+            [*rng.integers(1, 4, 2), *rng.random(6), "PER", "LOC", *rng.random(7)]
+            for _ in range(80)
+        ]
+        model = CatBoostClassifier(
+            iterations=10, verbose=False, thread_count=1, cat_features=list(CAT_FEATURES)
+        )
+        model.fit(x, [int(r[3] > 0.5) for r in x])
+        model.save_model(str(path))
+    store = FeatureStore(
+        fx.kb, root=fx.root / "cache", corpus_root=str(fx.root), log=lambda *_: None
+    )
+    s = dataclasses.replace(
+        fx.full,
+        prune_model_path=None,
+        heuristic_expansion=False,
+        coref_links="model",
+        coref_model_path=str(path),
+        coref_threshold=0.0,
+    )
+    return {"bfs": store.table(s, fx.corpus, cache=False)}
+
+
 def _canon(x: np.ndarray) -> list:
     return (np.round(np.asarray(x, dtype=np.float64), 6) + 0.0).tolist()
 
@@ -432,7 +462,8 @@ def test_fixture_exercises_every_feature_column(fx):
     """A column the fixture leaves constant is a change the golden digest cannot see."""
     tabs, second = extract(fx)
     varied = {c for i, c in enumerate(SECOND_COLUMNS) if np.ptp(second[:, i]) > 0}
-    for t in [*tabs.values(), *stage1_tables(fx).values(), *cbd_tables(fx).values()]:
+    extra = [*stage1_tables(fx).values(), *cbd_tables(fx).values()]
+    for t in [*tabs.values(), *extra, *coref_model_tables(fx).values()]:
         varied |= {c for i, c in enumerate(t.columns) if np.ptp(t.X[:, i]) > 0}
     assert {c for g in LEAVES.values() for c in g.columns} - varied == set()
     assert len(tabs["fast_pruned"].y) < len(tabs["bfs"].y)  # pruning dropped candidates

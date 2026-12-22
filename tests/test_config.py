@@ -203,6 +203,13 @@ def test_settings_overrides_keep_the_value_given():
 
 
 DRY_RUN = {
+    "coref_spike": """\
+base: 52 features, extraction group 14622b70c4
+none: 52 features, extraction group bc6611b2ee
+tokens: 58 features, extraction group 0f799d8bbb
+model: 59 features, extraction group 0e41c3102e
+base_model: 59 features, extraction group 420f1862af
+""",
     **dict.fromkeys(
         ("prior_none", "prior_wiki"),
         """\
@@ -303,6 +310,9 @@ def test_repo_experiments_dry_run_and_run_identity_are_pinned(path, tmp_path, ca
     raw["base"]["card"] = str(CARD)
     raw["catboost"] = {**raw["catboost"], "learning_rate": 1}  # an int must stay an int
     raw["variants"] = [*raw["variants"], {"name": "lr_int", "catboost": {"learning_rate": 2}}]
+    for v in raw["variants"]:  # a fitted artefact of the run, not in the repo: pin its path only
+        if isinstance(v, dict) and v.get("settings", {}).get("coref_model_path"):
+            v["settings"]["coref_model_path"] = "absent/pair.cbm"
     f = tmp_path / path.name
     f.write_text(yaml.safe_dump(raw))
     main(["experiment", str(f), "--dry-run"])
@@ -331,7 +341,7 @@ def test_default_settings_are_pinned():
     settings = dataclasses.asdict(Settings())
     assert (settings.pop("prune_min"), settings.pop("prune_max")) == (5, None)
     # left out of the feature-cache key while off (features.cache.extraction_settings)
-    assert (settings.pop("acronym"), settings.pop("stem_fallback")) == (False, False)
+    assert {k: settings.pop(k) for k in featcache.LATE_FIELDS} == featcache.LATE_FIELDS
     # a sliceable group: not in the feature-cache key at all (features.cache.SLICE_FIELDS)
     assert settings.pop("cbd_path") is None
     blob = json.dumps(settings, sort_keys=True).encode()

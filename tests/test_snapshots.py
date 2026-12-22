@@ -834,6 +834,7 @@ def test_features_export(tmp_path, capsys):
             "cbd_bm25",
             "cbd_rank",
             "cbd_gap",
+            "coref_p",
             "s1",
             "s1_gap",
             "p1",
@@ -887,6 +888,7 @@ def test_features_export(tmp_path, capsys):
             "tc",
             "stage1",
             "cbd",
+            "coref_model",
             "second_pass",
         ]
     )
@@ -902,6 +904,7 @@ def test_features_export(tmp_path, capsys):
                 "mention",
                 "dense",
                 "coref",
+                "coref_model",
                 "team",
                 "types",
                 "doc_context",
@@ -1117,6 +1120,15 @@ def test_features_export(tmp_path, capsys):
                 "needs": [],
                 "doc": "second-pass features (stage 'second')",
             },
+            "coref_model": {
+                "columns": ["coref_p"],
+                "stage": "full",
+                "setting": "coref_model_path",
+                "graph_extra_key": None,
+                "artefact": None,
+                "needs": ["coref"],
+                "doc": "pairwise coreference link probability (coref_model_path)",
+            },
             "stage1": {
                 "columns": ["stage1_score", "stage1_gap"],
                 "stage": "full",
@@ -1204,6 +1216,7 @@ def test_model_card_accepts_a_matching_card(tmp_path):
     assert sorted(card["settings"]) == snapshot(
         [
             "acronym",
+            "affix_clean",
             "algorithm",
             "beta",
             "cbd_path",
@@ -1211,6 +1224,9 @@ def test_model_card_accepts_a_matching_card(tmp_path):
             "context_chars",
             "coref",
             "coref_k",
+            "coref_links",
+            "coref_model_path",
+            "coref_threshold",
             "dense_gate",
             "dense_k",
             "dense_path",
@@ -1226,6 +1242,7 @@ def test_model_card_accepts_a_matching_card(tmp_path):
             "heuristic_expansion",
             "hits_iterations",
             "kge_path",
+            "label_preprocess",
             "max_depth",
             "max_out_degree",
             "model2_path",
