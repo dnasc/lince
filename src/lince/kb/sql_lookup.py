@@ -13,13 +13,9 @@ from lince.kb.schema import TOKENS_SQL, TYPE_NONE, TYPE_OTHER, TYPE_WHITE
 def search_exact(
     con: duckdb.DuckDBPyConnection, queries: Sequence[str], kind: int
 ) -> list[list[tuple[int, str]]]:
-    """Labels whose normalised key equals the query's key (an index lookup).
-
-    AGDISTIS accepts an ``rdfs:label`` candidate only when the trigram
-    similarity is 1.0, i.e. the preprocessed strings are identical. Equal
-    preprocessed strings imply equal keys, so this returns a superset of
-    what Java can accept, without Lucene's top-100 cut on a token query.
-    """
+    """Labels whose normalised key equals the query's key (an index lookup), ordered by entity
+    and label. The exact pass accepts a subset of these, so the key may be looser than the
+    acceptance test."""
     keys = [sql_key(q) for q in queries]
     out: list[list[tuple[int, str]]] = [[] for _ in queries]
     wanted = sorted({k for k in keys if k})
@@ -76,7 +72,7 @@ def search_tokens(
     limit: int = 2000,
     length_window: float | None = None,
 ) -> list[list[tuple[int, str]]]:
-    """Lucene's conjunctive label query: labels containing every query token.
+    """Conjunctive label query: labels containing every query token.
 
     Reads only the posting list of the query's rarest token (an index
     lookup), then checks the remaining tokens on those labels.
@@ -150,7 +146,7 @@ def entity_facts(
     out = {}
     for i in ids:
         r = redirects.get(i, [])
-        # Java follows a redirect only when there is exactly one
+        # an entity with several redirects stays itself: none of them is the target
         out[i] = (r[0] if len(r) == 1 else i, i in disamb, tflag.get(i, TYPE_NONE))
     return out
 

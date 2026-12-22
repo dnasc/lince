@@ -81,7 +81,6 @@ def strings(request):
 
 def test_text_functions_match_python(strings):
     for s in strings:
-        assert core.tokens(s) == T.tokens(s), s
         assert core.preprocess(s) == T.preprocess(s), s
         assert core.clean_corporation_affix(s) == T.clean_corporation_affix(s), s
 
@@ -90,7 +89,7 @@ def test_ngram_similarity_matches_python(strings):
     rnd = random.Random(0)
     for _ in range(3000):
         a, b = rnd.choice(strings), rnd.choice(strings)
-        assert core.ngram_similarity(a, b) == T.ngram_similarity.__wrapped__(a, b), (a, b)
+        assert core.ngram_similarity(a, b) == T.ngram_similarity(a, b), (a, b)
     assert core.ngram_similarity("", "") == 1.0 and core.ngram_similarity("", "a") == 0.0
 
 

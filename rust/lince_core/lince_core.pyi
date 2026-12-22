@@ -25,7 +25,6 @@ __all__ = [
     "profile_enable",
     "profile_take",
     "set_opts",
-    "tokens",
 ]
 
 @typing.final
@@ -143,7 +142,7 @@ def h2f_selftest() -> builtins.int:
 
 def heuristic_expansion(seen: list, label: builtins.str) -> builtins.str:
     r"""
-    Mutates `seen` in place like the Python version.
+    Appends to `seen` like the Python version.
     """
 
 def ngram_similarity(source: builtins.str, target: builtins.str, n: builtins.int = ...) -> builtins.float: ...
@@ -170,5 +169,3 @@ def set_opts(prefix_encode: typing.Optional[builtins.bool] = None, block_gbdt: t
     Switch fast paths on/off (None keeps the current value): prefix_encode, block_gbdt, prune_skip,
     prune_early_exit, cache, accelerate, skip_groups.
     """
-
-def tokens(text: builtins.str) -> builtins.list[builtins.str]: ...

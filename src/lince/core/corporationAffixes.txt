@@ -1,8 +1,0 @@
- corp
- Corp
- ltd
- Ltd
- inc
- Inc
- co
- Co

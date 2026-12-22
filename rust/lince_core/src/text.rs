@@ -1,23 +1,12 @@
-//! Rust ports of lince.core.text and of the DuckDB normalisations/hash used to build the index.
+//! The DuckDB normalisations and hash used to build the index, and the label normalisation and
+//! string similarity of `lince.core.text`. The latter are being reimplemented from a behaviour
+//! specification (#271): the functions that panic with `unimplemented!` are the ones to write.
 use numpy::{IntoPyArray, PyArray1};
 use pyo3::prelude::*;
 use pyo3::types::PyList;
-use std::sync::OnceLock;
 use unicode_general_category::{get_general_category as gc, GeneralCategory as G};
-use unicode_normalization::char::canonical_combining_class;
 use unicode_normalization::UnicodeNormalization;
 
-const AFFIXES_RAW: &str = include_str!("../../../src/lince/core/corporationAffixes.txt");
-
-// ---- Python str semantics -------------------------------------------------------------
-
-fn is_py_space(c: char) -> bool {
-    matches!(c, '\t'..='\r' | '\x1c'..='\x1f' | ' ' | '\u{85}' | '\u{a0}' | '\u{1680}'
-        | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}')
-}
-fn py_strip(s: &str) -> &str {
-    s.trim_matches(is_py_space)
-}
 fn is_letter(c: char) -> bool {
     matches!(
         gc(c),
@@ -31,135 +20,17 @@ fn is_letter(c: char) -> bool {
 fn is_number(c: char) -> bool {
     matches!(gc(c), G::DecimalNumber | G::LetterNumber | G::OtherNumber)
 }
-/// Python `[^\W\d_]`: alphanumeric, not a decimal digit, not '_' (so letters plus Nl/No).
-fn is_py_letter_run_char(c: char) -> bool {
-    is_letter(c) || matches!(gc(c), G::LetterNumber | G::OtherNumber)
+
+pub fn preprocess_impl(_label: &str) -> String {
+    unimplemented!("#271: reimplement from the specification")
 }
 
-pub fn py_tokens(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let flush = |cur: &mut String, out: &mut Vec<String>| {
-        if !cur.is_empty() {
-            let lower = cur.to_lowercase();
-            let folded: String = lower
-                .nfkd()
-                .filter(|&c| canonical_combining_class(c) == 0)
-                .collect();
-            if !folded.is_empty() {
-                out.push(folded);
-            }
-            cur.clear();
-        }
-    };
-    for c in text.chars() {
-        if is_py_letter_run_char(c) {
-            cur.push(c);
-        } else {
-            flush(&mut cur, &mut out);
-        }
-    }
-    flush(&mut cur, &mut out);
-    out
+pub fn ngram_impl(_source: &str, _target: &str, _n: usize) -> f64 {
+    unimplemented!("#271: reimplement from the specification")
 }
 
-pub fn preprocess_impl(label: &str) -> String {
-    let mut l: String = py_strip(label)
-        .chars()
-        .filter(|c| !matches!(c, '#' | ',' | '.'))
-        .collect();
-    l = l.replace(['_', '-'], " ");
-    let n = l.chars().count();
-    if n > 4 && l == l.to_uppercase() {
-        l = cap_first_lower_rest(&l);
-    }
-    if l.chars().count() > 4 && l == l.to_lowercase() {
-        let mut it = l.chars();
-        let f = it.next().unwrap();
-        l = f.to_uppercase().chain(it).collect();
-    }
-    if !l.contains(' ') {
-        let mut o = String::with_capacity(l.len() + 4);
-        let mut prev_lower = false;
-        for c in l.chars() {
-            if prev_lower && c.is_ascii_uppercase() {
-                o.push(' ');
-            }
-            prev_lower = c.is_ascii_lowercase();
-            o.push(c);
-        }
-        l = py_strip(&o).to_string();
-    }
-    l
-}
-
-fn cap_first_lower_rest(l: &str) -> String {
-    let mut it = l.chars();
-    let f = it.next().unwrap();
-    let rest: String = it.collect();
-    let mut s: String = f.to_uppercase().collect();
-    s.push_str(&rest.to_lowercase());
-    s
-}
-
-pub fn ngram_impl(source: &str, target: &str, n: usize) -> f64 {
-    let s: Vec<char> = source.chars().collect();
-    let t: Vec<char> = target.chars().collect();
-    let (sl, tl) = (s.len(), t.len());
-    if sl == 0 || tl == 0 {
-        return if sl == tl { 1.0 } else { 0.0 };
-    }
-    if sl < n || tl < n {
-        let cost = (0..sl.min(tl)).filter(|&i| s[i] == t[i]).count();
-        return cost as f64 / sl.max(tl) as f64;
-    }
-    let mut sa = vec!['\0'; n - 1];
-    sa.extend_from_slice(&s);
-    let mut p: Vec<f64> = (0..=sl).map(|i| i as f64).collect();
-    let mut d = vec![0.0f64; sl + 1];
-    let mut tj = vec!['\0'; n];
-    for j in 1..=tl {
-        if j < n {
-            for k in 0..n - j {
-                tj[k] = '\0';
-            }
-            tj[n - j..].copy_from_slice(&t[..j]);
-        } else {
-            tj.copy_from_slice(&t[j - n..j]);
-        }
-        d[0] = j as f64;
-        for i in 1..=sl {
-            let mut cost = 0i64;
-            let mut tn = n as i64;
-            for ni in 0..n {
-                let a = sa[i - 1 + ni];
-                if a != tj[ni] {
-                    cost += 1;
-                } else if a == '\0' {
-                    tn -= 1;
-                }
-            }
-            let ec = cost as f64 / tn as f64;
-            d[i] = (d[i - 1] + 1.0).min(p[i] + 1.0).min(p[i - 1] + ec);
-        }
-        std::mem::swap(&mut p, &mut d);
-    }
-    1.0 - p[sl] / tl.max(sl) as f64
-}
-
-fn affixes() -> &'static Vec<&'static str> {
-    static A: OnceLock<Vec<&'static str>> = OnceLock::new();
-    A.get_or_init(|| AFFIXES_RAW.split('\n').filter(|l| !l.is_empty()).collect())
-}
-
-pub fn clean_affix_impl(label: &str) -> String {
-    let mut l = label;
-    for a in affixes() {
-        if l.ends_with(a) {
-            l = &l[..l.rfind(a).unwrap()];
-        }
-    }
-    py_strip(l).to_string()
+pub fn clean_affix_impl(_label: &str) -> String {
+    unimplemented!("#271: reimplement from the specification")
 }
 
 // ---- DuckDB ---------------------------------------------------------------------------
@@ -226,14 +97,8 @@ pub fn duck_hash_bytes(b: &[u8]) -> u64 {
     }
     murmur64(h)
 }
-
 // ---- Python API -----------------------------------------------------------------------
 
-#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
-#[pyfunction]
-fn tokens(text: &str) -> Vec<String> {
-    py_tokens(text)
-}
 #[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 fn preprocess(label: &str) -> String {
@@ -250,29 +115,12 @@ fn ngram_similarity(source: &str, target: &str, n: usize) -> f64 {
 fn clean_corporation_affix(label: &str) -> String {
     clean_affix_impl(label)
 }
-/// Mutates `seen` in place like the Python version.
+/// Appends to `seen` like the Python version.
 #[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 fn heuristic_expansion(seen: &Bound<'_, PyList>, label: &str) -> PyResult<String> {
-    let seen_v: Vec<String> = seen.extract()?;
-    let mut best: Option<&String> = None;
-    for k in &seen_v {
-        if k.contains(label)
-            && k != label
-            && best.is_none_or(|b| k.chars().count() < b.chars().count())
-        {
-            best = Some(k);
-        }
-    }
-    match best {
-        Some(b) => Ok(b.clone()),
-        None => {
-            if !seen_v.iter().any(|k| k == label) {
-                seen.append(label)?;
-            }
-            Ok(label.to_string())
-        }
-    }
+    let _ = (seen, label);
+    unimplemented!("#271: reimplement from the specification")
 }
 #[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -300,7 +148,6 @@ fn duck_hash_many<'py>(py: Python<'py>, xs: Vec<String>) -> Bound<'py, PyArray1<
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(tokens, m)?)?;
     m.add_function(wrap_pyfunction!(preprocess, m)?)?;
     m.add_function(wrap_pyfunction!(ngram_similarity, m)?)?;
     m.add_function(wrap_pyfunction!(clean_corporation_affix, m)?)?;

@@ -1,4 +1,4 @@
-"""Candidate generation (``CandidateUtil``): exact and fuzzy label search, prior, partial names,
+"""Candidate generation: exact and fuzzy label search, prior, partial names,
 dense retrieval and in-document coreference."""
 
 from __future__ import annotations
@@ -12,13 +12,6 @@ import numpy as np
 
 from lince.core.document import Document, Mention
 from lince.core.settings import Settings
-from lince.core.stem import stem_label
-from lince.core.text import (
-    clean_corporation_affix,
-    heuristic_expansion,
-    ngram_similarity,
-    preprocess,
-)
 from lince.index.coref import load_pair_model, model_links, token_links
 from lince.index.dense import DenseIndex
 from lince.kb.store import LABEL, TYPE_OTHER, KnowledgeBase
@@ -65,9 +58,7 @@ class Candidates:
     def generate(self, doc: Document) -> tuple[PerMention, list[int], Priors]:
         """Per mention, accepted candidate ids; all ids in insertion order; p(e|m) per (mention, id)."""
         s = self.s
-        order = sorted(
-            range(len(doc.mentions)), key=lambda i: len(doc.mentions[i].surface), reverse=True
-        )  # longest first
+        order = self._processing_order(doc)
         labels = self._labels(doc, order)
         per_mention: dict[int, list[int]] = {i: [] for i in range(len(doc.mentions))}
         self.tl.meta = {}  # per (mention, entity): source flags, string sim
@@ -83,41 +74,20 @@ class Candidates:
         if s.coref:
             self._add_coref(doc, per_mention, priors)
 
-        # Java visits mentions longest first, so candidate insertion follows that order
-        all_ids: list[int] = []
-        for i in order:
-            for e in per_mention[i]:
-                if e not in all_ids:
-                    all_ids.append(e)
+        all_ids = self._all_ids(order, per_mention)
         return [per_mention[i] for i in range(len(doc.mentions))], all_ids, priors
 
+    def _processing_order(self, doc: Document) -> list[int]:
+        raise NotImplementedError("#271: reimplement from the specification")
+
+    def _all_ids(self, order: list[int], per_mention: dict[int, list[int]]) -> list[int]:
+        raise NotImplementedError("#271: reimplement from the specification")
+
     def _labels(self, doc: Document, order: list[int]) -> dict[int, str]:
-        seen: list[str] = []
-        labels: dict[int, str] = {}
-        for i in order:
-            m = doc.mentions[i]
-            label = doc.text[m.start : m.end]
-            if self.s.heuristic_expansion:
-                label = heuristic_expansion(seen, label)
-            if self.s.affix_clean:
-                label = clean_corporation_affix(label)
-            labels[i] = preprocess(label) if self.s.label_preprocess else label.strip()
-        return labels
+        raise NotImplementedError("#271: reimplement from the specification")
 
     def _add_labels(self, labels: dict[int, str], per_mention: dict[int, list[int]]) -> None:
-        s = self.s
-        pending = dict(labels)
-        if s.acronym:
-            acr = {i: lab for i, lab in pending.items() if is_acronym(lab)}
-            if acr:
-                self._accept(self._search_acronyms(acr), True, pending, per_mention)
-        # main label (exact) first; surface forms (fuzzy) only for mentions with nothing added
-        for kind, exact in ((LABEL, True), (s.fuzzy_kind, False)):
-            if not pending:
-                break
-            self._accept(
-                self._search_with_fallbacks(pending, kind, exact), exact, pending, per_mention
-            )
+        raise NotImplementedError("#271: reimplement from the specification")
 
     def _accept(
         self,
@@ -126,49 +96,10 @@ class Candidates:
         pending: dict[int, str],
         per_mention: dict[int, list[int]],
     ) -> None:
-        s = self.s
-        facts = self.kb.entity_facts(e for cands in found.values() for e, _, _ in cands)
-        redirect_facts = self.kb.entity_facts(f[0] for f in facts.values())
-        for i, cands in found.items():
-            added = False
-            for e, cand_label, query_label in cands:
-                cand = preprocess(cand_label) if s.label_preprocess else cand_label
-                sim = ngram_similarity(cand, query_label)
-                if exact and sim < 1.0:
-                    continue  # rdfs:label must match exactly
-                if not exact and sim < s.threshold_trigram:
-                    continue
-                target = facts[e][0]
-                _, is_disamb, tflag = redirect_facts.get(target, facts[e])
-                if is_disamb:
-                    continue
-                if not s.common_entities and tflag == TYPE_OTHER:
-                    continue
-                if target not in per_mention[i]:
-                    per_mention[i].append(target)
-                m = self.tl.meta.setdefault((i, target), {})
-                m["exact" if exact else "fuzzy"] = 1
-                m["sim"] = max(m.get("sim", -1.0), sim)
-                added = True
-            if added:
-                pending.pop(i, None)
+        raise NotImplementedError("#271: reimplement from the specification")
 
     def _search_acronyms(self, labels: dict[int, str]) -> dict[int, list[tuple[int, str, str]]]:
-        """Entities with an all-caps alias equal to the mention (MAG's ``searchbyAcronym``).
-
-        DEPARTURE: MAG reads ``dbp:acronym`` and then searches ``rdfs:label`` for the expansion;
-        Lince KBs have no acronym property, so an all-caps alias of the fuzzy kind (Wikidata short
-        names and aliases, DBpedia redirects) stands for it and names the entity directly.
-        """
-        kind = self.s.fuzzy_kind
-        idx = list(labels)
-
-        def search(ls: list[str]) -> list[list[tuple[int, str]]]:
-            hits = self.kb.search_exact(ls, kind)
-            return self._cap([[r for r in rows if _all_caps(r[1])] for rows in hits])
-
-        res = self._cached(f"acronym:{kind}", [labels[i] for i in idx], search)
-        return {i: [(e, lab, labels[i]) for e, lab in r] for i, r in zip(idx, res, strict=True)}
+        raise NotImplementedError("#271: reimplement from the specification")
 
     def _add_dense_context(
         self,
@@ -353,78 +284,21 @@ class Candidates:
         return out
 
     def _search(self, labels: list[str], kind: int, exact: bool) -> list[list[tuple[int, str]]]:
-        return self._cached(
-            f"search:{kind}:{exact}", labels, lambda ls: self._search_uncached(ls, kind, exact)
-        )
+        raise NotImplementedError("#271: reimplement from the specification")
 
     def _search_uncached(
         self, labels: list[str], kind: int, exact: bool
     ) -> list[list[tuple[int, str]]]:
-        if exact:
-            res = self.kb.search_exact(labels, kind)
-        else:
-            # sim >= threshold bounds the length ratio; 2x the slack keeps it a safe superset
-            res = self.kb.search_tokens(
-                labels, kind, length_window=2 * (1 - self.s.threshold_trigram)
-            )
-        return self._cap(res)
+        raise NotImplementedError("#271: reimplement from the specification")
 
     def _cap(self, res: list[list[tuple[int, str]]]) -> list[list[tuple[int, str]]]:
-        # Cap per mention like Lucene's top-100, but by popularity (in-degree) instead of
-        # index order: with alias-rich KBs ("John" has thousands of exact matches) the
-        # arbitrary cut decided recall.
-        deg = self.kb.in_degree()
-        lim = self.s.search_limit
-        out = []
-        for r in res:
-            if len(r) > lim:
-                r = sorted(r, key=lambda x: -deg[x[0]])[:lim]
-            out.append(r)
-        return out
+        raise NotImplementedError("#271: reimplement from the specification")
 
     def _search_with_fallbacks(
         self, labels: dict[int, str], kind: int, exact: bool
     ) -> dict[int, list[tuple[int, str, str]]]:
-        """Search; for empty results retry without "'s" / trailing "s", then (``stem_fallback``)
-        with the stemmed label (Java order).
-
-        The stemmed search is filtered against the label before stemming, as in Java, so it only
-        adds candidates whose label is close to the mention itself.
-        """
-        idx = list(labels)
-        res = self._search([labels[i] for i in idx], kind, exact)
-        out = {i: [(e, lab, labels[i]) for e, lab in r] for i, r in zip(idx, res, strict=True)}
-        current = dict(labels)
-        retry = {}
-        for i in idx:
-            if out[i]:
-                continue
-            lab = labels[i]
-            if lab.endswith("'s"):
-                retry[i] = lab[: lab.rfind("'s")]
-            elif lab.endswith("s"):
-                retry[i] = lab[: lab.rfind("s")]
-        if retry:
-            current.update(retry)
-            ridx = list(retry)
-            res = self._search([retry[i] for i in ridx], kind, exact)
-            for i, r in zip(ridx, res, strict=True):
-                out[i] = [(e, lab, retry[i]) for e, lab in r]
-        if self.s.stem_fallback:
-            stems = {i: stem_label(current[i]) for i in idx if not out[i]}
-            stems = {i: st for i, st in stems.items() if st}
-            if stems:
-                sidx = list(stems)
-                res = self._search([stems[i] for i in sidx], kind, exact)
-                for i, r in zip(sidx, res, strict=True):
-                    out[i] = [(e, lab, current[i]) for e, lab in r]
-        return out
+        raise NotImplementedError("#271: reimplement from the specification")
 
 
 def is_acronym(label: str) -> bool:
-    """MAG's acronym test on the preprocessed label: all caps, at most 4 characters."""
-    return len(label) <= 4 and _all_caps(label)
-
-
-def _all_caps(text: str) -> bool:
-    return text == text.upper() and any(c.isalpha() for c in text)
+    raise NotImplementedError("#271: reimplement from the specification")

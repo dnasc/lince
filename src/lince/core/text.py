@@ -1,40 +1,18 @@
-"""Label normalisation and string similarity, ported from AGDISTIS.
+"""Label normalisation, string similarity and the DuckDB-side key normalisation.
 
-Each function names the Java code it reproduces, so behaviour can be checked
-line by line. Deliberate departures are marked ``DEPARTURE``.
+The mention and label normalisation is being reimplemented from a behaviour specification (#271):
+the functions that raise ``NotImplementedError`` are the ones to write.
 """
 
 from __future__ import annotations
 
-import re
 import unicodedata
 from collections.abc import Iterable
-from functools import lru_cache
-from importlib import resources
 from pathlib import Path
-
-_CAMEL = re.compile(r"(?<=[a-z])([A-Z])")
-_LETTERS = re.compile(r"[^\W\d_]+", re.UNICODE)
 
 
 def preprocess(label: str) -> str:
-    """``util/PreprocessingNLP.Preprocessing``.
-
-    DEPARTURE: ``Word2num`` (English number words to digits) is skipped. The
-    Java parser returns the label unchanged unless it is made only of number
-    words, which named-entity mentions almost never are.
-    """
-    label = label.strip()
-    for ch in "#,.":
-        label = label.replace(ch, "")
-    label = label.replace("_", " ").replace("-", " ")
-    if label == label.upper() and len(label) > 4:
-        label = label[:1].upper() + label[1:].lower()
-    if label == label.lower() and len(label) > 4:
-        label = label[:1].upper() + label[1:]
-    if " " not in label:
-        label = _CAMEL.sub(r" \1", label).strip()
-    return label
+    raise NotImplementedError("#271: reimplement from the specification")
 
 
 # ----- DuckDB-side normalisation (what built the index and the prior table) -------------------
@@ -84,115 +62,20 @@ def sql_tokens(text: str) -> list[str]:
     return out
 
 
-def tokens(text: str) -> list[str]:
-    """Lucene 4.4 ``LowerCaseTokenizer`` + ``ASCIIFoldingFilter`` (``util/LiteralAnalyzer``).
-
-    Tokens are maximal runs of letters, lower-cased and folded to ASCII. Digits
-    and punctuation split tokens and are dropped, as in Lucene.
-    """
-    out = []
-    for tok in _LETTERS.findall(text):
-        folded = unicodedata.normalize("NFKD", tok.lower())
-        folded = "".join(c for c in folded if not unicodedata.combining(c))
-        if folded:
-            out.append(folded)
-    return out
-
-
-@lru_cache(maxsize=200_000)
 def ngram_similarity(source: str, target: str, n: int = 3) -> float:
-    """Lucene ``spell.NGramDistance(n).getDistance`` (Kondrak's n-gram edit similarity).
-
-    Returns 1.0 for identical strings and values towards 0.0 as they diverge.
-    AGDISTIS uses n = 3 (``ngramDistance`` in agdistis.properties).
-    """
-    sl, tl = len(source), len(target)
-    if sl == 0 or tl == 0:
-        return 1.0 if sl == tl else 0.0
-    if sl < n or tl < n:
-        cost = sum(1 for i in range(min(sl, tl)) if source[i] == target[i])
-        return cost / max(sl, tl)
-
-    pad = "\0" * (n - 1)
-    sa = pad + source
-    p = [float(i) for i in range(sl + 1)]
-    d = [0.0] * (sl + 1)
-    for j in range(1, tl + 1):
-        t_j = "\x00" * (n - j) + target[:j] if j < n else target[j - n : j]
-        d[0] = float(j)
-        for i in range(1, sl + 1):
-            cost = 0
-            tn = n
-            for ni in range(n):
-                a = sa[i - 1 + ni]
-                if a != t_j[ni]:
-                    cost += 1
-                elif a == "\0":
-                    tn -= 1
-            ec = cost / tn
-            d[i] = min(d[i - 1] + 1, p[i] + 1, p[i - 1] + ec)
-        p, d = d, p
-    return 1.0 - p[sl] / max(tl, sl)
-
-
-@lru_cache(maxsize=1)
-def corporation_affixes() -> tuple[str, ...]:
-    raw = resources.files("lince.core").joinpath("corporationAffixes.txt").read_text()
-    return tuple(line for line in raw.split("\n") if line)
+    raise NotImplementedError("#271: reimplement from the specification")
 
 
 def clean_corporation_affix(label: str) -> str:
-    """``algorithm/CorporationAffixCleaner.cleanLabelsfromCorporationIdentifier``.
-
-    The Java code iterates a ``HashSet``, so the affix order is arbitrary; the
-    file order is used here. The result is the same unless two affixes stack.
-    """
-    for affix in corporation_affixes():
-        if label.endswith(affix):
-            label = label[: label.rfind(affix)]
-    return label.strip()
+    raise NotImplementedError("#271: reimplement from the specification")
 
 
-@lru_cache(maxsize=1)
 def domain_whitelist() -> frozenset[str]:
-    raw = resources.files("lince.core").joinpath("whiteList.txt").read_text()
-    return frozenset(line.strip() for line in raw.split("\n") if line.strip())
+    raise NotImplementedError("#271: reimplement from the specification")
 
 
 def heuristic_expansion(seen: list[str], label: str) -> str:
-    """``CandidateUtil.heuristicExpansion``: "Obama" -> "Barack Obama" when both occur.
-
-    Mentions are visited longest first. A label contained in an earlier, longer
-    label is replaced by the shortest such label; otherwise it is remembered.
-
-    DEPARTURE: Java keeps ``seen`` in a ``HashSet`` and its tie-break depends on
-    iteration order and on reference equality (``tmp != label``). Here ``seen``
-    keeps insertion order and the shortest containing label wins, which is the
-    stated intent of the Java comment ("take the shortest possible expansion").
-    """
-    best: str | None = None
-    for key in seen:
-        if label in key and key != label and (best is None or len(key) < len(best)):
-            best = key
-    if best is None:
-        if label not in seen:
-            seen.append(label)
-        return label
-    return best
-
-
-def label_variants(label: str) -> list[str]:
-    """The label forms AGDISTIS may query for one mention, in query order.
-
-    Used to build KB subsets that contain every label the algorithm can look up.
-    """
-    base = preprocess(clean_corporation_affix(label))
-    out = [base]
-    if base.endswith("'s"):
-        out.append(base[: base.rfind("'s")])
-    elif base.endswith("s"):
-        out.append(base[: base.rfind("s")])
-    return out
+    raise NotImplementedError("#271: reimplement from the specification")
 
 
 def sql_str(value: object) -> str:
