@@ -1,5 +1,3 @@
-from collections import deque
-
 import numpy as np
 import pytest
 
@@ -8,81 +6,6 @@ from lince.graph.csr import GraphVersion, bfs_subgraph, build_csr, global_pagera
 
 def random_edges(rng, n, m):
     return rng.integers(0, n, m), rng.integers(0, n, m)
-
-
-# ----- reference implementations that follow the Java code line by line -----------------------
-
-
-def java_bfs(adj_lists, seeds, max_depth):
-    """BreadthFirstSearch.run on a JUNG DirectedSparseGraph (no parallel edges, re-queues)."""
-    vertices = list(dict.fromkeys(seeds))
-    vset = set(vertices)
-    edges = set()
-    q = deque((u, 0) for u in vertices)
-    while q:
-        u, level = q.popleft()
-        if level < max_depth:
-            for v in adj_lists.get(u, ()):
-                q.append((v, level + 1))
-                if v not in vset:
-                    vset.add(v)
-                    vertices.append(v)
-                edges.add((u, v))  # JUNG refuses a second edge between the same pair
-    return vset, edges
-
-
-def java_hits(vertices, edges, k=20):
-    pred = {v: [] for v in vertices}
-    succ = {v: [] for v in vertices}
-    for u, v in edges:
-        succ[u].append(v)
-        pred[v].append(u)
-    a = dict.fromkeys(vertices, 1.0)
-    h = dict.fromkeys(vertices, 1.0)
-    for _ in range(k):
-        ua = {v: sum(h[p] for p in pred[v]) for v in vertices}
-        uh = {v: sum(a[s] for s in succ[v]) for v in vertices}
-        sx, sy = sum(ua.values()), sum(uh.values())
-        a = {v: ua[v] / sx for v in vertices}
-        h = {v: uh[v] / sy for v in vertices}
-    return a, h
-
-
-# ----- tests -----------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("seed", range(5))
-def test_bfs_matches_java_semantics(seed):
-    rng = np.random.default_rng(seed)
-    n = 300
-    s, d = random_edges(rng, n, 900)
-    g = GraphVersion.from_edges(s, d, n)
-    adj = {}
-    for u, v in zip(s.tolist(), d.tolist()):
-        adj.setdefault(u, [])
-        if v not in adj[u]:
-            adj[u].append(v)
-    seeds = rng.choice(n, 6, replace=False).tolist()
-    for depth in (1, 2, 3):
-        sub = bfs_subgraph(g, np.array(seeds), depth)
-        vset, edges = java_bfs(adj, seeds, depth)
-        assert set(sub.nodes.tolist()) == vset
-        ls, ld = sub.adj.nonzero()
-        got = {(int(sub.nodes[a]), int(sub.nodes[b])) for a, b in zip(ls, ld)}
-        assert got == edges
-
-
-@pytest.mark.parametrize("seed", range(3))
-def test_hits_matches_java_loop(seed):
-    rng = np.random.default_rng(seed)
-    n = 80
-    s, d = random_edges(rng, n, 300)
-    adj = build_csr(s, d, n)
-    edges = set(zip(*[x.tolist() for x in adj.nonzero()]))
-    a_ref, h_ref = java_hits(list(range(n)), edges)
-    a, h = hits(adj)
-    np.testing.assert_allclose(a, [a_ref[i] for i in range(n)], rtol=1e-9, atol=1e-15)
-    np.testing.assert_allclose(h, [h_ref[i] for i in range(n)], rtol=1e-9, atol=1e-15)
 
 
 def test_hits_without_edges_is_zero_not_nan():

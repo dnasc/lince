@@ -1,9 +1,5 @@
-"""The AGDISTIS pipeline: candidates -> BFS subgraph -> HITS/PageRank -> argmax per mention.
-
-Mirrors ``NEDAlgo_HITS.run`` and ``CandidateUtil.insertCandidatesIntoText``
-with the default configuration (popularity, context and acronym search off,
-commonEntities off, algorithm=hits, maxDepth=2, threshholdTrigram=0.87,
-heuristicExpansionOn=true).
+"""The linking pipeline: candidates, then the trained ranker or a classic graph ranking, per
+mention.
 
 The stages live in ``candidates``, ``prune``, ``columns`` and ``modelcard``; ``Settings`` in
 ``core.settings``. Their public names stay importable from here.
