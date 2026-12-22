@@ -1,5 +1,6 @@
 """Parity of lince_core.Engine.candidates with Disambiguator._candidates (ranker settings)."""
 
+import dataclasses
 import errno
 import json
 import os
@@ -19,6 +20,7 @@ from lince.engines import rust as rust_glue
 from lince.engines.rust import make_engine, model_json
 from lince.kb.store import LABEL
 from lince.ranking.disambiguate import Disambiguator, Settings
+from tests import marks
 from tests.kb_lock import refuse
 from tests.test_memindex import WORDS, make_kb
 from tests.tolerances import D_TOL, FLOAT_TOL
@@ -54,7 +56,7 @@ def py_meta(d):
 def check(eng, d, doc):
     per, seeds, priors = d._candidates(doc)
     rper, rseeds, rpriors, rmeta, rq = eng.candidates(
-        doc.text, [(m.start, m.end) for m in doc.mentions]
+        doc.text, [(m.start, m.end) for m in doc.mentions], [m.tag for m in doc.mentions]
     )
     assert rper == per
     assert rseeds == seeds
@@ -302,9 +304,12 @@ def test_aida_testb_combo_d_parity(real_kb, accelerate):
         rc.set_opts(accelerate=True)
 
 
-def combo_d_parity(real_kb, model: str = COMBO_D) -> tuple[dict, dict, int]:
+def combo_d_parity(
+    real_kb, model: str = COMBO_D, nonzero: dict | None = None
+) -> tuple[dict, dict, int]:
     """Rust == Python on AIDA testb for ``model`` (settings from its card): max |diff| and rows off
-    by more than 1e-9 per column, and the number of rows."""
+    by more than 1e-9 per column, and the number of rows. ``nonzero`` gets the rows per column
+    where Python's value is not 0."""
     import dataclasses
 
     from lince.corpus.aida import read_aida
@@ -339,10 +344,17 @@ def combo_d_parity(real_kb, model: str = COMBO_D) -> tuple[dict, dict, int]:
         context_chars=s.context_chars,
         prune_k=s.prune_k,
         max_out_degree=s.max_out_degree,
+        heuristic_expansion=s.heuristic_expansion,
+        coref=s.coref,
+        coref_k=s.coref_k,
+        coref_links=s.coref_links,
+        coref_threshold=s.coref_threshold,
+        coref_model_path=s.coref_model_path,
     )
     feats = d.feature_names()
     mx = np.zeros(len(feats))
     off = np.zeros(len(feats), dtype=int)
+    nz = np.zeros(len(feats), dtype=int)
     n = rows = 0
     for doc in docs:
         text, ments = annotate_args(doc)
@@ -357,6 +369,7 @@ def combo_d_parity(real_kb, model: str = COMBO_D) -> tuple[dict, dict, int]:
             diff = np.abs(x - dbg["x2"])
             mx = np.maximum(mx, diff.max(0))
             off += (diff > 1e-9).sum(0)
+            nz += (x != 0).sum(0)
             rows += len(pairs)
         res, _ = d.run(doc)
         assert [u for u, _ in eng.annotate_uris(text, ments)] == [r.uri for r in res]
@@ -364,6 +377,8 @@ def combo_d_parity(real_kb, model: str = COMBO_D) -> tuple[dict, dict, int]:
     bad = {f: v for f, v in zip(feats, mx, strict=True) if v > D_TOL.get(f, 1e-9)}
     assert not bad, bad
     assert n > 5000
+    if nonzero is not None:
+        nonzero.update(zip(feats, nz.tolist(), strict=True))
     return dict(zip(feats, mx, strict=True)), dict(zip(feats, off.tolist(), strict=True)), rows
 
 
@@ -389,6 +404,75 @@ def test_aida_testb_stage1_parity(real_kb, tmp_path, prune_k):
     Path(model + ".json").write_text(json.dumps(card | {"features": feats, "settings": settings}))
     _, off, rows = combo_d_parity(real_kb, model)
     assert rows > 30_000 and max(off[c] for c in STAGE1_COLUMNS) <= 10  # a border flip, not a bug
+
+
+def _pair_model(real_kb, docs, path: Path) -> str:
+    """A pair model fitted on ``docs`` (parity needs its scores, not its accuracy)."""
+    from catboost import CatBoostClassifier
+
+    from lince.index.coref import pair_features
+
+    x, y = [], []
+    for doc in docs:
+        top = [r[0][0] if r else -1 for r in real_kb.prior([m.surface for m in doc.mentions], 1)]
+        pairs, f = pair_features(doc.mentions, top)
+        x += f
+        y += [
+            int(bool(doc.mentions[i].gold) and doc.mentions[i].gold == doc.mentions[j].gold)
+            for i, j in pairs
+        ]
+    cb = CatBoostClassifier(iterations=60, depth=4, random_seed=0, verbose=False, thread_count=4)
+    cb.fit(x, y)
+    cb.save_model(str(path))
+    return str(path)
+
+
+@pytest.mark.parametrize("links", ["subset", "tokens", "model"])
+def test_aida_testb_coref_parity(real_kb, tmp_path, links):
+    """Config D with coreference instead of the AGDISTIS rewrite: borrowed candidates, the coref
+    columns and (``model``) the pair model's links and ``coref_p`` match Python. The ranker is
+    fitted on random rows that lean on the coref columns; the prune model gets a card for these
+    settings (its columns do not change)."""
+    from catboost import CatBoost
+
+    from lince.corpus.aida import read_aida
+    from lince.features.registry import COREF_COLUMNS, COREF_MODEL_COLUMNS, feature_columns
+
+    if not Path(COMBO_D + ".json").exists() or not Path(PRUNE).exists():
+        refuse("config D model missing")
+    card = json.loads(Path(COMBO_D + ".json").read_text())
+    extra = [*COREF_COLUMNS, *(COREF_MODEL_COLUMNS if links == "model" else ())]
+    settings = card["settings"] | {
+        "heuristic_expansion": False,
+        "coref": True,
+        "coref_links": links,
+        "prune_model_path": str(tmp_path / "prune.cbm"),
+    }
+    if links == "model":
+        pair = _pair_model(real_kb, read_aida("testb")[:40], tmp_path / "pair.cbm")
+        settings |= {"coref_model_path": pair, "coref_threshold": 0.45}
+    fields = {f.name for f in dataclasses.fields(Settings)}
+    kw: dict[str, Any] = {
+        k: tuple(v) if isinstance(v, list) else v for k, v in settings.items() if k in fields
+    }
+    s = Settings(**kw)
+    feats = list(feature_columns(s))
+    assert set(feats) == {*card["features"], *extra}
+    prune_card = json.loads(Path(PRUNE + ".json").read_text())
+    (tmp_path / "prune.cbm").write_bytes(Path(PRUNE).read_bytes())
+    (tmp_path / "prune.cbm.json").write_text(json.dumps(prune_card | {"settings": settings}))
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(400, len(feats))) * 3
+    cb = CatBoost({"iterations": 20, "depth": 3, "verbose": False, "allow_writing_files": False})
+    lean = [feats.index(c) for c in extra]
+    cb.fit(x, x[:, lean].sum(1) + 0.2 * x[:, 0])
+    model = str(tmp_path / "d_coref.cbm")
+    cb.save_model(model)
+    Path(model + ".json").write_text(json.dumps(card | {"features": feats, "settings": settings}))
+    nz: dict = {}
+    mx, off, rows = combo_d_parity(real_kb, model, nz)
+    assert rows > 30_000 and max(off[c] for c in extra) == 0, (mx, off)
+    assert nz["coref_has"] > 0 and (links != "model" or nz["coref_p"] > 0), nz
 
 
 def test_engine_refuses_unknown_features(real_kb, tmp_path):
@@ -572,7 +656,7 @@ def test_candidates_match_python_through_deltas(tmp_path):
 
     kb, triples, rng = make_kb(tmp_path)
     kb.load_index(cache=None)
-    ve = VersionedEngine(kb, lambda: make_engine(kb, prior_k=30))
+    ve = VersionedEngine(kb, lambda pinned: make_engine(pinned, prior_k=30))
     texts = [
         "Berlin and New York met Saint Louis in Lake City, Paris rivers",
         "Zeta Berlin Hampshire; New Yorks; Nova City River; Saint Zeta; berlin's",
@@ -650,7 +734,7 @@ def _toy_rust(tmp_path, read_only):
     kb = proj.kb(read_only=read_only)
     dis = proj.disambiguator(kb, "fast")
     dis.warm()
-    ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, settings, None))
+    ve = VersionedEngine(kb, lambda pinned: make_rust_engine(proj, pinned, settings, None))
     from tests.test_incremental_refresh import DELTA
 
     (tmp_path / "delta.nt").write_text(DELTA, encoding="utf-8")
@@ -660,7 +744,7 @@ def _toy_rust(tmp_path, read_only):
 def _same_as_python(eng, dis):
     from lince.engines.rust import annotate_args
 
-    docs = [Document.from_annotated(t) for t in REFRESH_TEXTS]
+    docs = [marks.doc(t) for t in REFRESH_TEXTS]
     rust = [
         [(eng.uri(e) if e >= 0 else None, round(s, 6)) for e, s in r]
         for r in eng.annotate_batch([annotate_args(d) for d in docs], 1)
@@ -751,11 +835,11 @@ def test_team_flags_agree_for_entities_added_by_a_delta(tmp_path):
     np.save(team / "flags.npy", flags)
     settings = _team_ranker(proj, proj.settings("fast"), team)
     dis = Disambiguator(kb, settings)
-    ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, settings, None))
+    ve = VersionedEngine(kb, lambda pinned: make_rust_engine(proj, pinned, settings, None))
     res = kb.apply_delta([tmp_path / "delta.nt"], refresher=proj.refresher())
     assert res["refresh"]["mode"] == "incremental"
     assert min(kb.ids([REFRESH_CLUB, REFRESH_ATHLETE]).values()) >= len(flags)
-    docs = [Document.from_annotated(t) for t in REFRESH_TEXTS]
+    docs = [marks.doc(t) for t in REFRESH_TEXTS]
     eng = ve.get()
     rust = [
         [(eng.uri(e) if e >= 0 else None, round(s, 6)) for e, s in r]

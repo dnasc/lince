@@ -190,7 +190,7 @@ def prove_shared(pids: list[int], expected: set[str]) -> list[dict]:
     return rows
 
 
-def measure_levels(url: str, texts: list[str], workers: int, pids: list[int]) -> dict:
+def measure_levels(url: str, texts: list[dict], workers: int, pids: list[int]) -> dict:
     started = {pid: worker_memory(pid)["cpu_s"] for pid in pids}
     warmup = list(itertools.islice(itertools.cycle(texts), WARMUP_PER_WORKER * workers))
     asyncio.run(level(url, warmup, min(workers * 4, 16)))

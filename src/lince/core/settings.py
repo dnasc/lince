@@ -75,6 +75,12 @@ class Settings:
     # ``coref_k`` candidates (by its prior) and the ranker gets COREF_FEATURES.
     coref: bool = False
     coref_k: int = 5
+    # SPIKE (#272): which mention each one borrows from. "subset" is the rule above; "tokens" a
+    # token-suffix rule with a PER guard; "model" a pairwise CatBoost (index/coref.py) at
+    # ``coref_model_path`` whose link probability, above ``coref_threshold``, is column ``coref_p``.
+    coref_links: str = "subset"
+    coref_model_path: str | None = None
+    coref_threshold: float = 0.5
     # IMPROVEMENT: second pass. After the first ranker scored everything, each candidate is
     # re-scored against the current top-1 of the other mentions (SECOND_FEATURES) by ``model2_path``.
     second_pass: bool = False
@@ -113,3 +119,9 @@ class Settings:
             raise ValueError("adaptive pruning requires 1 <= prune_min <= prune_k <= prune_max")
         if self.prune_max is not None and self.coref:
             raise ValueError("adaptive pruning cannot be combined with coreference")
+        if self.coref_links not in ("subset", "tokens", "model"):
+            raise ValueError(f"coref_links: unknown {self.coref_links!r}")
+        if (self.coref_links == "model") != bool(self.coref_model_path) or (
+            self.coref_model_path and not self.coref
+        ):
+            raise ValueError("coref_model_path goes with coref and coref_links 'model'")

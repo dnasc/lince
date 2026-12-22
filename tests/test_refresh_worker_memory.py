@@ -70,7 +70,7 @@ def test_refresh_worker_probe_requires_each_pid_and_exact_version(
                     {
                         "id": "0",
                         "kb_version": returned_version,
-                        "entities": [{"disambiguatedURL": Q42}],
+                        "entities": [{"entity": Q42}],
                     }
                 ],
             },
@@ -153,7 +153,7 @@ def test_concurrent_probe_and_peak_sampler(benchmark, monkeypatch):
             headers={"X-Lince-Bench-Worker": {"a": "1", "b": "2"}[port]},
             json={
                 "kb_version": 3,
-                "results": [{"id": "0", "kb_version": 3, "entities": [{"disambiguatedURL": Q42}]}],
+                "results": [{"id": "0", "kb_version": 3, "entities": [{"entity": Q42}]}],
             },
         )
 

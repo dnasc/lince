@@ -127,12 +127,19 @@ class TrainConfig(StrictModel):
     dense_gate: Number = 1.01
     use: tuple[Literal["dense", "kge"], ...] = ("dense", "kge")
     prior_folds: Int = 3
+    # the pairwise coreference model links mentions in place of the AGDISTIS rewrite (#272, #274)
+    coref: bool = False
     threads: Int = 4
     seed: Int = 0
 
     @model_validator(mode="after")
     def _adaptive_prune(self):
-        Settings(prune_k=self.prune_k, prune_min=self.prune_min, prune_max=self.prune_max)
+        Settings(
+            prune_k=self.prune_k,
+            prune_min=self.prune_min,
+            prune_max=self.prune_max,
+            coref=self.coref,
+        )
         if self.prune_max is not None and self.prune is False:
             raise ValueError("adaptive pruning needs a stage-1 model")
         return self
@@ -270,6 +277,8 @@ def config_hash(cfg: ProjectConfig) -> str:
         del c["artefacts"]["team"]
     if c["train"]["dense_gate"] == TrainConfig.model_fields["dense_gate"].default:
         del c["train"]["dense_gate"]
+    if not c["train"]["coref"]:
+        del c["train"]["coref"]
     if not cfg.kb.alt_labels_from_redirects:
         del c["kb"]["alt_labels_from_redirects"]
     return hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()

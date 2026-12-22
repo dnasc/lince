@@ -15,10 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import glob
 import json
-import shutil
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
@@ -27,11 +24,12 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
-from lince.core.text import sql_list, sql_str
+from lince.core.text import sql_list
 from lince.graph.csr import GraphVersion
 from lince.index.memindex import MemIndex
-from lince.kb import ingest, sql_lookup, versions
-from lince.kb.mapping import config_from_json, config_json
+from lince.kb import ingest, publication, sql_lookup, versions
+from lince.kb.mapping import config_json, stored_config
+from lince.kb.publication import KEEP_RECORDS
 from lince.kb.schema import (
     ALT,
     DISAMB,
@@ -50,7 +48,7 @@ from lince.kb.schema import (
     connect,
     scalar,
 )
-from lince.kb.versions import KEEP_RECORDS, PatchHook, ResetHook
+from lince.kb.versions import PatchHook, ResetHook
 
 __all__ = [
     "ALT",
@@ -95,23 +93,34 @@ class KnowledgeBase:
             for stmt in MIGRATIONS:
                 self._con.execute(stmt)
         if config == Config():
-            self.config = self._stored_config() or config
+            self.config = stored_config(self.con) or config
         self._write_lock = threading.Lock()
         self._refresh_lock = threading.Lock()
         self._fingerprint_lock = threading.RLock()
-        self._graph: GraphVersion | None = None
+        # Graph and index of one published version, swapped as one reference: a reader pairing
+        # them separately could report a version older than its labels (audit 2026-12-18, A7).
+        self._state: tuple[GraphVersion | None, MemIndex | None] = (None, None)
         self.mmap = False  # set by load_index(mmap=...); also used for the CSR cache
-        self._index: MemIndex | None = None
         self._released = False
+        if not read_only:
+            publication.repair_on_open(self)
 
-    def _stored_config(self) -> Config | None:
-        """The config the KB was ingested with: a caller passing the default ``Config()`` (a
-        bare ``--kb`` path) still gets the project's namespaces and predicate mapping."""
-        c = self.con
-        if not scalar(c, "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'kb_meta'"):
-            return None
-        row = c.execute("SELECT value FROM kb_meta WHERE key = 'config'").fetchone()
-        return None if row is None else config_from_json(row[0])
+    @property
+    def _graph(self) -> GraphVersion | None:
+        return self._state[0]
+
+    @property
+    def _index(self) -> MemIndex | None:
+        return self._state[1]
+
+    def pinned(self, graph: GraphVersion | None = None) -> KnowledgeBase:
+        """This KB with lookups, ``graph`` and ``index`` fixed to one published version, for one
+        request; ``graph`` overrides the pinned graph."""
+        from lince.kb.pinned import PinnedKB
+
+        _ = self.graph  # built on first use
+        g, idx = self._state
+        return PinnedKB(self, graph or g or self.graph, idx)
 
     @property
     def con(self) -> duckdb.DuckDBPyConnection:
@@ -132,6 +141,11 @@ class KnowledgeBase:
         ``cache="auto"`` memory-maps ``<db>.index/`` when its fingerprint matches the KB
         and writes it otherwise. Only snapshots are cached; deltas live in the overlay.
         """
+        idx = self._open_index(cache, mmap)
+        self._state = (self._state[0], idx)  # read after the build: a delta may have published
+        return idx
+
+    def _open_index(self, cache: str | Path | None = "auto", mmap: bool = False) -> MemIndex:
         self.mmap = mmap
         path = None if cache is None else Path(self.path + ".index" if cache == "auto" else cache)
         fp = self.fingerprint()
@@ -141,7 +155,6 @@ class KnowledgeBase:
             if path is not None:
                 with contextlib.suppress(OSError):  # read-only location: serve without a cache
                     idx.save(path, fp)
-        self._index = idx
         return idx
 
     def fingerprint(self) -> dict:
@@ -190,22 +203,8 @@ class KnowledgeBase:
             return self.ingest_query(PARSE_NT.format(src=sql_list(files)), note)
         if parser != "rust":
             raise ValueError(f"parser must be 'duckdb' or 'rust', not {parser!r}")
-        from lince.kb.nt_stream import write_parquet
-
-        where, prefix = None, ".nt-stage-"
-        if self.path != ":memory:":
-            where, prefix = Path(self.path).parent, f".{Path(self.path).name}.nt-stage-"
-            # Left by a killed ingest of this KB (several GB for a full dump); DuckDB's write
-            # lock on the KB file means no live ingest owns them.
-            for stale in where.glob(glob.escape(prefix) + "*"):
-                shutil.rmtree(stale, ignore_errors=True)
-        with tempfile.TemporaryDirectory(dir=where, prefix=prefix) as tmp:
-            staged = Path(tmp) / "triples.parquet"
-            write_parquet(files, staged)
-            return self.ingest_query(
-                f"SELECT s, p, o, is_lit FROM read_parquet({sql_str(staged.as_posix())})",  # noqa: S608 (sql_str literal)
-                note,
-            )
+        with ingest.rust_staged(self.path, files) as select_sql:
+            return self.ingest_query(select_sql, note)
 
     def ingest_query(self, select_sql: str, note: str = "initial load") -> dict:
         """Bulk-load from any SQL returning (s, p, o, is_lit): the adapter seam.
@@ -223,7 +222,7 @@ class KnowledgeBase:
             "INSERT INTO versions (version, created, added, removed, note) VALUES (0, now(), ?, 0, ?)",
             [n_raw, note],
         )
-        self._graph = self._build_graph(version=0)
+        self._state = (self._build_graph(version=0), self._index)
         stats = self.stats()
         stats["seconds"] = round(time.time() - t0, 2)
         stats["triples_read"] = n_raw
@@ -234,10 +233,11 @@ class KnowledgeBase:
 
     @property
     def graph(self) -> GraphVersion:
-        if self._graph is None:
+        g = self._graph
+        if g is None:
             v = self.con.execute("SELECT coalesce(max(version), 0) FROM versions").fetchone()[0]
-            self._graph = self._build_graph(version=v)
-        return self._graph
+            self._state = (g := self._build_graph(version=v), self._index)
+        return g
 
     @property
     def version(self) -> int:
@@ -267,6 +267,9 @@ class KnowledgeBase:
         refreshed rows of the derived artefacts (published inside the same record, so a worker
         adopts both at once) and a summary kept in the version log. A refresher that raises does
         not undo the delta: the record goes out without a patch and the error is returned.
+        Nor does a publication that fails: the result says ``published: false`` with
+        ``publish_error``, and the next writer open or delta (a retry of the same batch
+        included) moves HEAD so followers reload.
         """
         return versions.apply_delta(
             self, added, removed, note, batch_id, delete_entities, refresher, self.on_patch
@@ -312,7 +315,8 @@ class KnowledgeBase:
 
         One small file read when nothing changed. The new graph and index are published by
         reference swap, one version at a time. A missing record (pruned, or a crash between
-        commit and publish) is repaired by reloading from DuckDB.
+        commit and publish once a writer has moved HEAD past it) is repaired by reloading from
+        DuckDB.
         """
         return versions.refresh(self, self.on_patch, self.on_reset)
 
@@ -323,10 +327,9 @@ class KnowledgeBase:
             g = self.graph
             fresh = self._build_graph(version=g.version, use_cache=True)
             same = (fresh.base != g.to_csr()).nnz == 0
-            self._graph = fresh
-            if self._index is not None:
-                self._index = None
-                self.load_index()  # fingerprint changed: rebuilds and re-caches
+            # new fingerprint: rebuilt and re-cached; _write_lock keeps deltas out until the swap
+            idx = None if self._index is None else self._open_index(mmap=self.mmap)
+            self._state = (fresh, idx)
             return {
                 "version": fresh.version,
                 "edges": fresh.n_edges(),
@@ -435,13 +438,16 @@ class KnowledgeBase:
     def _sql_uris(self, ids: Iterable[int]) -> dict[int, str]:
         return sql_lookup.uris(self.con, ids)
 
-    def in_degree(self) -> np.ndarray:
-        """In-degree per entity for the current graph version (popularity prior, cached)."""
-        g = self.graph
-        if getattr(self, "_deg_version", None) != (id(g), g.version):
-            self._deg = np.rint(g.matvec_operator().rmatvec(np.ones(g.n))).astype(np.int64)
-            self._deg_version = (id(g), g.version)
-        return self._deg
+    def in_degree(self, graph: GraphVersion | None = None) -> np.ndarray:
+        """In-degree per entity for ``graph`` (default: the current version), the popularity prior.
+        Cached as one (key, array) pair: requests pinned to two versions must not mix them."""
+        g = graph or self.graph
+        key = (id(g), g.version)
+        if (cached := getattr(self, "_deg_cache", None)) is not None and cached[0] == key:
+            return cached[1]
+        deg = np.rint(g.matvec_operator().rmatvec(np.ones(g.n))).astype(np.int64)
+        self._deg_cache = (key, deg)
+        return deg
 
     def ids(self, uris: Iterable[str]) -> dict[str, int]:
         uris = sorted(set(uris))

@@ -114,7 +114,7 @@ skip_covered = true
 fail_under = 80
 
 [tool.ruff.lint.per-file-ignores]
-# Ratchet (dev-kit adoption, 2026-12-09): debt that existed before the gate, now only outside src.
+# Ratchet (gate adoption, 2026-12-09): debt that existed before the gate, now only outside src.
 # B905 zip() without strict=, N806/N803 X / K names in numeric code, E731 lambda assignment, E402
 # imports after sys.path setup, E741 names l / I, N812 import aliases. Fix and delete; never add.
 # See docs/decisions.md.
@@ -159,6 +159,8 @@ ignore_imports = [
     "lince.index.candidates -> lince.kb.store",
     "lince.kb.store -> lince.index.memindex",
     "lince.kb.store -> lince.graph.csr",
+    "lince.kb.pinned -> lince.index.memindex",
+    "lince.kb.pinned -> lince.graph.csr",
     "lince.kb.ingest -> lince.graph.csr",
     # Type profile construction and feature extraction still reach up to their callers.
     "lince.graph.signals -> lince.artefacts.types",

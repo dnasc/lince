@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from lince.kb.store import KnowledgeBase
 from lince.serving.api import create_app
 from lince.serving.deltas import spec_from_ops
+from tests import marks
 from tests.test_kb import ALT, BASE, LABEL, O, R, nt
 
 
@@ -37,8 +38,7 @@ def wait_job(client, job_id, timeout=20.0) -> dict:
 
 
 def link(client, text) -> dict:
-    r = client.post("/disambiguate", json={"text": text}).json()
-    return {e["namedEntity"]: e["disambiguatedURL"] for e in r["entities"]}
+    return marks.links(client.post("/disambiguate", json=marks.body(text)).json())
 
 
 NEW = R + "Hamburg"
@@ -293,7 +293,7 @@ FOLLOWER = textwrap.dedent(
     print("ready", kb.version, flush=True)
     sys.stdin.readline()
     kb.refresh()
-    res, _ = d.run(Document.from_annotated("<entity>Hamburg</entity>"))
+    res, _ = d.run(Document.from_offsets("Hamburg", [(0, 7)]))
     print("seen", kb.version, res[0].uri, flush=True)
     """
 )
@@ -384,9 +384,9 @@ def test_multi_worker_server_serves_new_version_from_every_worker(tmp_path):
             with httpx.Client() as c:
                 assert c.get(f"{base}/kb/stats").json()["version"] == 1
                 out = c.post(
-                    f"{base}/disambiguate", json={"text": "<entity>Hamburg</entity>"}
+                    f"{base}/disambiguate", json=marks.body("<entity>Hamburg</entity>")
                 ).json()
-                assert out["entities"][0]["disambiguatedURL"] == NEW and out["kb_version"] == 1
+                assert out["entities"][0]["entity"] == NEW and out["kb_version"] == 1
         offset_doc = {"text": "🙂 Hamburg", "mentions": [{"start": 2, "end": 9}]}
         batch = httpx.post(
             f"{base}/disambiguate/batch", json={"documents": [offset_doc]}, timeout=5
@@ -394,7 +394,7 @@ def test_multi_worker_server_serves_new_version_from_every_worker(tmp_path):
         batch.raise_for_status()
         assert batch.json()["kb_version"] == 1
         entity = batch.json()["results"][0]["entities"][0]
-        assert (entity["disambiguatedURL"], entity["start"], entity["offset"]) == (NEW, 2, 7)
+        assert (entity["entity"], entity["start"], entity["end"]) == (NEW, 2, 9)
     finally:
         server.terminate()
         try:
@@ -507,6 +507,70 @@ def test_a_kb_opened_with_the_default_config_reads_the_ingested_one(tmp_path):
     kb = KnowledgeBase(tmp_path / "kb.duckdb", read_only=True)
     assert kb.config == Config()
     kb.close()
+
+
+CRASH_BEFORE_PUBLISH = textwrap.dedent(
+    """
+    import os, sys
+    from lince.kb import versions
+    from lince.kb.store import KnowledgeBase
+
+    versions.publish = lambda *a, **kw: os._exit(73)
+    KnowledgeBase(sys.argv[1]).apply_delta(added=[sys.argv[2]], batch_id="crashed")
+    """
+)
+
+
+def _follower(tmp_path) -> KnowledgeBase:
+    kb = KnowledgeBase(tmp_path / "kb.duckdb", read_only=True)
+    kb.load_index()
+    kb.follow()
+    return kb
+
+
+def _sees_hamburg(kb) -> bool:
+    return bool(kb.search_exact(["Hamburg"], 0)[0])
+
+
+def test_a_writer_that_dies_between_commit_and_publish_is_repaired_on_restart(tmp_path):
+    make_kb(tmp_path).close()
+    follower = _follower(tmp_path)
+    delta = _nt_file(tmp_path, NEW_NT)
+    crashed = subprocess.run(
+        [sys.executable, "-c", CRASH_BEFORE_PUBLISH, str(tmp_path / "kb.duckdb"), str(delta)]
+    )
+    assert crashed.returncode == 73
+    assert not follower.refresh() and follower.version == 0
+    KnowledgeBase(tmp_path / "kb.duckdb").close()  # restart: no new delta, no retry
+    assert follower.refresh() and follower.version == 1 and _sees_hamburg(follower)
+    follower.close()
+
+
+def test_a_failed_publication_reports_the_commit_and_a_retry_publishes_it(tmp_path, monkeypatch):
+    from lince.kb import versions
+    from lince.serving.deltas import DeltaJobs, DeltaSpec
+
+    writer = make_kb(tmp_path)
+    publish = versions.publish
+
+    def disk_full(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(versions, "publish", disk_full)
+    jobs = DeltaJobs(writer)
+    try:
+        rec = jobs.run(DeltaSpec(added_nt=NEW_NT, batch_id="b1"))
+    finally:
+        jobs.close()
+    # committed, so not "failed": a failed job promises an unchanged KB
+    assert rec["status"] == "done" and writer.version == 1
+    assert rec["result"]["published"] is False
+    assert "No space left" in rec["result"]["publish_error"]
+    assert versions.head(writer.delta_dir) < 1
+    monkeypatch.setattr(versions, "publish", publish)
+    assert writer.apply_delta(batch_id="b1")["duplicate"]
+    assert versions.head(writer.delta_dir) == 1
+    writer.close()
 
 
 @pytest.mark.parametrize(

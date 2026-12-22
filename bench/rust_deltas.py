@@ -39,7 +39,7 @@ def toy(tmp: Path):
     settings = proj.settings("fast")
     docs = read_corpus(TEST) * 20
     args = [annotate_args(d) for d in docs]
-    ve = VersionedEngine(kb, lambda: make_rust_engine(proj, kb, settings, None))
+    ve = VersionedEngine(kb, lambda pinned: make_rust_engine(proj, pinned, settings, None))
 
     def rate():
         eng = ve.get()

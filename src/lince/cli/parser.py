@@ -88,6 +88,12 @@ def _add_train_parsers(sub: _Sub) -> None:
         help="cross-fit the prior when built from the training data",
     )
     p.add_argument("--threads", type=int, default=None)
+    p.add_argument(
+        "--coref",
+        action="store_true",
+        default=None,
+        help="fit the pairwise mention coreference model; it replaces the AGDISTIS name rewrite",
+    )
     p.add_argument("--json", action="store_true", help="print the full training report as JSON")
 
     p = sub.add_parser(
@@ -207,9 +213,9 @@ def _add_kb_parsers(sub: _Sub) -> None:
         help="N-Triples parser; rust stages the triples to Parquet first (same KB)",
     )
 
-    p = sub.add_parser("disambiguate", help="text with <entity>…</entity> marks (or - for stdin)")
+    p = sub.add_parser("disambiguate", help="link a /disambiguate JSON request (text, file or -)")
     p.set_defaults(func=cmd.disambiguate)
-    p.add_argument("text")
+    p.add_argument("request")
     _ranking_args(p)
     _project_args(p)
 

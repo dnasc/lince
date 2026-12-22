@@ -31,12 +31,20 @@ from lince.core.document import Document
 from lince.corpus.format import corpus_fingerprint, read_corpus
 from lince.corpus.format import stats as corpus_stats
 from lince.kb.store import ALT, KnowledgeBase
+from lince.project.bundles import staged_bundle, write_model
 from lince.project.config import TrainConfig
+from lince.project.coref_training import fit_project_pair
 from lince.project.corpora import Corpora, doc_key, read_corpora
 from lince.project.manifest import now
-from lince.project.prior import MEMORY_LIMIT, fold_priors, load_prior
+from lince.project.prior import (
+    FOLD_PRIOR_MARKER,
+    MEMORY_LIMIT,
+    fold_priors,
+    full_prior_after,
+    load_prior,
+)
 from lince.project.project import Project, ProjectError, core_fingerprint
-from lince.ranking.disambiguate import Disambiguator, Settings, model_card_path
+from lince.ranking.disambiguate import Disambiguator, Settings
 
 
 def build_prior(
@@ -55,7 +63,9 @@ def build_prior(
             {"path": str(Path(c).resolve()), "sha256": corpus_fingerprint(c), **corpus_stats(d)}
         )
     aw = project.config.prior.alias_weight if alias_weight is None else alias_weight
-    kb = project.kb(read_only=False, load_index=False)
+    # no restore of an interrupted run's full prior first: this replaces it, and it may be the fix
+    # for a prior.parquet that is gone
+    kb = project.kb(read_only=False, load_index=False, restore_prior=False)
     try:
         out = load_prior(kb, docs, project.path("prior") / "prior.parquet", aw, memory_limit)
         kb.load_index()  # writes the serving cache for the new fingerprint
@@ -68,6 +78,7 @@ def build_prior(
             f"+ aliases (weight {aw})",
         )
         project.save()
+        (project.path("prior") / FOLD_PRIOR_MARKER).unlink(missing_ok=True)
     finally:
         kb.close()
     return prior.model_dump(mode="json", exclude_unset=True)
@@ -159,14 +170,6 @@ def fit_catboost(
     return model
 
 
-def _write_model(model, path: Path, card: dict) -> dict:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    model.save_model(str(path))
-    card = {**card, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "created": now()}
-    Path(model_card_path(str(path))).write_text(json.dumps(card, indent=1))
-    return card
-
-
 _FIT_KEYS = {"iterations", "loss", "depth", "learning_rate", "seed", "threads"}
 
 
@@ -203,22 +206,29 @@ class _Trainer:
     stats_common: dict = field(default_factory=dict)
     card_common: dict = field(default_factory=dict)
     report: dict = field(default_factory=dict)
+    bundle: str = ""
 
     @property
     def models_dir(self) -> Path:
-        return self.project.path("models")
+        return self.project.path("models") / self.bundle
 
     def features(self, settings: Settings, stage: str) -> tuple[Rows, Rows]:
-        """(train rows, dev rows), each from a prior without the documents it is measured on."""
         make = functools.partial(Disambiguator, self.kb, settings)
+        return self.rows(
+            lambda docs: collect(make(), self.kb, docs, stage)[:3], self.corpora.train_aug
+        )
+
+    def rows(self, of: Callable[[list[Document]], Rows], train: list[Document]):
+        """(train rows, dev rows) of ``of``, each from a prior without the documents it is measured
+        on; ``train`` is the training split as ``of`` reads it (with or without tag dropout)."""
         c = self.corpora
         if c.crossfit or c.dev_overlap:
-            return self._held_out_rows(make, stage)
-        return collect(make(), self.kb, c.train_aug, stage)[:3], collect(
-            make(), self.kb, c.dev, stage
-        )[:3]
+            return self._held_out_rows(of, train)
+        return of(train), of(c.dev)
 
-    def _held_out_rows(self, make, stage: str) -> tuple[Rows, Rows]:
+    def _held_out_rows(
+        self, of: Callable[[list[Document]], Rows], train: list[Document]
+    ) -> tuple[Rows, Rows]:
         project, kb, c, folds = self.project, self.kb, self.corpora, self.cfg.prior_folds
         prior = project.manifest.prior
         if prior is None or prior.alias_weight is None:
@@ -234,18 +244,17 @@ class _Trainer:
         parts: list[Rows] = []
         dev: Rows | None = None
         fold_path = project.path("prior") / "fold.parquet"
-        for i, _ in enumerate(fold_priors(kb, iter(doc_sets), fold_path, prior.alias_weight)):
-            kb.load_index(cache=None)
-            if i < len(helds):
-                parts.append(collect(make(), kb, c.train_aug[i::folds], stage)[:3])
-                continue
-            if not c.crossfit:
-                parts.append(collect(make(), kb, c.train_aug, stage)[:3])
-            dev = collect(make(), kb, c.dev, stage)[:3]
-        kb.load_pem(project.path("prior") / "prior.parquet", prefix="")
-        kb.load_index(cache=None)
+        with full_prior_after(kb, project.path("prior")):
+            for i, _ in enumerate(fold_priors(kb, iter(doc_sets), fold_path, prior.alias_weight)):
+                kb.load_index(cache=None)
+                if i < len(helds):
+                    parts.append(of(train[i::folds]))
+                    continue
+                if not c.crossfit:
+                    parts.append(of(train))
+                dev = of(c.dev)
         if dev is None:
-            dev = collect(make(), kb, c.dev, stage)[:3]
+            dev = of(c.dev)
         xtr = np.vstack([p[0] for p in parts if len(p[0])])
         ytr = np.concatenate([p[1] for p in parts])
         return (xtr, ytr, [g for p in parts for g in p[2]]), dev
@@ -258,7 +267,7 @@ class _Trainer:
         return model, acc, n_va
 
     def write(self, model, name: str, card: dict) -> dict:
-        return _write_model(model, self.models_dir / name, {**card, **self.card_common})
+        return write_model(model, self.models_dir / name, {**card, **self.card_common})
 
     def prune(self, base: Settings) -> str | None:
         """Stage 1: the prune model over the cheap features (no graph step), when it is useful."""
@@ -295,7 +304,9 @@ class _Trainer:
                 "best_iteration": model.get_best_iteration(),
             },
         )
-        manifest.record_model("prune", "models/prune.cbm", card["sha256"], round(acc, 4))
+        manifest.record_model(
+            "prune", f"models/{self.bundle}/prune.cbm", card["sha256"], round(acc, 4)
+        )
         self.report["prune"] = {"dev_accuracy": round(acc, 4), "pairs": len(ytr)}
         self.log(f"prune model: dev accuracy {acc:.3f} over {n_va} mentions")
         return str(self.models_dir / "prune.cbm")
@@ -335,13 +346,12 @@ class _Trainer:
         )
         self.project.manifest.record_model(
             "ranker",
-            "models/ranker.cbm",
+            f"models/{self.bundle}/ranker.cbm",
             card["sha256"],
             round(acc, 4),
             features=len(feats),
             trained=now(),
         )
-        self.project.save()
         self.report["ranker"] = {
             "dev_accuracy_given_gold_in_candidates": round(acc, 4),
             "dev_mentions": n_va,
@@ -423,21 +433,26 @@ def train_project(
         f"kge={bool(base.kge_path)}, prior cross-fitting={crossfit}; in the prior: "
         f"{c.train_overlap} train / {c.dev_overlap} dev docs (dev measured without them)"
     )
-    kb = project.kb(read_only=False, load_index=True)
-    t = _Trainer(project, cfg, kb, c, log)
-    try:
-        t.report = {
-            "train_docs": len(c.train),
-            "dev_docs": len(c.dev),
-            "prior_crossfit": c.crossfit,
-            "prior_overlap": c.overlap,
-        }
-        t.stats_common = _stats_common(project, cfg, c, train_path, dev_path)
-        t.card_common = _card_common(project, cfg, kb, base)
-        prune_path = t.prune(base)
-        t.ranker(dataclasses.replace(base, prune_model_path=prune_path))
-    finally:
-        kb.close()
+    kb = project.kb(read_only=False, load_index=True)  # DuckDB lets one process write: one trainer
+    with staged_bundle(project) as bundle:
+        t = _Trainer(project, cfg, kb, c, log, bundle=bundle)
+        try:
+            t.report = {
+                "train_docs": len(c.train),
+                "dev_docs": len(c.dev),
+                "prior_crossfit": c.crossfit,
+                "prior_overlap": c.overlap,
+            }
+            t.stats_common = _stats_common(project, cfg, c, train_path, dev_path)
+            t.card_common = _card_common(project, cfg, kb, base)
+            if cfg.coref:
+                base = fit_project_pair(t, base)
+            else:
+                project.manifest.drop_model("pair")
+            prune_path = t.prune(base)
+            t.ranker(dataclasses.replace(base, prune_model_path=prune_path))
+        finally:
+            kb.close()
     return t.report
 
 

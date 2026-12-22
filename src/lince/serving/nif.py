@@ -55,7 +55,7 @@ def nil_uri(surface: str) -> str:
 
 def answer(g: Graph, nodes: list[Node], doc: Document, entities: list[dict]) -> None:
     """Set ``itsrdf:taIdentRef`` on each phrase node; offsets and the rest of the input stay."""
-    links = {(e["start"], e["start"] + e["offset"]): e["disambiguatedURL"] for e in entities}
+    links = {(e["start"], e["end"]): e["entity"] for e in entities}
     for mention, node in zip(doc.mentions, nodes, strict=True):
         g.remove((node, ITS.taIdentRef, None))
         uri = links.get((mention.start, mention.end)) or nil_uri(mention.surface)

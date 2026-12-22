@@ -20,7 +20,6 @@ ARGUMENT_LIMIT = 5
 PY_FILE_EXCEPTIONS = {
     "src/lince/index/memindex.py": 600,
     "src/lince/project/training.py": 550,
-    "src/lince/kb/versions.py": 501,
 }
 
 RS_FILE_EXCEPTIONS: dict[str, int] = {}
@@ -47,8 +46,7 @@ FUNCTION_EXCEPTIONS = {
     "src/lince/index/memindex.py:MemIndex.merged": 82,
     "src/lince/kb/versions.py:record_touched": 52,
     "src/lince/project/training.py:_Trainer.ranker": 53,
-    "src/lince/ranking/disambiguate.py:Disambiguator.run": 107,
-    "src/lince/ranking/modelcard.py:check_model_card": 54,
+    "src/lince/ranking/disambiguate.py:Disambiguator._run": 108,
     "src/lince/serving/api.py:app_from_env": 58,
 }
 
@@ -56,9 +54,8 @@ COMPLEXITY_EXCEPTIONS = {
     "src/lince/artefacts/patches.py:apply_patch": 16,
     "src/lince/engines/annotate.py:annotate_corpus": 13,
     "src/lince/engines/rust.py:_add_extras": 11,
-    "src/lince/engines/rust.py:make_engine": 11,
     "src/lince/features/columns.py:Columns._extra_graph_columns": 14,
-    "src/lince/ranking/disambiguate.py:Disambiguator.run": 19,
+    "src/lince/ranking/disambiguate.py:Disambiguator._run": 19,
     "src/lince/ranking/modelcard.py:check_model_card": 12,
 }
 
@@ -88,7 +85,7 @@ ARGUMENT_EXCEPTIONS = {
     "src/lince/kb/store.py:KnowledgeBase.apply_delta": 6,
     "src/lince/kb/versions.py:_commit": 6,
     "src/lince/kb/versions.py:apply_delta": 8,
-    "src/lince/kb/versions.py:publish": 8,
+    "src/lince/kb/publication.py:publish": 8,
     "src/lince/kb/versions.py:record_touched": 6,
     "src/lince/project/manifest.py:Manifest.record_refresh": 6,
     "src/lince/project/refresh.py:refresh_project": 6,

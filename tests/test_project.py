@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from lince.core.document import Document
 from lince.core.settings import Settings
 from lince.corpus.format import CorpusError, parse_document, read_jsonl, write_jsonl
 from lince.graph.signals import GraphAux
@@ -14,6 +13,7 @@ from lince.project.builder import build_project
 from lince.project.config import Profiles, QualityProfile
 from lince.project.project import Project, ProjectError
 from lince.project.training import build_prior, evaluate_project, train_project
+from tests import marks
 
 TOY = Path(__file__).parent.parent / "examples" / "toy_kg"
 CLUB = "http://example.org/kg/resource/clube_fortaleza_esporte_clube"
@@ -114,10 +114,10 @@ def test_train_writes_cards_and_fast_beats_classic(trained):
 def test_club_vs_city_ambiguity_uses_context(trained):
     kb = trained.kb()
     dis = trained.disambiguator(kb, "fast")
-    club_doc = Document.from_annotated(
+    club_doc = marks.doc(
         "O <entity>Fortaleza</entity> venceu o <entity>Corinthians</entity> e o técnico elogiou o time."
     )
-    city_doc = Document.from_annotated(
+    city_doc = marks.doc(
         "O prefeito de <entity>Fortaleza</entity> inaugurou uma escola em <entity>Natal</entity>."
     )
     assert dis.run(club_doc)[0][0].uri == CLUB
@@ -135,12 +135,12 @@ def test_api_smoke_and_cli_flags(trained, capsys):
     app = create_app(kb, writable=False, disambiguator=trained.disambiguator(kb, "fast"))
     r = TestClient(app).post(
         "/disambiguate",
-        json={
-            "text": "O <entity>Santos</entity> ganhou do <entity>Palmeiras</entity> no <entity>Paulistão</entity>."
-        },
+        json=marks.body(
+            "O <entity>Santos</entity> ganhou do <entity>Palmeiras</entity> no <entity>Paulistão</entity>."
+        ),
     )
     assert r.status_code == 200
-    got = {e["namedEntity"]: e["disambiguatedURL"] for e in r.json()["entities"]}
+    got = marks.links(r.json())
     assert got["Palmeiras"].endswith("clube_palmeiras") and got["Paulistão"].endswith(
         "competicao_campeonato_paulista"
     )
@@ -152,10 +152,10 @@ def test_api_smoke_and_cli_flags(trained, capsys):
             "--profile",
             "classic",
             "disambiguate",
-            "<entity>Palmeiras</entity> joga.",
+            json.dumps(marks.body("<entity>Palmeiras</entity> joga.")),
         ]
     )
-    assert json.loads(capsys.readouterr().out)["entities"][0]["uri"].endswith("clube_palmeiras")
+    assert json.loads(capsys.readouterr().out)["entities"][0]["entity"].endswith("clube_palmeiras")
     main(
         [
             "disambiguate",
@@ -165,7 +165,7 @@ def test_api_smoke_and_cli_flags(trained, capsys):
             "fast",
             "--algorithm",
             "hybrid",
-            "<entity>Palmeiras</entity> joga.",
+            json.dumps(marks.body("<entity>Palmeiras</entity> joga.")),
         ]
     )  # an explicit flag overrides the profile
     assert json.loads(capsys.readouterr().out)["entities"]
@@ -184,9 +184,7 @@ def test_quality_profile_reranks_with_a_cross_encoder(trained):
     trained.config = trained.config.model_copy(update={"profiles": Profiles(quality=quality)})
     kb = trained.kb()
     dis = trained.disambiguator(kb, "quality", scorer=Prefer())
-    res, _ = dis.run(
-        Document.from_annotated("O prefeito de <entity>Santos</entity> inaugurou uma escola.")
-    )
+    res, _ = dis.run(marks.doc("O prefeito de <entity>Santos</entity> inaugurou uma escola."))
     assert res[0].uri == SANTOS_CLUB  # the (fake) cross-encoder overrode the ranker's city
     kb.close()
 
@@ -206,7 +204,7 @@ def test_delta_needs_refresh_then_new_entities_resolve(trained, tmp_path):
     kb = proj.kb()
     dis = proj.disambiguator(kb, "fast")
     res, _ = dis.run(
-        Document.from_annotated(
+        marks.doc(
             "<entity>Inter de Limeira</entity> venceu com gol de <entity>Igor Limeira</entity>."
         )
     )
@@ -257,10 +255,12 @@ def test_legacy_kb_flags_still_work(tmp_path, capsys):
             "disambiguate",
             "--algorithm",
             "pagerank",
-            "<entity>Angela Merkel</entity> lives in <entity>Berlin</entity>.",
+            json.dumps(
+                marks.body("<entity>Angela Merkel</entity> lives in <entity>Berlin</entity>.")
+            ),
         ]
     )
     out = json.loads(capsys.readouterr().out)
-    assert [e["uri"].rsplit("/", 1)[-1] for e in out["entities"]] == ["Angela_Merkel", "Berlin"]
+    assert [e["entity"].rsplit("/", 1)[-1] for e in out["entities"]] == ["Angela_Merkel", "Berlin"]
     with pytest.raises(SystemExit, match="--kb"):
         main(["stats"])

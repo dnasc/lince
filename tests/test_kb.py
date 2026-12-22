@@ -2,9 +2,9 @@
 
 import pytest
 
-from lince.core.document import Document
 from lince.kb.store import KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
+from tests import marks
 
 R = "http://dbpedia.org/resource/"
 O = "http://dbpedia.org/ontology/"
@@ -68,7 +68,7 @@ def kb(tmp_path, request):
 
 
 def run(kb, text, **kw):
-    results, trace = Disambiguator(kb, Settings(**kw)).run(Document.from_annotated(text))
+    results, trace = Disambiguator(kb, Settings(**kw)).run(marks.doc(text))
     return {r.mention.surface: r.uri for r in results}, trace
 
 

@@ -5,6 +5,224 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-22: Name expansion by a pairwise coreference model, confirmed on testb
+
+Status: active (supersedes 2026-12-21 "Provisional (testa only, testb in #274): name expansion by
+a pairwise coreference model"; out of domain it loses 1.25 points pooled, #279)
+
+Decision (#272): #271's normalisation does not rewrite a mention into a longer one. A pairwise
+CatBoost over 17 pair features links mentions of the same entity; the short mention borrows the
+linked mention's candidates and the ranker reads the link probability (`coref_p`). #274 ships it:
+the Rust engine computes the links and columns (parity on testb), `lince train --coref` fits the
+pair model into the bundle with a card pinning the pair features, and serving checks its hash.
+
+Evidence on testa (#272): the model's pairwise F1 is 0.906, the AGDISTIS substring rule's 0.825 and
+a token-suffix rule's 0.805. End to end (config D without prune, seeds 0 and 1) the model scores
+91.96 ± 0.05 against 91.70 ± 0.17 for the AGDISTIS rewrite and 91.63 for the token rule, recall
+unchanged (99.11). The rule was fixed before the run: docs/spikes/2026-12-21-mention-coreference.md.
+
+Evidence on testb (#274, `experiments/coref_ship/results.md`): full config D, seeds 0 and 1, both
+variants in one run. The rule, posted on #274 before the run: the model's mean testb is at least
+the AGDISTIS rewrite's. It is: 90.55 against 90.11.
+
+| variant | testa | testb | KORE50 | Reuters-128 | OOD pooled | recall testb / Reuters |
+|---|---|---|---|---|---|---|
+| D, AGDISTIS rewrite, shipped prune | 92.07 ± 0.29 | 90.11 ± 0.35 | 57.80 ± 1.50 | 79.97 ± 0.46 | 75.86 ± 0.09 | 97.85 / 89.34 |
+| D, pair model links, refitted prune | 92.41 ± 0.26 | 90.55 ± 0.27 | 60.64 ± 1.50 | 77.79 ± 1.03 | 74.61 ± 1.12 | 97.96 / 86.43 |
+
+- Out of domain this is not a win: OOD pooled is −1.25 (75.86 → 74.61). KORE50 gains 2.84, but
+  Reuters-128 loses 2.18 with 2.9 points less candidate recall (89.34 → 86.43), so the loss is in
+  candidate generation (#279: the rewrite's candidates or the refitted prune cut).
+- The pair model reads its top-prior feature from the serving KB's prior. Refitted on the
+  AIDA-free Wikipedia prior (2026-12-17) its testa pairwise F1 is 0.900, against 0.906 on
+  ReFinED's: the spike's pairwise numbers were not inflated by ReFinED's prior. Config D runs the
+  ReFinED-prior refit (`data/kb/coref_pair.cbm`), so the model is trained and served on one prior.
+- With NER tags coded as numbers (the Rust GBDT has no categorical features) the testa F1 maximum
+  moved from 0.45 to 0.35; 0.35 was fixed on testa before testb.
+- Which prior config D uses (ReFinED's `pem` or an AIDA-free one) is config D's question, recorded
+  on 2026-12-15 and 2026-12-17, not this model's.
+
+Alternative not taken: the token-suffix rule proposed for #271. It misses acronyms and demonyms
+(pairwise recall 0.779 against 0.871) and is no better than the rule it would replace.
+
+Reopen if: a later testb run of config D (two seeds) puts the AGDISTIS rewrite above the model; the
+Rust engine stops matching Python on the coreference columns; or #279 traces the Reuters-128 loss
+to the links themselves and borrowing cannot recover it.
+
+## 2026-12-21: Provisional (testa only, testb in #274): name expansion by a pairwise coreference model
+
+Status: superseded by 2026-12-22 Name expansion by a pairwise coreference model, confirmed on testb
+
+Decision (#272): #271's normalisation does not rewrite a mention into a longer one. A pairwise
+CatBoost over 17 pair features links mentions of the same entity; the short mention borrows the
+linked mention's candidates and the ranker reads the link probability (`coref_p`).
+
+Evidence: on testa the model's pairwise F1 is 0.906, the AGDISTIS substring rule's 0.825 and a
+token-suffix rule's 0.805. End to end (config D without prune, seeds 0 and 1) the model scores
+91.96 ± 0.05 against 91.70 ± 0.17 for the AGDISTIS rewrite and 91.63 for the token rule, recall
+unchanged (99.11). The rule was fixed before the run: docs/spikes/2026-12-21-mention-coreference.md.
+The pair model's prior feature used the shared KB's ReFinED `pem`; #274 refits it on the
+AIDA-free prior. Unexplained: keeping the AGDISTIS rewrite and adding the model (`base_model`)
+scores 0.18 below the rewrite alone.
+
+Alternative not taken: the token-suffix rule proposed for #271. It misses acronyms and demonyms
+(pairwise recall 0.779 against 0.871) and is no better than the rule it would replace.
+
+Reopen if: testb under #274 (full config D, refitted prune model, two seeds) does not keep the
+model at or above the AGDISTIS rewrite, or the Rust port cannot match Python.
+
+## 2026-12-21: Annotation requests carry JSON offsets only; marks and `/AGDISTIS` are removed
+
+Status: active
+
+Decision (#270, the owner's): `/disambiguate`, each document of `/disambiguate/batch` and
+`lince disambiguate` take `{"text", "mentions": [{"start", "end"}]}`. `mentions` is required
+(`[]` is a document without mentions); offsets are zero-based code points with exclusive ends,
+nonempty, disjoint and within the text (`400` otherwise, per document in a batch); a mention with
+an unknown key is a schema error (`422`), so fields can be added to mentions later on purpose. An
+answer entity is `{"start", "end", "surface", "entity", "score"}` in the request's mention order,
+`entity: null` for NIL; `kb_version`, batch `id` and `error` are unchanged. The CLI takes the same
+JSON as an argument, a file or stdin and prints the same answer, so its own `uri`, `candidates`
+and `ms` keys are gone. Removed: `POST /AGDISTIS` (now
+`404`), `<entity>` parsing (`Document.from_annotated`, API and CLI), the no-marks warning and its
+`warnings` key, and the AGDISTIS wire names `namedEntity`, `offset` and `disambiguatedURL`. NIF
+and `/disambiguate/nif` stay.
+
+Why: two request forms meant two parsers, a warning for the form that silently linked nothing,
+and HTML or XML text that could not be sent with marks. Offsets carry the text once and are what
+NER models and spotters produce. The response keeps `surface` and both ends so an answer can be
+read without the request; `offset` (a length) and `disambiguatedURL` were AGDISTIS's names, kept
+only for its form API.
+
+Evidence: `tests/test_api.py::test_request_validation` (missing or null `mentions`, an unknown
+key, a missing or string offset, out of range, empty, overlapping) and `test_api_roundtrip` (the
+full answer for mentions out of text order, `/AGDISTIS` 404). Both engines answer the same in
+request order: `tests/test_single_rust.py::test_toy_project_single_routes_on_rust_equal_python`
+sends every document with its mentions reversed to the Rust and Python apps, before and after a
+delta. Tests still write mentions inline for readability; `tests/marks.py` converts them, and
+`src` has no parser (`git grep "<entity>" -- src` is empty). Breaking change: there is no
+compatibility path; clients send offsets.
+
+Reopen if: a client needs mentions in another unit (bytes, UTF-16, as NIF has), or optional
+per-mention fields (a type hint, a candidate list) are wanted: they go in the mention object.
+
+## 2026-12-21: A killed cross-fit leaves `prior/fold.active`; a writable open restores the full prior, a read-only open refuses
+
+Status: active
+
+Decision (#246): cross-fitting and the dev prior without the dev documents (#249) replace the KB's
+`pem` table with temporary priors. `prior.full_prior_after` writes `prior/fold.active` before the
+first one and, in `finally`, reloads `prior/prior.parquet` and deletes the marker. So an exception
+or `KeyboardInterrupt` always leaves the full prior. A killed process leaves the marker. The next
+writable `Project.kb` (`lince train`, refresh) restores the full prior and deletes the marker. A
+read-only open (`lince serve`, `lince annotate`, `lince evaluate`, experiments) raises
+`ProjectError` naming the marker, so nothing serves a temporary prior. `lince prior` does not
+restore first: it replaces `pem` and then deletes the marker. That makes it the way out when
+`prior.parquet` is gone, a case where every other writable open stops with an error naming
+`lince prior`.
+
+Evidence: the 2026-12-18 audit (Discussion #255, A3). An exception injected into feature
+extraction during cross-fitting left the fold prior persisted: two 0.5 entries for "Santos" became
+one 1.0 entry, also after reopening. `tests/test_crossfit_restore.py` pins the exception path
+(fold prior and dev prior), the killed-run refusal and restore, and the `lince prior` recovery
+without `prior.parquet`.
+
+Not taken: fold priors in a scratch table, or in a copy of the KB, so that `pem` is never
+replaced. The in-memory index reads `pem` by name through its own cursor (`MemIndex.build`), and
+a DuckDB transaction is not seen across cursors, so that path needs the index to take the table
+name. A copy of the 5 GB Wikidata5M KB per training run is too large.
+
+Reopen if: `MemIndex.build` can read a prior table by name (then fold priors move out of `pem`),
+or the read-only refusal blocks serving in practice (for example, a project copied while a
+training run was in flight).
+
+## 2026-12-21: The Dev Kit integration is optional and lives outside the repo
+
+Status: active (supersedes the installation part of 2026-12-14 "Agent merges pass the Dev Kit merge
+guard, pinned with the planner to one commit")
+
+Owner decision, 2026-12-17 (#243): `dnasc/dev-kit` stays private, so nothing tracked here may need
+it. A reader of a public lince could not install the plugin or fetch the planner. Removed:
+the marketplace and plugin keys of `.claude/settings.json` (its permissions stay),
+`.codex/config.toml`, `.agents/plugins/marketplace.json`, `.copier-answers.yml`, the plugin
+install steps in the README and the planner fetch in AGENTS.md. The development flow moved from
+the README to `CONTRIBUTING.md`.
+
+The merge rule itself does not change: review of the exact head, `ci-local` on that head, a State
+comment and the pinned squash command (AGENTS.md, Process). A maintainer who wants the hook to
+enforce it enables the plugin in their own, untracked settings (user settings or
+`.claude/settings.local.json`).
+
+Evidence: `git grep -i dev-kit` matches only this file.
+
+Reopen if: the Dev Kit becomes public, or the merge rule needs a guard that every contributor
+runs (then a server-side check, not a local plugin).
+
+## 2026-12-21: A delta committed but not published is published by the next writer open or delta
+
+Status: active (amends 2026-12-09 "A delta is replayed by every worker from a log beside the KB, not
+re-read from DuckDB")
+
+The 2026-12-09 entry said a crash between commit and publish makes a worker reload. It did not:
+the worker reloads only when HEAD is ahead of it, and that crash leaves HEAD behind. The
+2026-12-18 execution audit (Discussion #255, finding A4, issue #247) reproduced it: a writer killed
+after the commit left the durable version at 1 and every follower at 0; a retry with the same
+`batch_id` answered `duplicate` and changed nothing; only an unrelated later delta healed the
+followers. An injected `ENOSPC` in the publication marked the job `failed`, which the docs read as
+"KB unchanged", while the delta was committed.
+
+Chosen (`src/lince/kb/publication.py`):
+
+- `repair_publication` moves HEAD up to the committed version (`max(version)` in `versions`) when it
+  is behind. It runs under the writer's file lock when a writer opens the KB and at the start of
+  every `apply_delta`, before the `batch_id` check, so a retry of the same batch repairs it too.
+  No record is written for the missing versions; a follower finds none and reloads from DuckDB,
+  the path it already takes for a pruned record.
+- A publication that raises after the commit is returned, not raised: `published: false` and
+  `publish_error` in the result, job status `done`; `lince delta` prints it on stderr and exits 4.
+  `failed` means the KB is unchanged, with one exception: an error in the in-memory steps between
+  the commit and the record (`_gone`, `index_parts`, the graph and index swap) still ends the job
+  `failed` with the delta committed. The same repair publishes it on the next delta, retry or
+  writer open; `lince refresh DIR` rebuilds derived artefacts a crash may have left stale.
+
+Evidence: `tests/test_kb_delta.py::test_a_writer_that_dies_between_commit_and_publish_is_repaired_on_restart`
+(a child process exits with 73 inside `publish`; after a writer reopens, the follower refreshes to
+version 1 and finds the label) and `::test_a_failed_publication_reports_the_commit_and_a_retry_publishes_it`
+(injected `OSError(28)`; the job is `done` with `published: false`; the duplicate retry moves HEAD
+to 1). Both fail on 2fd0b29.
+
+Rejected: rebuilding the lost record from DuckDB (it needs the pre-delta state the record
+diffs against); a transactional outbox table in DuckDB (followers cannot read DuckDB while a
+writer holds it, so they would still need the file).
+
+Reopen if: a follower must catch up without any writer activity after a crash (it would need to
+compare against DuckDB itself), or reloads after repairs show up as latency spikes.
+
+## 2026-12-21: Trained models live in per-run bundles; the previous bundle is kept one run
+
+Status: active
+
+Decision (#253): `lince train` writes the prune model, ranker and their cards to a new
+`models/<UTC time>Z-<6 hex>/` directory and publishes them by saving the manifest (an atomic
+replace). A failed or interrupted run deletes its directory and leaves the manifest, and the
+bundle it names, untouched. After a successful run the bundle the manifest named before is kept,
+because a server started on it may still read its files: the Rust engine reads the ranker lazily.
+Older bundle directories (by name pattern) and the legacy flat `models/{prune,ranker}.cbm[.json]`
+files are deleted then. Nothing else in `models/` is deleted.
+
+Evidence: the 2026-12-18 audit (Discussion #255, A10). A failure after the new prune model was
+written left it paired with the old ranker and card, and inference refused the project ("stage-1
+pruning model differs"). `tests/test_retrain_atomic.py` injects failures at every boundary:
+before pruning, after the prune model, `KeyboardInterrupt`, and after both cards before the
+manifest save.
+
+Limit: retention is one generation. A server that started on bundle N-2 and is still running
+when two more trainings finish can lose the ranker file its Rust engine reads lazily. It falls
+back to Python under `LINCE_BATCH_ENGINE=auto`, or fails under `rust`, until it restarts.
+
+Reopen if: servers reload models while running, or long-lived servers routinely outlast two
+retrainings; either calls for reference counting or an explicit `lince gc`.
+
 ## 2026-12-21: `lince train` reads the prior's sources and stops when one is missing or changed
 
 Status: active
@@ -584,7 +802,7 @@ gives a different ordering.
 
 ## 2026-12-15: `/disambiguate` and `/AGDISTIS` run on the batch route's Rust engine
 
-Status: active
+Status: active for the engine choice; `/AGDISTIS` and the response field names superseded by 2026-12-21 "Annotation requests carry JSON offsets only; marks and `/AGDISTIS` are removed"
 
 Decision (#181): the single-document routes link through the same engine snapshot as
 `/disambiguate/batch` and NIF (`lince.serving.linking.Linker`), as a one-document
@@ -1041,7 +1259,7 @@ triple still states), or a source needs a mapping that ingest applies outside `k
 
 ## 2026-12-14: Annotation limits are checked before the costly parsing, on every route
 
-Status: active
+Status: active; the mentions of `/AGDISTIS` and of marks superseded by 2026-12-21 "Annotation requests carry JSON offsets only; marks and `/AGDISTIS` are removed"
 
 Refines the limits of 2026-12-10 (batch) and 2026-12-11 (bodies and mentions), #133.
 A `mentions` array longer than `LINCE_MAX_MENTIONS` is counted in a wrap validator of the request
@@ -1204,7 +1422,9 @@ refresh leaves a touched entity's flag different from a fresh build.
 
 ## 2026-12-14: Agent merges pass the Dev Kit merge guard, pinned with the planner to one commit
 
-Status: active (amends 2026-12-09 "main is guarded locally; PRs merge only after ci-local passes")
+Status: active for the merge rule; superseded on how the guard is installed by 2026-12-21 "The Dev
+Kit integration is optional and lives outside the repo" (amends 2026-12-09 "main is guarded
+locally; PRs merge only after ci-local passes")
 
 Both clients load `github-flow@lince-dev-kit` from Dev Kit commit `dc19eab` (#126). Its
 PreToolUse hook (`plugins/github-flow/runtime/guard_policy.py`) refuses `gh pr merge` unless the
@@ -1368,7 +1588,7 @@ before raising the default cap.
 
 ## 2026-12-10: `POST /disambiguate/batch` links a list of documents in one request, on the Rust engine when the profile allows it
 
-Status: active
+Status: active; the request schema, marks and `/AGDISTIS` superseded by 2026-12-21 "Annotation requests carry JSON offsets only; marks and `/AGDISTIS` are removed"
 
 Issue #70. Route and schema: `{"documents": [{"id"?, "text"}]}` in, `{"kb_version", "results"}`
 out. Results are positional (the k-th result is the k-th document); `id` is echoed as given,
@@ -1939,7 +2159,8 @@ arrays), or the Rust engine (issue 13) needs the rows in another form.
 
 ## 2026-12-09: A delta is replayed by every worker from a log beside the KB, not re-read from DuckDB
 
-Status: active
+Status: active (amended by 2026-12-21 "A delta committed but not published is published by the next
+writer open or delta": a crash between commit and publish left HEAD behind, so no worker reloaded)
 
 Question: after `POST /kb/delta`, how do all `serve --workers N` processes serve the new version?
 DuckDB gives one read-write process or many read-only ones, never both, so workers that keep a
@@ -2152,3 +2373,25 @@ threads under a 5 GB cap the DuckDB ingest runs out of memory and the Rust path 
 
 Reopen if: a KB built with `parser="rust"` differs from the DuckDB one, or the Rust path is to
 become the default (then `PARSE_NT`'s callers in deltas and `stage_triples` move too).
+
+## 2026-12-21: A request reads one published (graph, index) pair, pinned for its whole run
+
+Status: active
+
+The 2026-12-18 audit (Discussion #255, A7) found Python inference reporting an older KB version
+than its labels: `Disambiguator.run` took the graph once but candidate lookups read the live
+index, which a delta can replace in between. A one-worker HTTP run with batches of 128 returned
+4,608 entity results out of 298,112 with labels from a version newer than the one reported. The
+Rust wrapper had the same window: `VersionedEngine._make` recorded the graph and index, then the
+build read `kb.index` and `kb.graph` again, so a delta during a rebuild gave an engine on the new
+version labelled with the old one (`tests/test_pinned_state.py`, failing on `2fd0b29`).
+
+`KnowledgeBase` now keeps graph and index as one tuple, `_state`, swapped by a single assignment
+wherever a version is published (delta, follower replay, reload, compaction).
+`KnowledgeBase.pinned()` returns the KB's methods over one such pair; `Disambiguator.run`, a
+Python batch (`Linker.many`) and every Rust engine build (`VersionedEngine(kb, build)`, where
+`build` now takes the pinned KB) read only from it. SQL lookups without the in-memory index still
+read the committed tables, not a pinned version.
+
+Reopen if: serving without the in-memory index must also be version-consistent, or derived
+artefacts (dense, KGE, types) need to be pinned with the same pair (A5 covers mmap-backed ones).

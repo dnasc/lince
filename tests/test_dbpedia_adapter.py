@@ -8,6 +8,7 @@ import pytest
 
 from lince.cli.main import main
 from lince.kb.adapters import DBPEDIA, dbpedia_files
+from lince.kb.mapping import stored_config
 from lince.kb.store import KnowledgeBase
 from lince.project.config import config_hash, resolve_config
 from lince.project.sources import kb_config
@@ -95,7 +96,7 @@ def test_cli_ingest_derives_alt_labels_and_loads_transitive_types(tmp_path, caps
     try:
         assert labels(kb) == DERIVED
         assert types(kb, R + "Microsoft") == {O + "Company", O + "Organisation"}
-        assert kb._stored_config() == DBPEDIA
+        assert stored_config(kb.con) == DBPEDIA
         got, _ = link(kb, "<entity>Microsoft</entity> and <entity>Freddie Mercury</entity>")
         assert got == {"Microsoft": R + "Microsoft", "Freddie Mercury": R + "Freddie_Mercury"}
     finally:

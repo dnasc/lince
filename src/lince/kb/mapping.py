@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from lince.core.text import sql_str
-from lince.kb.schema import DISAMB, RDF_TYPE, RDFS_LABEL, REDIRECT, SKOS_ALT, Config
+from lince.kb.schema import DISAMB, RDF_TYPE, RDFS_LABEL, REDIRECT, SKOS_ALT, Config, scalar
 
 Uris = tuple[str, ...]
 
@@ -99,3 +99,12 @@ def config_from_json(text: str) -> Config:
         predicates=pm,
         alt_labels_from_redirects=d.get("alt_labels_from_redirects", False),
     )
+
+
+def stored_config(con) -> Config | None:
+    """The config the KB was ingested with: a caller passing the default ``Config()`` (a bare
+    ``--kb`` path) still gets the project's namespaces and predicate mapping."""
+    if not scalar(con, "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'kb_meta'"):
+        return None
+    row = con.execute("SELECT value FROM kb_meta WHERE key = 'config'").fetchone()
+    return None if row is None else config_from_json(row[0])

@@ -2,7 +2,8 @@
 
 DuckDB admits one read-write process and no readers beside it, so serving processes cannot
 watch the file. The writer instead appends one JSON record per version (the CSR edge changes and
-the index overlay arguments) to ``<db>.deltas/`` and then moves HEAD; followers replay records.
+the index overlay arguments) to ``<db>.deltas/`` and then moves HEAD (``publication``);
+followers replay records.
 
 Derived artefacts live above the KB, so they come in as callbacks: ``on_patch(kb, patch)``
 overlays a record's refreshed rows, ``on_reset(kb)`` drops every loaded copy after a reload.
@@ -10,10 +11,7 @@ overlays a record's refreshed rows, ``on_reset(kb)`` drops every loaded copy aft
 
 from __future__ import annotations
 
-import contextlib
-import fcntl
 import json
-import os
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -24,6 +22,13 @@ from lince.core.text import sql_list, sql_str, truncate_description
 from lince.kb import sql_lookup
 from lince.kb.ingest import load_from_raw
 from lince.kb.mapping import canonical_sql, removal_sql
+from lince.kb.publication import (
+    committed_version,
+    file_lock,
+    head,
+    publish,
+    repair_publication,
+)
 from lince.kb.schema import (
     ALT,
     DISAMB,
@@ -36,12 +41,11 @@ from lince.kb.schema import (
     REDIRECT,
     SKOS_ALT,
     Config,
+    scalar,
 )
 
 if TYPE_CHECKING:
     from lince.kb.store import KnowledgeBase, Refresher
-
-KEEP_RECORDS = 50  # delta records kept for followers; one further behind reloads from DuckDB
 
 PatchHook = Callable[["KnowledgeBase", dict], None]
 ResetHook = Callable[["KnowledgeBase"], None]
@@ -53,27 +57,6 @@ def ignore_patch(kb: KnowledgeBase, patch: dict) -> None:
 
 def ignore_reset(kb: KnowledgeBase) -> None:
     """Default ``on_reset``."""
-
-
-def atomic_write(path: Path, text: str) -> None:
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(text)
-    tmp.replace(path)
-
-
-@contextlib.contextmanager
-def file_lock(d: Path | None):
-    """Serialises writers across processes (the DuckDB lock alone only fails the loser)."""
-    if d is None:
-        yield
-        return
-    d.mkdir(parents=True, exist_ok=True)
-    with open(d / "write.lock", "a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def apply_delta(
@@ -91,6 +74,7 @@ def apply_delta(
     entities = sorted(set(delete_entities))
     with kb._write_lock, file_lock(kb.delta_dir):
         c = kb.con
+        repair_publication(kb)
         if batch_id is not None:
             row = c.execute(
                 "SELECT version FROM versions WHERE batch_id = ?", [batch_id]
@@ -105,18 +89,18 @@ def apply_delta(
         gone = _gone(c, rem_pairs)
         n_now = kb.n_entities()
         parts = index_parts(kb, n_before, bool(added), had_remove)
-        if kb._graph is not None:
-            kb._graph = kb._graph.apply(add=add_pairs, remove=gone, n=n_now)
-        if kb._index is not None:
-            kb._index = kb._index.with_delta(**parts)
+        _swap(kb, add_pairs, gone, n_now, parts)
         patch, refresh = _run_refresher(kb, refresher, new_version, n_now)
-        publish(kb.delta_dir, new_version, batch_id, n_now, add_pairs, gone, parts, patch)
+        published = _try_publish(
+            kb.delta_dir, (new_version, batch_id, n_now, add_pairs, gone, parts, patch)
+        )
         if patch:
             on_patch(kb, patch)
         out = {
             "version": new_version,
             "batch_id": batch_id,
             "duplicate": False,
+            **published,
             "added_triples": n_added,
             "removed_edges": len(gone),
             "added_edges": len(add_pairs),
@@ -125,6 +109,22 @@ def apply_delta(
         if refresher is not None:
             out["refresh"] = refresh
         return out
+
+
+def _swap(kb: KnowledgeBase, add_pairs: list, gone: list, n: int, parts: dict) -> None:
+    g, idx = kb._state
+    new_g = None if g is None else g.apply(add=add_pairs, remove=gone, n=n)
+    kb._state = (new_g, None if idx is None else idx.with_delta(**parts))
+
+
+def _try_publish(d: Path | None, record: tuple) -> dict:
+    """A publication that fails after the commit is reported, not raised: the delta is in, and
+    ``repair_publication`` moves HEAD on the next writer open or delta (a retry included)."""
+    try:
+        publish(d, *record)
+    except Exception as exc:
+        return {"published": False, "publish_error": f"{type(exc).__name__}: {exc}"}
+    return {"published": True}
 
 
 def _commit(
@@ -145,8 +145,7 @@ def _commit(
         n_added = 0
         if added:
             n_added, add_pairs = _stage_added(c, kb.config, added)
-        top = c.execute("SELECT coalesce(max(version), 0) FROM versions").fetchone()
-        new_version = (top[0] if top else 0) + 1
+        new_version = committed_version(c) + 1
         record_touched(c, kb.config, new_version, bool(added), had_remove, bool(entities))
         c.execute(
             "INSERT INTO versions (version, created, added, removed, note, batch_id) "
@@ -419,37 +418,6 @@ def index_parts(kb: KnowledgeBase, n_before: int, had_add: bool, had_remove: boo
     return {"added": added_rows, "removed": removed_rows, "facts": facts, "uris": uris}
 
 
-def publish(d: Path | None, version, batch_id, n, add_pairs, gone, parts, artefacts=None) -> None:
-    if d is None:
-        return
-    rec = {
-        "version": version,
-        "batch_id": batch_id,
-        "n": n,
-        "add": [list(p) for p in add_pairs],
-        "remove": [list(p) for p in gone],
-        "index": {
-            "added": [list(r) for r in parts["added"]],
-            "removed": [list(r) for r in parts["removed"]],
-            "facts": {str(k): list(v) for k, v in parts["facts"].items()},
-            "uris": {str(k): v for k, v in parts["uris"].items()},
-        },
-    }
-    if artefacts:
-        rec["artefacts"] = artefacts
-    atomic_write(d / f"v{version:08d}.json", json.dumps(rec, default=int))
-    atomic_write(d / "HEAD", str(version))
-    for old in sorted(d.glob("v*.json"))[:-KEEP_RECORDS]:
-        old.unlink(missing_ok=True)
-
-
-def head(d: Path | None) -> int:
-    try:
-        return int((d / "HEAD").read_text()) if d is not None else -1
-    except (OSError, ValueError):
-        return -1
-
-
 def refresh(kb: KnowledgeBase, on_patch: PatchHook, on_reset: ResetHook) -> bool:
     """``KnowledgeBase.refresh``: replay the records published since ``kb.version``."""
     d = kb.delta_dir
@@ -483,7 +451,7 @@ def refresh(kb: KnowledgeBase, on_patch: PatchHook, on_reset: ResetHook) -> bool
                 {int(k): (f[0], bool(f[1]), f[2]) for k, f in ix["facts"].items()},
                 {int(k): u for k, u in ix["uris"].items()},
             )
-            kb._index, kb._graph = idx, g
+            kb._state = (g, idx)
             if rec.get("artefacts"):
                 on_patch(kb, rec["artefacts"])
         return True
@@ -491,11 +459,10 @@ def refresh(kb: KnowledgeBase, on_patch: PatchHook, on_reset: ResetHook) -> bool
 
 def reload(kb: KnowledgeBase) -> None:
     had_index = kb._index is not None
-    kb._graph = None
-    _ = kb.con  # reopens read-only, retrying while a writer holds the file
+    c = kb.con  # reopens read-only, retrying while a writer holds the file
     try:
-        _ = kb.graph
-        if had_index:
-            kb.load_index(mmap=kb.mmap)
+        g = kb._build_graph(version=scalar(c, "SELECT coalesce(max(version), 0) FROM versions"))
+        # refresh calls this under kb._refresh_lock, the only publisher of a follower
+        kb._state = (g, kb._open_index(mmap=kb.mmap) if had_index else None)
     finally:
         kb.release_connection()

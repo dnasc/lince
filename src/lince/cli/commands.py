@@ -134,7 +134,7 @@ def train(args) -> None:
     from lince.project.training import train_project
 
     proj = Project.open(args.project_dir)
-    opts = {k: getattr(args, k) for k in ("iterations", "loss", "prior_folds", "threads")}
+    opts = {k: getattr(args, k) for k in ("iterations", "loss", "prior_folds", "threads", "coref")}
     out = train_project(proj, args.train, args.dev, log=_log, **opts)
     keys = {"prune": "dev_accuracy", "ranker": "dev_accuracy_given_gold_in_candidates"}
     dev = ", ".join(f"{k} {out[k][v]}" for k, v in keys.items() if k in out)
@@ -256,12 +256,28 @@ def ingest(args) -> None:
     print(json.dumps(out, indent=1))
 
 
+def _disambiguate_request(arg: str):
+    """The request of ``lince disambiguate``: JSON as the argument, a file, or ``-`` for stdin."""
+    from pydantic import ValidationError
+
+    from lince.serving.schemas import DisambiguateIn
+
+    try:
+        raw = sys.stdin.read() if arg == "-" else arg
+        if arg != "-" and not arg.lstrip().startswith("{"):
+            raw = Path(arg).read_text(encoding="utf-8")
+        body = DisambiguateIn.model_validate_json(raw)
+        return body, Document.from_offsets(body.text, [(m.start, m.end) for m in body.mentions])
+    except (OSError, ValidationError, ValueError) as exc:
+        raise SystemExit(f"error: {exc}") from exc
+
+
 @kb_command
 def disambiguate(args) -> None:
-    text = sys.stdin.read() if args.text == "-" else args.text
-    doc = Document.from_annotated(text)
-    if not doc.mentions:
-        print("lince: no <entity>…</entity> marks in the text: nothing to link", file=sys.stderr)
+    from lince.serving.linking import entity
+    from lince.serving.schemas import request_order
+
+    body, doc = _disambiguate_request(args.request)
     kb = _kb(args, read_only=True)
     if args.project:
         kb.load_index()
@@ -269,26 +285,9 @@ def disambiguate(args) -> None:
     else:
         dis = Disambiguator(kb, _settings(args))
     results, trace = dis.run(doc)
-    print(
-        json.dumps(
-            {
-                "kb_version": trace.kb_version,
-                "entities": [
-                    {
-                        "surface": r.mention.surface,
-                        "start": r.mention.start,
-                        "uri": r.uri,
-                        "score": round(r.score, 6),
-                        "candidates": len(r.candidates),
-                    }
-                    for r in results
-                ],
-                "ms": round(trace.ms_candidates + trace.ms_graph + trace.ms_rank, 2),
-            },
-            indent=1,
-            ensure_ascii=False,
-        )
-    )
+    entities = request_order(body, [entity(r.mention, r.uri, r.score) for r in results])
+    out = {"kb_version": trace.kb_version, "entities": entities}
+    print(json.dumps(out, indent=1, ensure_ascii=False))
 
 
 @kb_command
@@ -301,15 +300,18 @@ def delta(args) -> None:
     bad = unreadable_delta_input([*args.add, *args.remove])
     if bad:
         raise SystemExit(f"error: {bad}")
-    kb = _kb(args)
-    out = kb.apply_delta(
-        args.add, args.remove, args.note, batch_id=args.batch_id, refresher=refresher
+    out = _kb(args).apply_delta(
+        args.add, args.remove, args.note, args.batch_id, refresher=refresher
     )
     print(json.dumps(out, indent=1))
-    if "error" in out.get("refresh", {}):
-        # distinct from 1 (the delta failed): the delta is committed, only the refresh is not
-        sys.stderr.write(f"error: refresh failed: {out['refresh']['error']}\n")
-        raise SystemExit(3)
+    # 3 and 4 are distinct from 1 (the delta failed): the delta is committed in both
+    refresh_error, unpublished = out.get("refresh", {}).get("error"), out.get("published") is False
+    if refresh_error:
+        sys.stderr.write(f"error: refresh failed: {refresh_error}\n")
+    if unpublished:
+        sys.stderr.write(f"error: not published until the next delta: {out['publish_error']}\n")
+    if refresh_error or unpublished:
+        raise SystemExit(4 if unpublished else 3)
 
 
 @kb_command

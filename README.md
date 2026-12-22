@@ -8,7 +8,7 @@ while you serve: a delta becomes a new KB version without a rebuild. Ranking is 
 over prior, string, graph, type and GNN features, and a GIL-free Rust engine runs inference.
 
 Lince **disambiguates**; it does not find mentions. Put a NER model, a dictionary spotter or
-editorial tags in front (`<entity>…</entity>`, NIF or JSONL spans). It is not tied to Wikidata,
+editors in front and send their spans as JSON offsets, NIF or JSONL. It is not tied to Wikidata,
 Wikipedia or English: Wikidata5M and AIDA-CoNLL are its benchmarks, not its scope.
 
 ## Results
@@ -98,7 +98,7 @@ graph (N-Triples · Turtle · SQL) ─ lince build ─▶ DuckDB: source of trut
                                                      ▼
                               MemIndex · CSR graph · vectors · types · GNN embeddings
                                                      │
-document with marked mentions ─▶ candidates ─▶ prune ─▶ features ─▶ rank ─▶ entity per mention
+text + mention offsets ──────▶ candidates ─▶ prune ─▶ features ─▶ rank ─▶ entity per mention
                      labels, fuzzy, prior, dense  (GBDT)  prior, string,  (GBDT)
                                                           graph, types, GNN
 ```
@@ -146,7 +146,7 @@ mounted (`HF_HOME`). `make docker-smoke` checks the image against a local server
 ### Config D on Wikidata5M
 
 Serve the trained ranker's model card with the KB it was trained on. Every annotation route
-(single-document, `/AGDISTIS`, NIF and batch) runs on the Rust engine with the card's settings:
+(single-document, NIF and batch) runs on the Rust engine with the card's settings:
 
 ```bash
 LINCE_BATCH_ENGINE=rust lince --kb data/kb/wd5m.duckdb --wikidata serve \
@@ -198,41 +198,10 @@ file version into a private temporary directory. `--model-dir` with `--kb` needs
 
 ## Contributing
 
-Work starts from a GitHub issue; [AGENTS.md](AGENTS.md) holds the working agreement and
-invariants for people and agents alike. Why things are the way they are:
-[docs/decisions.md](docs/decisions.md).
-
-`make check` must be green before every PR: ruff, cargo fmt + clippy, basedpyright, vulture and
-pytest with a coverage ratchet.
-
-### What guards `main`
-
-No server-side guard: rulesets and branch protection need GitHub Pro for a private repo, and
-GitHub Actions is unavailable. The `pre-push` hook refuses pushes to `main`, the `commit-msg`
-hook enforces the commit policy (`scripts/process_policy.py`), and a PR is merged only after
-`ci-local` runs `make check` on its head commit (decision 2026-12-09).
-
-The project settings load Dev Kit's `github-flow` plugin from a reviewed commit. The merge hook
-requires an independent review of the exact PR head, a passing gate, a published State comment
-and a squash command pinned to that head: `--match-head-commit <sha>` and a `--body-file` that
-contains ``Gate: `ci_local.py run <N>` passed on <sha>.`` (``gh pr checks <N>`` once Actions
-runs). AGENTS.md lists every check, and decision 2026-12-14 records what the guard does not
-cover.
-
-- Codex loads the plugin in a trusted project. Start a new Lince session, open `/hooks` and
-  review and trust the `github-flow@lince-dev-kit` PreToolUse hook.
-- Claude Code registers the marketplace after project trust. Accept the plugin installation
-  prompt or run `claude plugin install github-flow@lince-dev-kit --scope project`. Reload
-  plugins and check `/hooks` for the `github-flow@lince-dev-kit` hook.
-
-Both clients need Git read access to `dnasc/dev-kit`. Update the commit in
-`.agents/plugins/marketplace.json`, `.claude/settings.json` and the planner fetch in AGENTS.md
-together when upgrading, so `github-flow` and the planner share one Dev Kit commit. In
-Claude Code, reopen the project to refresh the marketplace, then run
-`claude plugin update github-flow@lince-dev-kit --scope project` and reload plugins.
+[CONTRIBUTING.md](CONTRIBUTING.md): how work starts, the gate, and what guards `main`.
 
 ## License and origin
 
 AGPL-3.0, as AGDISTIS. Lince started as a rebuild of
 [AGDISTIS](https://github.com/dice-group/AGDISTIS) (graph-based named entity disambiguation)
-and keeps its algorithm as the `classic` profile and its form API as `POST /AGDISTIS`.
+and keeps its algorithm as the `classic` profile.

@@ -167,20 +167,15 @@ def serve(root: Path, mmap: bool) -> dict:
         with TestClient(app) as client:
             startup = time.perf_counter() - start
             startup_rss = rss_bytes()
-            batches = [
-                {"documents": [{"text": s} for s in docs[i : i + 32]]}
-                for i in range(0, len(docs), 32)
-            ]
+            batches = [{"documents": docs[i : i + 32]} for i in range(0, len(docs), 32)]
             start = time.perf_counter()
             first_reply = batch_request(client, batches[0])
             cold = time.perf_counter() - start
             python_latency = latency(
-                lambda doc: client.post("/disambiguate", json={"text": doc}).raise_for_status(),
+                lambda doc: client.post("/disambiguate", json=doc).raise_for_status(),
                 docs,
             )
-            rust_latency = latency(
-                lambda doc: batch_request(client, {"documents": [{"text": doc}]}), docs
-            )
+            rust_latency = latency(lambda doc: batch_request(client, {"documents": [doc]}), docs)
             rates = []
             for _ in range(3):
                 start = time.perf_counter()
@@ -229,7 +224,9 @@ def delta(root: Path, params: Parameters, *, components: bool = False) -> dict:
     results = []
     try:
         engine = VersionedEngine(
-            kb, lambda: make_rust_engine(proj, kb, proj.settings("fast"), None), lazy=True
+            kb,
+            lambda pinned: make_rust_engine(proj, pinned, proj.settings("fast"), None),
+            lazy=True,
         )
         then = time.perf_counter()
         engine.get()

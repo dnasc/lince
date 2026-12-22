@@ -21,6 +21,7 @@ from lince.ranking.modelcard import (
     model_card_path,
     serving_settings,
 )
+from tests import marks
 
 FP = {"version": 0, "entities": 3, "labels": 5, "edges": 2, "types": 1, "redirects": 0, "pem": 4}
 
@@ -248,7 +249,7 @@ def test_spawned_workers_serve_a_card_from_another_cwd_on_a_read_only_mount(toy,
     texts = ["O <entity>Santos</entity> venceu.", *REFRESH_TEXTS]
     kb = toy.kb(read_only=True)
     with TestClient(create_app(kb, disambiguator=toy.disambiguator(kb, "fast"))) as client:
-        want = _items([client.post("/disambiguate", json={"text": t}).json() for t in texts])
+        want = _items([client.post("/disambiguate", json=marks.body(t)).json() for t in texts])
     kb.close()
     assert any(r["entities"] for r in want)
 
@@ -260,7 +261,7 @@ def test_spawned_workers_serve_a_card_from_another_cwd_on_a_read_only_mount(toy,
     server, base, log = _spawn(toy.kb_path, card, elsewhere, tmp_path / "server.log")
     try:
         _wait_ready(server, base, log)
-        documents = [{"text": t} for t in texts]
+        documents = [marks.body(t) for t in texts]
         pids = set()
         deadline = time.monotonic() + 60
         while len(pids) < 2 and time.monotonic() < deadline:

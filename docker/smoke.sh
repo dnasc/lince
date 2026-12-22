@@ -9,7 +9,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 LPORT=${LPORT:-18091}
 CPORT=${CPORT:-18092}
 NAME=lince-smoke-$$
-DOC='{"text": "O <entity>Fortaleza</entity> venceu o <entity>Corinthians</entity> no <entity>Castelão</entity> e o técnico elogiou o time."}'
+DOC='{"text": "O Fortaleza venceu o Corinthians no Castelão e o técnico elogiou o time.", "mentions": [{"start": 2, "end": 11}, {"start": 21, "end": 32}, {"start": 36, "end": 44}]}'
 TMP=$(mktemp -d)
 PID=
 
@@ -62,7 +62,7 @@ python3 - "$TMP/$LPORT.json" "$TMP/$CPORT.json" <<'EOF'
 import json, math, sys
 local, container = (json.load(open(p))["entities"] for p in sys.argv[1:])
 print(json.dumps(container, ensure_ascii=False))
-key = lambda e: (e["namedEntity"], e["start"], e["offset"], e["disambiguatedURL"])
+key = lambda e: (e["surface"], e["start"], e["end"], e["entity"])
 same = (
     local
     and [key(e) for e in local] == [key(e) for e in container]

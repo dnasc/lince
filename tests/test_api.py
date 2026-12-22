@@ -1,25 +1,63 @@
+from unittest.mock import ANY
+
+import pytest
 from fastapi.testclient import TestClient
 
 from lince.kb.store import KnowledgeBase
 from lince.serving.api import create_app
+from tests import marks
 from tests.test_kb import BASE, R, nt
 
 
-def test_api_roundtrip(tmp_path):
+def make_client(tmp_path) -> TestClient:
     f = tmp_path / "base.nt"
     f.write_text(nt(BASE), encoding="utf-8")
     kb = KnowledgeBase(tmp_path / "kb.duckdb")
     kb.ingest([f])
-    client = TestClient(create_app(kb))
-    text = "<entity>Angela Merkel</entity> lives in <entity>Berlin</entity>."
-    r = client.post("/disambiguate", json={"text": text})
+    return TestClient(create_app(kb))
+
+
+def test_api_roundtrip(tmp_path):
+    client = make_client(tmp_path)
+    text = "Angela Merkel lives in Berlin."
+    mentions = [{"start": 23, "end": 29}, {"start": 0, "end": 13}]  # not in text order
+    r = client.post("/disambiguate", json={"text": text, "mentions": mentions})
     assert r.status_code == 200
-    got = {e["namedEntity"]: e["disambiguatedURL"] for e in r.json()["entities"]}
-    assert got == {"Angela Merkel": R + "Angela_Merkel", "Berlin": R + "Berlin"}
-    r = client.post("/AGDISTIS", data={"text": text, "type": "agdistis"})
-    assert r.status_code == 200 and len(r.json()) == 2
-    assert client.post("/disambiguate", json={"text": "<entity>open"}).status_code == 400
+    assert r.json() == {
+        "kb_version": 0,
+        "entities": [
+            {"start": 23, "end": 29, "surface": "Berlin", "entity": R + "Berlin", "score": ANY},
+            {
+                "start": 0,
+                "end": 13,
+                "surface": "Angela Merkel",
+                "entity": R + "Angela_Merkel",
+                "score": ANY,
+            },
+        ],
+    }
+    r = client.post("/disambiguate", json={"text": "<entity>Berlin</entity>", "mentions": []})
+    assert r.json() == {"kb_version": 0, "entities": []}  # marks are plain text
+    assert client.post("/AGDISTIS", data={"text": "x", "type": "agdistis"}).status_code == 404
     assert client.get("/kb/stats").json()["version"] == 0
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ({"text": "Berlin"}, 422),  # mentions are required
+        ({"text": "Berlin", "mentions": None}, 422),
+        ({"text": "Berlin", "mentions": [{"start": 0, "end": 6, "tag": "LOC"}]}, 422),
+        ({"text": "Berlin", "mentions": [{"start": 0}]}, 422),
+        ({"text": "Berlin", "mentions": [{"start": "0", "end": 6}]}, 422),
+        ({"text": "Berlin", "mentions": [{"start": 0, "end": 7}]}, 400),
+        ({"text": "Berlin", "mentions": [{"start": 3, "end": 3}]}, 400),
+        ({"text": "Berlin", "mentions": [{"start": -1, "end": 2}]}, 400),
+        ({"text": "Berlin", "mentions": [{"start": 0, "end": 4}, {"start": 2, "end": 6}]}, 400),
+    ],
+)
+def test_request_validation(tmp_path, body, status):
+    assert make_client(tmp_path).post("/disambiguate", json=body).status_code == status
 
 
 def test_read_only_server_refuses_writes(tmp_path):
@@ -30,7 +68,9 @@ def test_read_only_server_refuses_writes(tmp_path):
     client = TestClient(create_app(kb, writable=False))
     assert client.post("/kb/delta", json={"added": []}).status_code == 403
     assert client.post("/kb/compact").status_code == 403
-    assert client.post("/disambiguate", json={"text": "<entity>Berlin</entity>"}).status_code == 200
+    assert (
+        client.post("/disambiguate", json=marks.body("<entity>Berlin</entity>")).status_code == 200
+    )
 
 
 def test_stats_on_a_read_only_kb_without_refresh_column(tmp_path):
@@ -59,7 +99,9 @@ def test_read_only_server_writes_nothing_next_to_the_kb(tmp_path):
     kb.ingest([f])
     assert kb.delta_dir is not None
     client = TestClient(create_app(kb, writable=False))
-    assert client.post("/disambiguate", json={"text": "<entity>Berlin</entity>"}).status_code == 200
+    assert (
+        client.post("/disambiguate", json=marks.body("<entity>Berlin</entity>")).status_code == 200
+    )
     assert client.get("/kb/jobs/0123456789abcdef").status_code == 404
     assert not (kb.delta_dir / "jobs").exists()
 

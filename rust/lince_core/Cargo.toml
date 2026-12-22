@@ -31,7 +31,7 @@ model2vec-rs = { version = "0.6.0", default-features = false, features = ["onig"
 mimalloc = { version = "0.1", optional = true, default-features = false }
 
 [lints.clippy]
-# Ratchet (dev-kit adoption, 2026-12-09): lints firing before clippy joined the gate. Fix the code
+# Ratchet (gate adoption, 2026-12-09): lints firing before clippy joined the gate. Fix the code
 # and delete a line; never add one.
 chunks_exact_to_as_chunks = "allow"
 manual_checked_ops = "allow"

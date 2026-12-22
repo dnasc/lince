@@ -1,9 +1,10 @@
+use super::coref::{CorefCfg, Links};
 use super::dense::load_prefix;
 use super::{char_spans, tag_codes, utf8, view, view2, Arrays, Cfg, Dense, Engine, Offs, Pipe};
 use crate::coh::Emb;
 use crate::extras::{ExtraCfg, Extras};
 use crate::gbdt::Gbdt;
-use crate::groups::{check_groups, Need, CHEAP, DOC, FULL, STAGE1, TEAM};
+use crate::groups::{check_groups, Need, CHEAP, COREF, COREF_MODEL, DOC, FULL, STAGE1, TEAM};
 use crate::perf::Caches;
 use half::f16;
 use model2vec_rs::model::StaticModel;
@@ -26,7 +27,8 @@ impl Engine {
                         dense_pool=50_000, dense_pop=0.05, dense_gate=0.9, context_chars=150, ranker_json=None,
                         prune_json=None, prune_k=10, max_out_degree=None, ranker_features=None,
                         prune_features=None, doc_context=false, ppr_iters=8, ppr_alpha=0.85,
-                        gnn_window=150, type_window=150, mention_model_dir=None, feature_groups=None))]
+                        gnn_window=150, type_window=150, mention_model_dir=None, feature_groups=None,
+                        coref=false, coref_k=5, coref_links="subset", coref_threshold=0.5, pair_json=None))]
     fn new(
         arrays: &Bound<'_, PyDict>,
         prior_k: usize,
@@ -54,6 +56,11 @@ impl Engine {
         type_window: usize,
         mention_model_dir: Option<String>,
         feature_groups: Option<HashMap<String, Vec<String>>>,
+        coref: bool,
+        coref_k: usize,
+        coref_links: &str,
+        coref_threshold: f64,
+        pair_json: Option<String>,
     ) -> PyResult<Self> {
         check_groups(feature_groups.as_ref(), ranker_features.is_some())?;
         let reuse_window = mention_model_dir.is_some() && mention_model_dir == model_dir;
@@ -117,6 +124,11 @@ impl Engine {
                 .map_err(|e| PyValueError::new_err(format!("{p}: {e}")))?;
             Gbdt::parse(&t).map_err(|e| PyValueError::new_err(format!("{p}: {e}")))
         };
+        let pair = match &pair_json {
+            Some(p) if coref => Some(load(p)?),
+            _ => None,
+        };
+        let coref = CorefCfg::new(coref, coref_k, coref_links, coref_threshold, pair)?;
         let pipe = match ranker_json {
             None => None,
             Some(rj) => {
@@ -163,6 +175,12 @@ impl Engine {
                 avail.extend(extras.names());
                 if pr.is_some() {
                     avail.extend(STAGE1);
+                }
+                if let Some(c) = &coref {
+                    avail.extend(COREF);
+                    if c.links == Links::Model {
+                        avail.extend(COREF_MODEL);
+                    }
                 }
                 let ranker_names = resolve(ranker_features, &FULL, &avail, "ranker")?;
                 let prune_names = resolve(prune_features, &CHEAP, &CHEAP, "prune")?;
@@ -211,6 +229,7 @@ impl Engine {
                 threshold: threshold_trigram,
                 search_limit,
                 fuzzy_kind,
+                coref,
             },
         })
     }
@@ -407,13 +426,15 @@ impl Engine {
     /// the L2-normalised context embeddings (None without a dense model). Rest:: priors maps `(mention, entity) -> p(e|m)`;
     /// meta lists `(mention, entity, flags, best_sim)` for every candidate pair in per-mention order
     /// (flags: 1 exact, 2 fuzzy, 4 prior; best_sim = -1.0 when no string match).
-    #[pyo3(signature = (doc_text, mentions))]
+    /// `tags` (NER tag per mention) are needed when coreference links by tokens or the pair model.
+    #[pyo3(signature = (doc_text, mentions, tags=None))]
     #[allow(clippy::type_complexity)]
     fn candidates<'py>(
         &self,
         py: Python<'py>,
         doc_text: &str,
         mentions: Vec<(usize, usize)>,
+        tags: Option<Vec<Option<String>>>,
     ) -> PyResult<(
         Vec<Vec<i32>>,
         Vec<i32>,
@@ -421,13 +442,17 @@ impl Engine {
         Vec<(usize, i32, u8, f64)>,
         Option<Bound<'py, PyArray2<f32>>>,
     )> {
-        let ((per, seeds, priors, meta), qv) = py.detach(|| {
+        let tags = super::coref::given_tags(self.cfg.coref.as_ref(), mentions.len(), tags)?;
+        let ((per, seeds, priors, meta, _), qv) = py.detach(|| {
             let spans = char_spans(doc_text, &mentions);
             let qv = self
                 .dense
                 .as_ref()
                 .map(|dn| self.encode(dn, doc_text, &mentions));
-            (self.run(doc_text, &spans, qv.as_deref()), qv)
+            (
+                self.run(doc_text, &spans, &tags, &mentions, qv.as_deref()),
+                qv,
+            )
         });
         let qvec = match (qv, &self.dense) {
             (Some(v), Some(dn)) => Some(PyArray1::from_vec(py, v).reshape([mentions.len(), dn.d])?),

@@ -1,0 +1,23 @@
+name: coref_ship
+description: >
+  Issue #274: the accuracy-protocol report for name expansion by the pairwise coreference model
+  (#272 chose it on testa). Full config D (base: the AGDISTIS rewrite, the shipped prune model)
+  against D with the model's links in place of the rewrite, the pair model refitted with numeric
+  tags (data/kb/coref_pair.cbm, threshold 0.35, the testa F1 maximum) and the prune model refitted
+  for those candidates (scripts/refit_prune.py). Rule, fixed before the run: testb confirms the
+  model when its mean in-KB accuracy over seeds 0 and 1 is at least the base's, both from this run.
+  KORE50 and Reuters-128 are reported, not part of the rule.
+kb: data/kb/wd5m.duckdb
+wikidata: true
+base:
+  card: data/kb/ranker_combo_D_s0.cbm
+variants:
+  - name: model
+    settings: {heuristic_expansion: false, coref: true, coref_links: model, coref_model_path: data/kb/coref_pair.cbm, coref_threshold: 0.35, prune_model_path: data/kb/prune_potion_coref.cbm}
+seeds: [0, 1]
+splits:
+  train: train
+  select: testa
+  report: [testb, kore50, reuters128]
+catboost: {iterations: 1500, depth: 6, learning_rate: 0.05, loss: YetiRank, od_wait: 100, threads: 8}
+tag_dropout: 0.3

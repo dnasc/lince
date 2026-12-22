@@ -16,6 +16,7 @@ from lince.project.training import build_prior, train_project
 from lince.ranking.disambiguate import Disambiguator
 from lince.ranking.prune import keep_best
 from lince.serving.api import create_app, project_batch_engine
+from tests import marks
 from tests.test_project import TOY, project  # noqa: F401 (fixture)
 
 
@@ -98,7 +99,7 @@ def test_train_card_and_serve_adaptive_project(project, tmp_path):  # noqa: F811
     assert s.prune_model_path and (s.prune_min, s.prune_k, s.prune_max) == (1, 2, 5)
     kb = p.kb()
     try:
-        doc = Document.from_annotated("<entity>Santos</entity> joga em <entity>São Paulo</entity>.")
+        doc = marks.doc("<entity>Santos</entity> joga em <entity>São Paulo</entity>.")
         dis = p.disambiguator(kb, "fast")
         assert isinstance(dis, Disambiguator)
         pool, _, _ = dis.candidates_only(doc)
@@ -130,12 +131,12 @@ def test_train_card_and_serve_adaptive_project(project, tmp_path):  # noqa: F811
                 "/disambiguate/batch",
                 json={
                     "documents": [
-                        {"text": "<entity>Santos</entity> joga em <entity>São Paulo</entity>."}
+                        marks.body("<entity>Santos</entity> joga em <entity>São Paulo</entity>.")
                     ]
                 },
             )
         assert response.status_code == 200
         rows = response.json()["results"][0]["entities"]
-        assert [r["disambiguatedURL"] for r in rows] == [r.uri for r in results]
+        assert [r["entity"] for r in rows] == [r.uri for r in results]
     finally:
         kb.close()

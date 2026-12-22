@@ -4,13 +4,13 @@ import dataclasses
 
 import pytest
 
-from lince.core.document import Document
 from lince.core.stem import lancaster, stem_label
 from lince.engines.annotate import rust_blockers
 from lince.features.cache import extraction_settings
 from lince.index.candidates import is_acronym
 from lince.kb.store import KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
+from tests import marks
 from tests.test_kb import ALT, LABEL, TYPE, O, R, nt
 
 KB = [
@@ -47,7 +47,7 @@ def kb(tmp_path, request):
 
 
 def cands(kb, text, **kw) -> dict[str, set[str]]:
-    doc = Document.from_annotated(text)
+    doc = marks.doc(text)
     per_mention, _, _ = Disambiguator(kb, Settings(**kw)).candidates_only(doc)
     uris = kb.uris(e for c in per_mention for e in c)
     return {m.surface: {uris[e] for e in c} for m, c in zip(doc.mentions, per_mention, strict=True)}

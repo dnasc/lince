@@ -33,7 +33,7 @@ lince train  build/kg train.jsonl --dev dev.jsonl
 lince evaluate build/kg test.jsonl --profiles classic,fast
 lince --project build/kg annotate docs.parquet out/   # batch: link pre-marked mentions, partitioned Parquet out
 lince serve --project build/kg --profile fast    # POST /disambiguate, /disambiguate/batch, /disambiguate/nif
-lince disambiguate --project build/kg --profile classic "<entity>Santos</entity> venceu."
+lince disambiguate --project build/kg --profile classic request.json   # same JSON as POST /disambiguate
 lince info build/kg                              # manifest summary + which profiles are ready
 
 # later: new triples without a rebuild (section 7; the toy runs it as make -C examples/toy_kg delta)
@@ -51,33 +51,29 @@ moved aside as `models.stale-<time>`).
 `build`, `prior` and `train` print one summary line on stdout and their progress on stderr;
 `--json` prints the full report (built steps, prior sources and stats, training metrics) instead.
 
-The disambiguator accepts `<entity>…</entity>` marks, HTTP mention offsets, or NIF/JSONL spans
-through the Python API. Supply the mentions from a NER model, a dictionary spotter or your editors.
+The disambiguator links mentions you supply as offsets (JSON over HTTP and `lince disambiguate`),
+NIF spans or JSONL spans. Supply them from a NER model, a dictionary spotter or your editors.
 
 ### HTTP: one document or a batch
 
 | Request | Body | Answer |
 |---|---|---|
-| `POST /disambiguate` | `{"text": "<entity>Santos</entity> venceu."}` | `{"kb_version", "entities": [{"namedEntity", "start", "offset", "disambiguatedURL", "score"}]}`; `400` for malformed marks |
-| `POST /disambiguate/batch` | `{"documents": [{"id": "a1", "text": "..."}, ...]}` (`id` optional, echoed as given, duplicates allowed; default the position) | `200 {"kb_version", "results": [...]}`, positional (the k-th result is the k-th document): per document `{"id", "kb_version", "entities"}`, or `{"id", "error": {"status", "detail"}}` with the status `/disambiguate` would have answered |
-| `POST /AGDISTIS` | form `text=...&type=agdistis` (the original API) | the `entities` list |
+| `POST /disambiguate` | `{"text": "O Santos venceu.", "mentions": [{"start": 2, "end": 8}]}` | `{"kb_version", "entities": [{"start", "end", "surface", "entity", "score"}]}`, one entity per mention in the request's order; `400` for invalid spans, `422` for a body that fails the schema |
+| `POST /disambiguate/batch` | `{"documents": [{"id": "a1", "text": "...", "mentions": [...]}, ...]}` (`id` optional, echoed as given, duplicates allowed; default the position) | `200 {"kb_version", "results": [...]}`, positional (the k-th result is the k-th document): per document `{"id", "kb_version", "entities"}`, or `{"id", "error": {"status", "detail"}}` with the status `/disambiguate` would have answered |
 | `POST /disambiguate/nif` | NIF 2.0 Turtle (`Content-Type: application/x-turtle` or `text/turtle`): `nif:Context` with `nif:isString`, `nif:Phrase` mentions with `nif:referenceContext`, `nif:beginIndex`, `nif:endIndex` | the request graph with one `itsrdf:taIdentRef` per phrase, in the request's content type; `X-Lince-KB-Version` header; `400` malformed Turtle or spans, `415` another content type |
 | `GET /health` | | `200 {"kb_version", "profile", "engine", "engine_fallback"}` for the worker that answers, without a KB query |
 
-Both JSON routes also accept plain text with a `mentions` array on each document.
-For example, `{"text":"Santos venceu.","mentions":[{"start":0,"end":6}]}`.
-Positions are zero-based Unicode character offsets with exclusive ends. Spans must be nonempty,
-within the text and disjoint. Responses order mentions by position. A document can use inline
-tags or offsets; with offsets the text is literal, so `<entity>` in it is text. An empty
-`mentions` array is how to say a document has no mentions: it answers `"entities": []`. A
-document with neither marks nor `mentions` also links nothing, but its answer (or its batch
-result) carries `"warnings": ["no <entity>…</entity> marks and no \"mentions\": ..."]`, since
-that is usually a forgotten mark; `lince disambiguate` prints a similar hint on stderr. The
-`warnings` key is absent otherwise. Invalid spans get `400`
-or the same status inside a batch result. A body that fails schema validation, such as
-non-integer offsets, gets `422` for the request.
+Every document carries `text` and `mentions`, a list of `{"start", "end"}`: zero-based Unicode
+code point offsets with exclusive ends. The text is not repeated per mention and is taken
+literally, so markup in it is text. `mentions` is required; `[]` is a document without mentions
+and answers `"entities": []`. Spans must be nonempty, within the text and disjoint; otherwise the
+document gets `400` (or that status inside its batch result). A body that fails the schema, such
+as a missing `mentions`, non-integer offsets or an unknown key in a mention, gets `422` for the
+request. Each answer entity repeats its span and `surface` (`text[start:end]`), so answers can be
+matched by position or read alone. `lince disambiguate` takes the same request as an argument, a
+file or `-` (stdin) and prints the same answer.
 
-`"disambiguatedURL": null` means NIL: the mention was linked to no entity in the KB (no
+`"entity": null` means NIL: the mention was linked to no entity in the KB (no
 candidate was found for it). The JSON routes keep the mention in the answer;
 NIF gives it a `notInWiki` URI instead (below).
 
@@ -100,8 +96,8 @@ model2vec directory), in one `annotate_batch` call on the engine's threads, agai
 KB snapshot. The engine is built on the first batch. Otherwise they run on a thread pool over the
 Python disambiguator (one at a time with `--serialize` or `--no-index`) with one graph version per
 batch; the index and artefact rows follow live state, as for single requests. Answers are those of
-one `/disambiguate` request per document. All four annotation routes enforce the same body and
-mention limits. The body cap counts bytes before decoding JSON or form data. A document over
+one `/disambiguate` request per document. All three annotation routes enforce the same body and
+mention limits. The body cap counts bytes before decoding JSON or Turtle. A document over
 the mention cap gets `413`, as an individual error item in a batch; a `mentions` array over the
 cap is counted before its items are validated, so malformed items in it do not turn the `413`
 into a `422`. The document and character limits apply after JSON decoding:
@@ -110,11 +106,11 @@ into a `422`. The document and character limits apply after JSON decoding:
 |---|---|---|
 | `LINCE_MAX_REQUEST_BYTES` | 16777216 (16 MiB) | body bytes on each annotation request; more answers `413` |
 | `LINCE_NIF_MAX_BYTES` | 2097152 (2 MiB) | body bytes on `/disambiguate/nif`, checked before parsing (the lower of this and `LINCE_MAX_REQUEST_BYTES` applies); more answers `413` |
-| `LINCE_MAX_MENTIONS` | 160 | marked mentions per document; more answers `413` before engine dispatch |
+| `LINCE_MAX_MENTIONS` | 160 | entries of `mentions` (or NIF phrases) per document; more answers `413` before engine dispatch |
 | `LINCE_BATCH_MAX_DOCS` | 256 | documents per request; more answers `413` |
-| `LINCE_BATCH_MAX_CHARS` | 1000000 | characters per request: the one text of `/disambiguate` or `/AGDISTIS`, all texts of a batch together; more answers `413` |
+| `LINCE_BATCH_MAX_CHARS` | 1000000 | characters per request: the one text of `/disambiguate`, all texts of a batch together; more answers `413` |
 | `LINCE_BATCH_THREADS` | 0: all cores; with `--workers N`, `--threads-per-worker` (default 1) unless set | documents linked in parallel, shared by concurrent batches |
-| `LINCE_BATCH_ENGINE` | `auto` | the engine of every annotation route (`/disambiguate`, `/AGDISTIS`, NIF, batch); `python` keeps them on the Python disambiguator; `rust` makes a profile or setting the engine refuses (or a missing `--model-dir`) a startup error |
+| `LINCE_BATCH_ENGINE` | `auto` | the engine of every annotation route (`/disambiguate`, NIF, batch); `python` keeps them on the Python disambiguator; `rust` makes a profile or setting the engine refuses (or a missing `--model-dir`) a startup error |
 
 `GET /health` is the probe of the Docker `HEALTHCHECK` and `docker/smoke.sh`. It reads only what
 the worker holds in memory: `kb_version` is the version that worker serves now (it adopts newer
@@ -214,7 +210,7 @@ prior: {alias_weight: 0.1}
 train: {iterations: 500, prior_k: 30, max_out_degree: 200, prune_k: 10, prune: auto,
         loss: YetiRank, depth: 6, learning_rate: 0.05, tag_dropout: 0.3, dense_k: 0,
         dense_gate: 1.01,
-        use: [dense, kge], prior_folds: 3, threads: 4, seed: 0}
+        use: [dense, kge], prior_folds: 3, coref: false, threads: 4, seed: 0}
 profiles:
   quality: {cross_encoder: null, threshold: 0.0, weight: 1.0, k: 5, window: 300}
 ```
@@ -251,8 +247,8 @@ Notes:
 | `kge/` (FastRP) | the graph | `kge_coh*` features: similarity to other mentions' candidates when no short path links them | deterministic, no training; new entities get the mean of their neighbours (see section 7) |
 | `graph/` | the graph | global PageRank + reverse CSR for `graph_extra` (`pr`, `mw`, `ppr`) | optional, off in the default profiles |
 | `prior/` + `pem` table | aliases + corpus | p(e\|m): candidate generation (`prior_k`) and the strongest ranker feature | see section 6 |
-| `models/prune.cbm` | corpus | stage 1: keeps the best `prune_k` candidates per mention before the graph step | trained only when some mention has more than `prune_k` candidates |
-| `models/ranker.cbm` | corpus | stage 2: YetiRank over prior, string, dense, kge, coherence and type features | each model has a `.cbm.json` card (features, settings, KB fingerprint, corpus hash, dev accuracy, importances) |
+| `models/<bundle>/prune.cbm` | corpus | stage 1: keeps the best `prune_k` candidates per mention before the graph step | trained only when some mention has more than `prune_k` candidates |
+| `models/<bundle>/ranker.cbm` | corpus | stage 2: YetiRank over prior, string, dense, kge, coherence and type features | each model has a `.cbm.json` card (features, settings, KB fingerprint, corpus hash, dev accuracy, importances) |
 
 The manifest (`manifest.json`) holds the version of the code, the config hash, the resolved config,
 the KB fingerprint and one entry per artefact and model. `lince info DIR` summarises it.
@@ -284,7 +280,7 @@ from lince.core.document import Document
 proj = Project.open("build/kg")
 kb = proj.kb()  # read-only, in-memory index loaded
 dis = proj.disambiguator(kb, "fast")  # or "classic" / "quality"
-results, trace = dis.run(Document.from_annotated("O <entity>Santos</entity> venceu."))
+results, trace = dis.run(Document.from_offsets("O Santos venceu.", [(2, 8)]))
 # HTTP: create_app(kb, writable=False, disambiguator=dis)
 ```
 
@@ -421,7 +417,23 @@ in the project configuration. The first value reserves slots, the middle defines
 per-document budget as fixed-width pruning, and the last caps any one mention. Training
 records the policy in the model card that serving reads. This policy uses Python inference.
 
-Model cards are written next to the models and referenced in the manifest.
+`train.coref: true` (or `lince train --coref`) first fits a pairwise mention coreference model:
+every pair of mentions in a training document, positive when both carry the same gold entity,
+with its top-prior feature held out like the ranker's rows. A short mention linked to a longer one
+borrows its candidates, and the ranker gets the `coref` and `coref_p` columns, in place of the
+AGDISTIS name rewrite. The link threshold is the dev F1 maximum. The model goes into the bundle as
+`pair.cbm`, and the prune and ranker cards record its hash: serving refuses another pair model. On
+AIDA it finds coreferent pairs at F1 0.90 against 0.83 for the rewrite (`docs/decisions.md`).
+
+Model cards are written next to the models and referenced in the manifest. Each `lince train` run
+writes its prune model, ranker and cards to a new `models/<bundle>/` directory, and saving the
+manifest is what switches serving to it: a run that fails or is killed leaves the previous models
+in use. The bundle the manifest named before stays one more run, since a server started on it may
+still read its files; older bundles and leftovers of failed runs are removed after a successful run.
+`<bundle>` is the UTC start time and a random suffix (`20261221T183000Z-a1b2c3`). Projects trained
+before bundles keep `models/prune.cbm` and `models/ranker.cbm` at the top level; they load as
+before, and those files go after the second retraining. Other files in `models/` are never
+touched.
 
 Leakage control: if training documents are among the prior's sources, each one's features use a
 prior computed without that document (`prior_folds` cross-fitting, default 3); otherwise a ranker
@@ -444,6 +456,13 @@ from the corpora as they are now, then train again:
 ```sh
 lince prior DIR train.jsonl other-source.jsonl ...
 ```
+
+Fold priors, and the prior without the dev documents, replace the KB's prior table while training
+runs; the full prior is loaded back when training ends, also when it fails. If the process is killed
+in between, `prior/fold.active` stays: the next writable open of the project (`lince train`,
+`lince prior`) restores the full prior from `prior/prior.parquet`, and a read-only open (`lince
+serve`, `lince annotate`, `lince evaluate`) refuses until then. If `prior.parquet` is gone, the
+writable open says so; `lince prior DIR CORPUS...` rebuilds the prior and clears the marker.
 
 Set `artefacts.team: true` to build sports-team flags from project descriptions with the English
 team-description rule. Trained project rankers use the flags when this artefact exists. Incremental
@@ -536,7 +555,8 @@ in. Over HTTP the same id goes in `POST /kb/delta?batch_id=B`, and the retry's j
   `refresh: {"error": "..."}`; a refusal adds `"needs_full": true` and its error ends in `run lince refresh
   --full`. `lince delta --refresh` prints the same result and exits with status 3 when the refresh failed
   or was refused (the delta is committed; 1 means the delta itself failed). `lince refresh DIR` repairs it
-  later. If an older release marked a project
+  later. `lince delta` exits with status 4 when the delta committed but its record could not be
+  published (stderr names the error); see "Jobs" below for how that is repaired. If an older release marked a project
   current after skipping a pending delta, run `lince refresh DIR --full` once to rebuild the artefacts.
   Without an online refresh, run `lince refresh DIR` and restart the workers to serve the updated artefacts.
   Writing the files costs O(artefact size) when the entity count grows, so for big KBs batch deltas.
@@ -566,9 +586,15 @@ dictionary (ids are append-only). A malformed body is a `400` before any job exi
 
 `batch_id` makes a retry safe: it is stored in the `versions` table, and a batch that is already there
 is not applied again; the job finishes `done` with the original `version` and `"duplicate": true`.
-Jobs run one at a time; a failed job leaves the KB unchanged. Job records are files under
-`<kb>.duckdb.deltas/jobs/`, so any worker answers for any job (the 500 newest are kept; a record left
-`running` by a killed process stays `running`).
+Jobs run one at a time. A job that fails before the commit leaves the KB unchanged. A job whose
+delta committed but whose record could not be written (a full disk) finishes `done` with
+`"published": false` and a `publish_error`: the delta is in, and workers pick it up after the next
+delta, its retry with the same `batch_id`, or a writer restart. A writer killed between the commit and
+the record is repaired the same way. One case still ends `failed` with the delta committed: an
+exception in the in-memory steps between the commit and the record. Check `version` in
+`/kb/stats` against the version before the job; the same repair (next delta, retry, writer restart)
+publishes it, and `lince refresh DIR` rebuilds derived artefacts a crash may have left stale. Job records are files under `<kb>.duckdb.deltas/jobs/`, so any worker answers for any job
+(the 500 newest are kept; a record left `running` by a killed process stays `running`).
 
 With `--workers N` every worker serves the new version on its next request: the writer publishes the
 delta under `<kb>.duckdb.deltas/` and the workers replay it (design: `docs/decisions.md`, 2026-12-09

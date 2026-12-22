@@ -138,7 +138,7 @@ def make_engine(
     in-degree are read from ``kb``. ``VersionedEngine`` rebuilds it when the KB version or overlay changes.
 
     Keyword settings go to the engine (prior_k, common_entities, heuristic_expansion,
-    threshold_trigram, search_limit, fuzzy_kind, and with the dense stage dense_k, dense_pool,
+    threshold_trigram, search_limit, fuzzy_kind, coref*, and with the dense stage dense_k, dense_pool,
     dense_pop, dense_gate, context_chars). The dense stage is on when ``dense_path`` (a
     ``DenseIndex`` directory) and ``model_dir`` (the local model2vec directory, e.g.
     ``data/raw/models/potion-base-8M``) are given.
@@ -204,11 +204,18 @@ def make_engine(
                 solid_dense(kge_path).vectors, dtype=np.float16
             )
     with ExitStack() as exports:
-        if model_path is not None:
-            settings["ranker_json"] = exports.enter_context(model_json(model_path))
-            if prune_model_path is not None:
-                settings["prune_json"] = exports.enter_context(model_json(prune_model_path))
+        _export_models(exports, settings, model_path, prune_model_path)
         return lince_core.Engine(arrays, **settings)
+
+
+def _export_models(exports: ExitStack, settings: dict, model_path, prune_model_path) -> None:
+    """The JSON exports the engine loads; it reads the prune model only with a ranker."""
+    pair = settings.pop("coref_model_path", None)
+    for key, path in (("pair_json", pair), ("ranker_json", model_path)):
+        if path is not None:
+            settings[key] = exports.enter_context(model_json(path))
+    if model_path is not None and prune_model_path is not None:
+        settings["prune_json"] = exports.enter_context(model_json(prune_model_path))
 
 
 def _add_extras(
@@ -371,22 +378,25 @@ class VersionedEngine:
     old engine stays valid for requests that already hold it). The writer publishes the graph
     before its refresh computes the rows, so an engine built in between is replaced on the next
     call. Builds are single-flight: concurrent callers that see a stale state wait for one build.
+    ``build(kb)`` gets ``kb`` pinned to the graph and index the snapshot reports
+    (``KnowledgeBase.pinned``), so a delta published during a build cannot mix in.
     ``lazy=True`` defers the first build to the first ``get()``.
     """
 
     def __init__(self, kb: KnowledgeBase, build=None, lazy: bool = False):
         self.kb = kb
-        self._build = build or (lambda: make_engine(kb))
+        self._build = build or make_engine
         self._lock = threading.Lock()
         self._state = None if lazy else self._make()
 
     def _make(self):
-        g, idx, gen = self.kb.graph, self.kb.index, patches.generation()
-        return (g, idx, gen, self._build())
+        pinned, gen = self.kb.pinned(), patches.generation()
+        return (pinned.graph, pinned.index, gen, self._build(pinned))
 
     def _stale(self, state) -> bool:
         g, idx, gen, _ = state
-        return g is not self.kb.graph or idx is not self.kb.index or gen != patches.generation()
+        now = self.kb._state
+        return g is not now[0] or idx is not now[1] or gen != patches.generation()
 
     def get(self):
         return self.snapshot()[1]
