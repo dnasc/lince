@@ -108,7 +108,8 @@ def test_a_project_that_moved_still_serves_its_pair_model(root, tmp_path):
     proj = Project.open(moved)
     kb = proj.kb()
     try:
-        assert proj.disambiguator(kb, "fast").s.coref_model_path.startswith(str(moved))
+        pair = proj.disambiguator(kb, "fast").s.coref_model_path
+        assert pair is not None and pair.startswith(str(moved))
     finally:
         kb.close()
 
