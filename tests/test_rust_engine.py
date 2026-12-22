@@ -56,7 +56,7 @@ def py_meta(d):
 def check(eng, d, doc):
     per, seeds, priors = d._candidates(doc)
     rper, rseeds, rpriors, rmeta, rq = eng.candidates(
-        doc.text, [(m.start, m.end) for m in doc.mentions]
+        doc.text, [(m.start, m.end) for m in doc.mentions], [m.tag for m in doc.mentions]
     )
     assert rper == per
     assert rseeds == seeds
@@ -304,9 +304,12 @@ def test_aida_testb_combo_d_parity(real_kb, accelerate):
         rc.set_opts(accelerate=True)
 
 
-def combo_d_parity(real_kb, model: str = COMBO_D) -> tuple[dict, dict, int]:
+def combo_d_parity(
+    real_kb, model: str = COMBO_D, nonzero: dict | None = None
+) -> tuple[dict, dict, int]:
     """Rust == Python on AIDA testb for ``model`` (settings from its card): max |diff| and rows off
-    by more than 1e-9 per column, and the number of rows."""
+    by more than 1e-9 per column, and the number of rows. ``nonzero`` gets the rows per column
+    where Python's value is not 0."""
     import dataclasses
 
     from lince.corpus.aida import read_aida
@@ -351,6 +354,7 @@ def combo_d_parity(real_kb, model: str = COMBO_D) -> tuple[dict, dict, int]:
     feats = d.feature_names()
     mx = np.zeros(len(feats))
     off = np.zeros(len(feats), dtype=int)
+    nz = np.zeros(len(feats), dtype=int)
     n = rows = 0
     for doc in docs:
         text, ments = annotate_args(doc)
@@ -365,6 +369,7 @@ def combo_d_parity(real_kb, model: str = COMBO_D) -> tuple[dict, dict, int]:
             diff = np.abs(x - dbg["x2"])
             mx = np.maximum(mx, diff.max(0))
             off += (diff > 1e-9).sum(0)
+            nz += (x != 0).sum(0)
             rows += len(pairs)
         res, _ = d.run(doc)
         assert [u for u, _ in eng.annotate_uris(text, ments)] == [r.uri for r in res]
@@ -372,6 +377,8 @@ def combo_d_parity(real_kb, model: str = COMBO_D) -> tuple[dict, dict, int]:
     bad = {f: v for f, v in zip(feats, mx, strict=True) if v > D_TOL.get(f, 1e-9)}
     assert not bad, bad
     assert n > 5000
+    if nonzero is not None:
+        nonzero.update(zip(feats, nz.tolist(), strict=True))
     return dict(zip(feats, mx, strict=True)), dict(zip(feats, off.tolist(), strict=True)), rows
 
 
@@ -462,8 +469,10 @@ def test_aida_testb_coref_parity(real_kb, tmp_path, links):
     model = str(tmp_path / "d_coref.cbm")
     cb.save_model(model)
     Path(model + ".json").write_text(json.dumps(card | {"features": feats, "settings": settings}))
-    mx, off, rows = combo_d_parity(real_kb, model)
+    nz: dict = {}
+    mx, off, rows = combo_d_parity(real_kb, model, nz)
     assert rows > 30_000 and max(off[c] for c in extra) == 0, (mx, off)
+    assert nz["coref_has"] > 0 and (links != "model" or nz["coref_p"] > 0), nz
 
 
 def test_engine_refuses_unknown_features(real_kb, tmp_path):

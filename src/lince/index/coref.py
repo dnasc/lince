@@ -185,10 +185,17 @@ def model_links(
     return out
 
 
+def logistic(r: float) -> float:
+    """Stable for any raw score; the expression (and libm's exp) the Rust engine uses."""
+    if r >= 0.0:
+        return 1.0 / (1.0 + math.exp(-r))
+    e = math.exp(r)
+    return e / (1.0 + e)
+
+
 def link_probability(model, x: list[list[float]]) -> list[float]:
-    """The logistic of the raw score, with libm's exp as the Rust engine computes it."""
     raw = model.predict(x, prediction_type="RawFormulaVal")
-    return [1.0 / (1.0 + math.exp(-float(r))) for r in raw]
+    return [logistic(float(r)) for r in raw]
 
 
 def load_pair_model(path: str):
@@ -196,4 +203,10 @@ def load_pair_model(path: str):
 
     model = CatBoostClassifier()
     model.load_model(path)
+    width, cats = len(model.feature_names_ or ()), len(model.get_cat_feature_indices())
+    if cats or width != len(PAIR_FEATURES):
+        raise ValueError(
+            f"{path}: a pair model has {len(PAIR_FEATURES)} float features and no categorical ones "
+            f"(has {width}, {cats} categorical)"
+        )
     return model

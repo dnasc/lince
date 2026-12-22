@@ -1,3 +1,4 @@
+import math
 import threading
 import types
 
@@ -12,6 +13,8 @@ from lince.index.candidates import Candidates
 from lince.index.coref import (
     PAIR_FEATURES,
     fold,
+    link_probability,
+    load_pair_model,
     model_links,
     pair_features,
     token_links,
@@ -126,3 +129,70 @@ def test_settings_and_columns_of_the_model_links():
     s = Settings(coref=True, coref_links="model", coref_model_path="p")
     assert F.feature_columns(s)[-1] == "coref_p"
     assert "coref_p" not in F.feature_columns(Settings(coref=True))
+
+
+class _Raw:
+    def __init__(self, raw):
+        self.raw = raw
+
+    def predict(self, x, prediction_type):
+        return np.asarray(self.raw[: len(x)], dtype=float)
+
+
+def test_link_probability_is_stable_at_the_extremes():
+    p = link_probability(_Raw([-1000.0, -750.0, 0.0, 750.0, 1000.0]), [[0.0]] * 5)
+    assert p == [0.0, pytest.approx(math.exp(-750.0), rel=1e-12), 0.5, 1.0, 1.0]
+
+
+def _odd_model(tmp_path, width: int, cat: bool) -> str:
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(60, width)).tolist()
+    if cat:
+        for row in x:
+            row[0] = "PER" if row[0] > 0 else "LOC"
+    y = [int(r[1] > 0) for r in x]
+    model = CatBoostClassifier(iterations=5, verbose=False, thread_count=1)
+    model.fit(x, y, cat_features=[0] if cat else None)
+    path = str(tmp_path / f"pair_{width}_{cat}.cbm")
+    model.save_model(path)
+    return path
+
+
+@pytest.mark.parametrize(("width", "cat"), [(16, False), (18, False), (17, True)])
+def test_pair_models_of_another_shape_are_refused(tmp_path, width, cat):
+    with pytest.raises(ValueError, match="17 float features and no categorical"):
+        load_pair_model(_odd_model(tmp_path, width, cat))
+
+
+@pytest.mark.parametrize(("width", "cat"), [(16, False), (18, False), (17, True)])
+def test_rust_refuses_pair_models_of_another_shape(tmp_path, width, cat):
+    path = _odd_model(tmp_path, width, cat)
+    rc = pytest.importorskip("lince_core")
+    if not hasattr(rc, "Engine"):
+        pytest.skip("lince_core built without the engine module")
+    from lince.engines.rust import make_engine
+    from tests.test_pinned_state import make_kb
+
+    kb = make_kb(tmp_path)
+    with pytest.raises(ValueError, match="17 float features and no categorical"):
+        make_engine(kb, coref=True, coref_links="model", coref_model_path=path)
+    kb.close()
+
+
+def test_rust_candidates_need_tags_when_links_read_them(tmp_path):
+    rc = pytest.importorskip("lince_core")
+    if not hasattr(rc, "Engine"):
+        pytest.skip("lince_core built without the engine module")
+    from lince.engines.rust import make_engine
+    from tests.test_pinned_state import make_kb
+
+    kb = make_kb(tmp_path)
+    text, spans = "Berlin and Berlin", [(0, 6), (11, 17)]
+    eng = make_engine(kb, coref=True, coref_links="tokens")
+    with pytest.raises(ValueError, match="pass tags"):
+        eng.candidates(text, spans)
+    with pytest.raises(ValueError, match="one tag per mention"):
+        eng.candidates(text, spans, ["LOC"])
+    assert eng.candidates(text, spans, ["LOC", None])[0] is not None
+    assert make_engine(kb, coref=True, coref_links="subset").candidates(text, spans)[0] is not None
+    kb.close()

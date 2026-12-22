@@ -24,6 +24,10 @@ pub struct CorefCfg {
 }
 
 impl CorefCfg {
+    pub fn uses_tags(&self) -> bool {
+        !matches!(self.links, Links::Subset)
+    }
+
     /// None when coreference is off; refuses an unknown link source or a model that does not fit.
     pub fn new(
         on: bool,
@@ -49,9 +53,14 @@ impl CorefCfg {
             (None, Links::Model) => {
                 Err(PyValueError::new_err("coref_links 'model' needs pair_json"))
             }
-            (Some(m), _) if m.n_features() > PAIR_FEATURES => Err(PyValueError::new_err(
-                "pair model uses more than the pair features",
-            )),
+            (Some(m), _) if m.n_categorical() > 0 || m.n_features() != PAIR_FEATURES => {
+                Err(PyValueError::new_err(format!(
+                    "pair model must have {PAIR_FEATURES} float features and no categorical ones \
+                     (has {} and {})",
+                    m.n_features(),
+                    m.n_categorical()
+                )))
+            }
             _ => Ok(Some(CorefCfg {
                 k,
                 links,
@@ -202,6 +211,34 @@ fn features(a: &View, b: &View) -> [f64; PAIR_FEATURES] {
     ]
 }
 
+/// Tag codes for `Engine.candidates`: refused when missing and the links read them.
+pub(super) fn given_tags(
+    cfg: Option<&CorefCfg>,
+    n: usize,
+    tags: Option<Vec<Option<String>>>,
+) -> PyResult<Vec<u8>> {
+    match tags {
+        Some(t) if t.len() != n => Err(PyValueError::new_err("one tag per mention")),
+        Some(t) => Ok(super::tag_codes(
+            &t.into_iter().map(|t| (0, 0, t)).collect::<Vec<_>>(),
+        )),
+        None if cfg.is_some_and(|c| c.uses_tags()) => Err(PyValueError::new_err(
+            "coref_links tokens/model read NER tags: pass tags",
+        )),
+        None => Ok(vec![0u8; n]),
+    }
+}
+
+/// Stable for any raw score; the same expression as Python's ``link_probability``.
+pub(super) fn logistic(r: f64) -> f64 {
+    if r >= 0.0 {
+        1.0 / (1.0 + (-r).exp())
+    } else {
+        let e = r.exp();
+        e / (1.0 + e)
+    }
+}
+
 fn subset_links(surf: &[&str]) -> Vec<(usize, usize, f64)> {
     let toks: Vec<HashSet<String>> = surf.iter().map(|s| word_tokens(s)).collect();
     let mut out = Vec::new();
@@ -291,7 +328,7 @@ impl Engine {
                     continue;
                 }
                 let raw = model.predict_row(&features(&views[i], &views[j]));
-                let p = 1.0 / (1.0 + (-raw).exp());
+                let p = logistic(raw);
                 if p < threshold {
                     continue;
                 }

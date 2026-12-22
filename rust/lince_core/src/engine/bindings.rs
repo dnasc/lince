@@ -426,13 +426,15 @@ impl Engine {
     /// the L2-normalised context embeddings (None without a dense model). Rest:: priors maps `(mention, entity) -> p(e|m)`;
     /// meta lists `(mention, entity, flags, best_sim)` for every candidate pair in per-mention order
     /// (flags: 1 exact, 2 fuzzy, 4 prior; best_sim = -1.0 when no string match).
-    #[pyo3(signature = (doc_text, mentions))]
+    /// `tags` (NER tag per mention) are needed when coreference links by tokens or the pair model.
+    #[pyo3(signature = (doc_text, mentions, tags=None))]
     #[allow(clippy::type_complexity)]
     fn candidates<'py>(
         &self,
         py: Python<'py>,
         doc_text: &str,
         mentions: Vec<(usize, usize)>,
+        tags: Option<Vec<Option<String>>>,
     ) -> PyResult<(
         Vec<Vec<i32>>,
         Vec<i32>,
@@ -440,13 +442,13 @@ impl Engine {
         Vec<(usize, i32, u8, f64)>,
         Option<Bound<'py, PyArray2<f32>>>,
     )> {
+        let tags = super::coref::given_tags(self.cfg.coref.as_ref(), mentions.len(), tags)?;
         let ((per, seeds, priors, meta, _), qv) = py.detach(|| {
             let spans = char_spans(doc_text, &mentions);
             let qv = self
                 .dense
                 .as_ref()
                 .map(|dn| self.encode(dn, doc_text, &mentions));
-            let tags = vec![0u8; mentions.len()];
             (
                 self.run(doc_text, &spans, &tags, &mentions, qv.as_deref()),
                 qv,

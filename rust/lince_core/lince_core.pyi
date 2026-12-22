@@ -68,12 +68,13 @@ class Engine:
         r"""
         URI of an entity of the base snapshot (phase 1 does not use it; kept for the server).
         """
-    def candidates(self, doc_text: builtins.str, mentions: typing.Sequence[tuple[builtins.int, builtins.int]]) -> tuple[builtins.list[builtins.list[builtins.int]], builtins.list[builtins.int], dict, builtins.list[tuple[builtins.int, builtins.int, builtins.int, builtins.float]], typing.Optional[numpy.typing.NDArray[numpy.float32]]]:
+    def candidates(self, doc_text: builtins.str, mentions: typing.Sequence[tuple[builtins.int, builtins.int]], tags: typing.Optional[typing.Sequence[typing.Optional[builtins.str]]] = None) -> tuple[builtins.list[builtins.list[builtins.int]], builtins.list[builtins.int], dict, builtins.list[tuple[builtins.int, builtins.int, builtins.int, builtins.float]], typing.Optional[numpy.typing.NDArray[numpy.float32]]]:
         r"""
         Returns `(per_mention, seeds, priors, meta, qvec)`; qvec is a float32 [n_mentions, d] array of
         the L2-normalised context embeddings (None without a dense model). Rest:: priors maps `(mention, entity) -> p(e|m)`;
         meta lists `(mention, entity, flags, best_sim)` for every candidate pair in per-mention order
         (flags: 1 exact, 2 fuzzy, 4 prior; best_sim = -1.0 when no string match).
+        `tags` (NER tag per mention) are needed when coreference links by tokens or the pair model.
         """
 
 @typing.final
