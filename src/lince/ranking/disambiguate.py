@@ -33,10 +33,11 @@ from lince.features.registry import (
     TEAM_COLUMNS,
     feature_columns,
 )
-from lince.graph.csr import GraphVersion, Subgraph, bfs_subgraph, coherence, hits, pagerank
+from lince.graph.csr import GraphVersion, Subgraph, bfs_subgraph
 from lince.index.candidates import Candidates, coref_antecedents
 from lince.index.dense import DenseIndex
 from lince.kb.store import KnowledgeBase
+from lince.ranking.classic import CLASSIC_ALGORITHMS, classic_scores
 from lince.ranking.modelcard import (
     MODEL_BOUND_SETTINGS,
     check_model_card,
@@ -261,7 +262,10 @@ class Disambiguator:
         per_mention, seeds = self._prune(doc, per_mention, seeds, priors)
         self._tl.graph = g
         t1 = time.perf_counter()
-        if self.s.algorithm == "ranker":
+        ranker = self.s.algorithm == "ranker"
+        if not ranker and self.s.algorithm not in CLASSIC_ALGORITHMS:
+            raise ValueError(f"unknown algorithm {self.s.algorithm!r}")
+        if ranker:
             sub = Subgraph(
                 np.array(seeds, dtype=np.int64),
                 np.zeros(len(seeds), dtype=np.int8),
@@ -272,33 +276,10 @@ class Disambiguator:
                 g, np.array(seeds, dtype=np.int64), self.s.max_depth, self.s.max_out_degree
             )
         t2 = time.perf_counter()
-        if self.s.algorithm == "hits":
-            score, _ = hits(sub.adj, self.s.hits_iterations)
-        elif self.s.algorithm == "pagerank":
-            score = pagerank(sub.adj)
-        elif self.s.algorithm == "coherence":
-            local0 = {int(u): k for k, u in enumerate(sub.nodes.tolist())}
-            pairs = [(local0[e], mi) for mi, cands in enumerate(per_mention) for e in cands]
-            auth, _ = hits(sub.adj, self.s.hits_iterations)
-            score = auth.copy()
-            if pairs:
-                cl = np.array([p[0] for p in pairs])
-                cm = np.array([p[1] for p in pairs])
-                coh = coherence(sub.adj, cl, cm, len(per_mention))
-                # one candidate may serve several mentions; keep its best coherence
-                best = np.zeros(len(sub.nodes))
-                np.maximum.at(best, cl, coh)
-                score = best + auth  # authority (sums to 1) only breaks ties
-        elif self.s.algorithm == "ranker":
-            score = np.zeros(len(sub.nodes))  # the model scores every pair; HITS runs in _features
-        elif self.s.algorithm in ("prior", "hybrid"):
-            score, _ = hits(sub.adj, self.s.hits_iterations)  # authority: tie-break only
-        else:
-            raise ValueError(f"unknown algorithm {self.s.algorithm!r}")
-
-        local = {int(u): k for k, u in enumerate(sub.nodes.tolist())}
         pair_score: dict[tuple[int, int], float] = {}
-        if self.s.algorithm == "ranker":
+        if not ranker:
+            pair_score = classic_scores(self.s, sub, per_mention, priors)
+        else:
             pairs, x = self._features(doc, per_mention, priors)
             if pairs:
                 pred = self._model().predict(
@@ -310,31 +291,10 @@ class Disambiguator:
                         x2, prediction_type="RawFormulaVal", thread_count=predict_threads()
                     )
                 pair_score = {pr: float(v) for pr, v in zip(pairs, pred, strict=True)}
-        elif self.s.algorithm in ("prior", "hybrid"):
-            coh_pair: dict[tuple[int, int], float] = {}
-            if self.s.algorithm == "hybrid":
-                pairs = [(mi, e) for mi, cands in enumerate(per_mention) for e in cands]
-                if pairs:
-                    cl = np.array([local[e] for _, e in pairs])
-                    cm = np.array([mi for mi, _ in pairs])
-                    coh = coherence(sub.adj, cl, cm, len(per_mention))
-                    norm = max(1, len(per_mention) - 1)
-                    coh_pair = {pr: c / norm for pr, c in zip(pairs, coh.tolist(), strict=True)}
-            for mi, cands in enumerate(per_mention):
-                for e in cands:
-                    p = priors.get((mi, e), 0.0)
-                    if self.s.algorithm == "prior":
-                        pair_score[(mi, e)] = p + 1e-6 * score[local[e]]
-                    else:
-                        pair_score[(mi, e)] = (
-                            np.log(p + 1e-3)
-                            + self.s.beta * coh_pair.get((mi, e), 0.0)
-                            + 1e-6 * score[local[e]]
-                        )
         t3 = time.perf_counter()
 
         def sc(mi: int, e: int) -> float:
-            return pair_score[(mi, e)] if pair_score else float(score[local[e]])
+            return pair_score[(mi, e)]
 
         uris = kb.uris(seeds)
         pos = {e: k for k, e in enumerate(seeds)}
