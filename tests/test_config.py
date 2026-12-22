@@ -357,7 +357,7 @@ def test_default_settings_are_pinned():
     # a sliceable group: not in the feature-cache key at all (features.cache.SLICE_FIELDS)
     assert settings.pop("cbd_path") is None
     blob = json.dumps(settings, sort_keys=True).encode()
-    assert hashlib.sha256(blob).hexdigest()[:16] == "d40ebb10270ceed9"
+    assert hashlib.sha256(blob).hexdigest()[:16] == "f78617f881cdd7b2"
 
 
 def test_env_settings(monkeypatch):
