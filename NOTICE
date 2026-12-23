@@ -10,6 +10,8 @@ Copyright (C) 2001-2026 NLTK Project), licensed under the Apache License, Versio
 
 The approach and behaviour of the `classic` profile follow the AGDISTIS paper:
 R. Usbeck et al., "AGDISTIS - Graph-Based Disambiguation of Named Entities Using Linked Data",
-ISWC 2014, LNCS 8796, pp. 457-471. No AGDISTIS code remains in this product: the label rules
-and lookup and the graph stage were reimplemented in clean rooms from behaviour specifications
-and the papers (docs/decisions.md, 2026-12-22, issues #271 and #281).
+ISWC 2014, LNCS 8796, pp. 457-471. No AGDISTIS code is known to remain: the label rules and
+lookup (#283) and the graph stage (#284) were reimplemented in clean rooms from behaviour
+specifications and the papers. The residual structural similarities, reviewed and accepted, are
+recorded in docs/decisions.md (2026-12-22): four short text functions, and the subgraph
+expansion's closeness to lince's own earlier Python code.

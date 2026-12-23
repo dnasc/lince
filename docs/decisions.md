@@ -67,9 +67,19 @@ script and the sha256 above (`read_gold_map`); a DBpedia KB keeps its golds and 
   before, so Wikidata5M keys do not move. A DBpedia KB's entries made while the map was present
   are re-extracted: they had mapped golds to Wikidata.
 - `bench/evaluate.py --wikidata` and `bench/train_cross_encoder.py` raise the same error instead
-  of a bare `FileNotFoundError`. The benches that call `load_docs` (`combo_eval`, `gated_rerank`,
-  `error_split`, `scripts/cleanroom_equiv.py`) map by default, so on DBpedia golds they need the
-  file.
+  of a bare `FileNotFoundError`.
+- Callers that use `load_docs`' default (`wikidata=True`) need the file whenever they read
+  KORE50 or Reuters-128, even on a DBpedia KB. They are unchanged here:
+  - `scripts/cleanroom_equiv.py`, including its `dbp` profiles; classic predictions do not read
+    golds;
+  - `bench/error_split.py`;
+  - `bench/gated_rerank.py`;
+  - `bench/combo_eval.py`;
+  - `scripts/pem_leak_stats.py`;
+  - `scripts/spike_coref_pairs.py`, whose splits are AIDA only today.
+
+  With the file present they map DBpedia golds to Wikidata as before, which is wrong on a DBpedia
+  KB: those golds can never match.
 - `tests/test_gold_map.py` covers both sides on synthetic NIF and toy KBs. Before the fix, the
   two Wikidata tests failed with "DID NOT RAISE".
 
