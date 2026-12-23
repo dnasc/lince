@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use lince, please cite it as below."
+title: "lince: fast entity linking over your own knowledge graph"
+type: software
+authors:
+  - given-names: Daniel
+    family-names: Ramos
+license: Apache-2.0
+repository-code: "https://github.com/dnasc/lince"
+version: 0.1.0

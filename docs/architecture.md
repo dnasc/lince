@@ -1,7 +1,7 @@
 # Architecture
 
 Three views (the big picture, the per-document inference pipeline, the offline build and
-training), then the storage and versioned graph, and fidelity to the Java AGDISTIS code.
+training), then the storage and versioned graph, and the `classic` profile's behaviour.
 
 Legend: grey = inputs, blue = storage and artefacts, green = models, orange = Rust engine, purple = serving.
 
@@ -155,7 +155,7 @@ read. The index is built once per KB fingerprint; deltas do not rebuild it.
 | Config in properties + env vars read in constructors | `Settings` / `Config` dataclasses |
 | No tests against the algorithm's semantics | Classic predictions compared with dumps of the code they replaced (`scripts/cleanroom_equiv.py`); delta tested against rebuilds |
 
-## 5. Fidelity to the Java code (`classic` profile)
+## 5. Behaviour of the `classic` profile
 
 Candidate generation has the classic behaviour, reimplemented in a clean room from a behaviour
 specification (#271; `docs/decisions.md`, 2026-12-22). That behaviour covers:

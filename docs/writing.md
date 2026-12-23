@@ -23,9 +23,10 @@ Which docs exist, where they live and what each one holds.
 | Research | `research/<topic>/` | sources, data and scripts; a primary quote next to each figure |
 | Scratch | `.tmp/` (ignored) | `handoff.md` and files for the task in progress only |
 
-Nothing doc-like at the repo root besides `README.md`, `AGENTS.md`, `CONTRIBUTING.md` and
-`CHANGELOG.md`. A rendered page (an HTML view, a hosted artifact) is built from a source in the
-repo, and its URL is recorded next to that source.
+Nothing doc-like at the repo root besides `README.md`, `AGENTS.md`, `CONTRIBUTING.md`,
+`CHANGELOG.md` and the licence files GitHub reads there (`LICENSE`, `NOTICE`, `CITATION.cff`). A
+rendered page (an HTML view, a hosted artifact) is built from a source in the repo, and its URL is
+recorded next to that source.
 
 ## Decision entries
 

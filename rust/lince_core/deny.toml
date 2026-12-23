@@ -9,7 +9,7 @@ unmaintained = "workspace"
 
 [licenses]
 # The licences the dependency tree uses today (every `A OR B` resolves to one of these).
-# Each must stay compatible with AGPL-3.0-only, the project's licence.
+# Each must stay compatible with Apache-2.0, the project's licence.
 allow = [
     "MIT",
     "Apache-2.0",

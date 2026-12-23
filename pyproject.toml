@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Lince: fast entity linking over your own knowledge graph (DuckDB build, Rust inference, GBDT ranker with graph features). Started as a rebuild of AGDISTIS."
 readme = "README.md"
 requires-python = ">=3.12"
-license = "AGPL-3.0-only"
+license = "Apache-2.0"
 dependencies = [
     "duckdb>=1.1",
     "numpy>=1.26",
