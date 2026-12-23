@@ -119,7 +119,6 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--kge", default=None, help="graph embedding dir (scripts/build_fastrp.py)")
     ap.add_argument("--prune-model", default=None)
     ap.add_argument("--prune-k", type=int, default=10)
-    ap.add_argument("--graph-mode", choices=["bfs", "fast"], default="bfs")
     ap.add_argument("--prior-k", type=int, default=0)
     ap.add_argument("--beta", type=float, default=2.0)
     ap.add_argument("--model", default=None, help="CatBoost model for --algorithm ranker")
@@ -182,7 +181,6 @@ def measure(args) -> None:
         kge_path=args.kge,
         prune_model_path=args.prune_model,
         prune_k=args.prune_k,
-        graph_mode=args.graph_mode,
         coref=args.coref,
         coref_k=args.coref_k,
         team_path=args.team,

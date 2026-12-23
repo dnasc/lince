@@ -15,7 +15,6 @@ OOF_BUNDLE_CARD = "card.json"
 
 # stage 1 runs before the graph step: graph settings don't bind it
 PRUNE_UNBOUND_SETTINGS = (
-    "graph_mode",
     "prune_k",
     "prune_min",
     "prune_max",

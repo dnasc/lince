@@ -204,4 +204,8 @@ file version into a private temporary directory. `--model-dir` with `--kb` needs
 
 AGPL-3.0, as AGDISTIS. Lince started as a rebuild of
 [AGDISTIS](https://github.com/dice-group/AGDISTIS) (graph-based named entity disambiguation)
-and keeps its algorithm as the `classic` profile.
+and keeps its algorithm as the `classic` profile. The `classic` profile's candidate rules and graph
+stage are clean-room reimplementations of AGDISTIS's behaviour, from behaviour specifications
+and the papers (#271, #281; `docs/decisions.md`, 2026-12-22). One caveat: the new subgraph
+expansion is a near-restructuring of lince's own earlier Python function (not of the Java code),
+as the decisions entry records.

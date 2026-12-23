@@ -254,101 +254,84 @@ class Subgraph:
 def bfs_subgraph(
     g: GraphVersion, seeds: np.ndarray, max_depth: int, max_out_degree: int | None = None
 ) -> Subgraph:
-    """``graph/BreadthFirstSearch.run`` as level-synchronous frontier expansion.
-
-    Java expands every node with ``level < maxDepth`` and adds each out-edge
-    (de-duplicated by JUNG). Java re-queues already seen nodes; a visited set
-    gives the same edge set with one lookup per node instead of one per visit.
-
-    ``max_out_degree`` (off by default, i.e. Java behaviour) skips expanding hub
-    nodes whose out-degree exceeds the cap.
-    """
+    """The document subgraph: the seeds expanded breadth-first to ``max_depth`` along out-edges,
+    skipping nodes with more than ``max_out_degree`` out-edges."""
     seeds = np.asarray(seeds, dtype=np.int64)
     _, first = np.unique(seeds, return_index=True)
-    frontier = seeds[np.sort(first)]  # de-duplicated, insertion order kept
+    frontier = seeds[np.sort(first)]
     parts, levels = [frontier], [np.zeros(len(frontier), dtype=np.int8)]
     seen = np.sort(frontier)
-    srcs, dsts = [], []
+    edge_src, edge_dst = [], []
     for depth in range(max_depth):
         if not len(frontier):
             break
-        s, d = g.out_edges(frontier)
-        if max_out_degree is not None and len(s):
-            u, c = np.unique(s, return_counts=True)
-            hubs = u[c > max_out_degree]
-            if len(hubs):
-                keep = ~np.isin(s, hubs)
-                s, d = s[keep], d[keep]
-        srcs.append(s)
-        dsts.append(d)
-        # new nodes in order of first appearance in d (same order as the sequential scan)
-        uniq, first = np.unique(d, return_index=True)
-        new = ~np.isin(uniq, seen, assume_unique=True)
-        frontier = uniq[new][np.argsort(first[new], kind="stable")]
+        src, dst = g.out_edges(frontier)
+        if max_out_degree is not None and len(src):
+            _, inv, counts = np.unique(src, return_inverse=True, return_counts=True)
+            keep = counts[inv] <= max_out_degree
+            src, dst = src[keep], dst[keep]
+        edge_src.append(src)
+        edge_dst.append(dst)
+        fresh = dst[~np.isin(dst, seen)]
+        _, first = np.unique(fresh, return_index=True)
+        frontier = fresh[np.sort(first)]
         parts.append(frontier)
         levels.append(np.full(len(frontier), depth + 1, dtype=np.int8))
         seen = np.union1d(seen, frontier)
     nodes = np.concatenate(parts)
-    lv = np.concatenate(levels)
-    if srcs:
-        s = np.concatenate(srcs)
-        d = np.concatenate(dsts)
-    else:
-        s = d = _EMPTY
-    by_id = np.argsort(nodes, kind="stable")
-    sorted_nodes = nodes[by_id]
-    ls = by_id[np.searchsorted(sorted_nodes, s)].astype(np.int32)
-    ld = by_id[np.searchsorted(sorted_nodes, d)].astype(np.int32)
-    adj = build_csr(ls, ld, len(nodes))
-    return Subgraph(nodes, lv, adj)
+    level = np.concatenate(levels)
+    order = np.argsort(nodes, kind="stable")
+    sorted_nodes = nodes[order]
+    src = np.concatenate(edge_src) if edge_src else _EMPTY
+    dst = np.concatenate(edge_dst) if edge_dst else _EMPTY
+    ls = order[np.searchsorted(sorted_nodes, src)]
+    ld = order[np.searchsorted(sorted_nodes, dst)]
+    return Subgraph(nodes, level, build_csr(ls, ld, len(nodes)))
 
 
-def hits(
-    adj: sp.csr_matrix,
-    iterations: int = 20,
-    w_auth: np.ndarray | None = None,
-    w_hub: np.ndarray | None = None,
-) -> tuple[np.ndarray, np.ndarray]:
-    """``graph/HITS.runHits``: simultaneous update, L1 normalisation.
-
-    a' = w_auth * (A^T h);  h' = w_hub * (A a);  a, h /= sum.
-    ``w_*`` are Java's ``*WeightForCalculation`` (1 unless a prior is set).
-    DEPARTURE: Java divides by a zero sum and fills the graph with NaN when it
-    has no edges; here the scores stay 0 and the candidate order decides.
-    """
+def hits(adj: sp.csr_matrix, iterations: int = 20) -> tuple[np.ndarray, np.ndarray]:
+    """(authority, hub) after ``iterations`` HITS updates on ``adj``."""
     n = adj.shape[0]
-    a = np.ones(n)
-    h = np.ones(n)
-    wa = np.ones(n) if w_auth is None else w_auth
-    wh = np.ones(n) if w_hub is None else w_hub
-    at = adj.T.tocsr()
+    a_out = adj.tocsr(copy=True)
+    a_out.sort_indices()
+    a_in = adj.T.tocsr()
+    a_in.sort_indices()
+    auth, hub = np.ones(n), np.ones(n)
     for _ in range(iterations):
-        a_new = wa * (at @ h)
-        h_new = wh * (adj @ a)
-        sa, sh = a_new.sum(), h_new.sum()
-        a = a_new / sa if sa else a_new
-        h = h_new / sh if sh else h_new
-    return a, h
+        new_auth = a_in @ hub
+        new_hub = a_out @ auth
+        auth, hub = _l1(new_auth), _l1(new_hub)
+    return auth, hub
+
+
+def _l1(x: np.ndarray) -> np.ndarray:
+    total = x.sum()
+    return x / total if total != 0 else x
 
 
 def pagerank(
     adj: sp.csr_matrix, max_iterations: int = 50, threshold: float = 0.1, damping: float = 0.85
 ) -> np.ndarray:
-    """``graph/PageRank.runPr`` (AGDISTIS calls it with 50 iterations, threshold 0.1)."""
+    """PageRank of the nodes of ``adj``."""
     n = adj.shape[0]
     if n == 0:
         return np.empty(0)
-    outdeg = np.asarray(adj.sum(axis=1)).ravel()
+    a_out = adj.tocsr()
+    outdeg = np.diff(a_out.indptr)
     dangling = outdeg == 0
-    inv = np.divide(1.0, outdeg, out=np.zeros(n), where=~dangling)
-    at = adj.T.tocsr()
+    # the reciprocal out-degree is rounded through float32, as the float32 adjacency always gave
+    r = np.zeros(n)
+    r[~dangling] = (np.float32(1) / outdeg[~dangling].astype(np.float32)).astype(np.float64)
+    a_in = adj.T.tocsr()
+    a_in.sort_indices()
     pr = np.full(n, 1.0 / n)
+    jump = (1 - damping) / n
     for _ in range(max_iterations):
-        walker = pr[dangling].sum() / n
-        new = damping * (at @ (pr * inv) + walker) + (1 - damping) / n
-        distance = np.abs(pr - new).sum()
+        w = pr[dangling].sum() / n
+        new = damping * (a_in @ (pr * r) + w) + jump
+        dist = np.abs(pr - new).sum()
         pr = new / new.sum()
-        if distance <= threshold:
+        if dist <= threshold:
             break
     return pr
 
@@ -387,7 +370,7 @@ def coherence(
 
     ``R = U + U^2`` with ``U = A + A^T`` (undirected), restricted to candidate
     rows/columns, times the candidate x mention incidence matrix. Rewards the
-    joint coherence AGDISTIS aims for, instead of HITS authority, which tracks
+    joint coherence a graph-based linker aims for, instead of HITS authority, which tracks
     in-degree inside the subgraph and so favours hubs.
     """
     if len(cand_local) == 0:

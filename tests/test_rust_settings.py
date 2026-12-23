@@ -54,7 +54,6 @@ FROM_CARD = {
 
 BLOCKED = {
     "algorithm": "hits",
-    "graph_mode": "bfs",
     "second_pass": True,
     "drop_features": ("graph",),
     "acronym": True,
@@ -67,6 +66,7 @@ BLOCKED = {
 }
 
 IRRELEVANT = {
+    "graph_mode": "one value, fast",
     "max_depth": "BFS depth; graph_mode fast reads the global CSR",
     "hits_iterations": "HITS runs on the BFS subgraph only",
     "beta": "algorithm hybrid only",

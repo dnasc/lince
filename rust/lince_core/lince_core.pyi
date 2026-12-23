@@ -9,7 +9,6 @@ __all__ = [
     "Engine",
     "Gbdt",
     "NtReader",
-    "bfs_subgraph",
     "clean_corporation_affix",
     "counters",
     "dense_topk",
@@ -106,11 +105,6 @@ class NtReader:
         (s, p, o, is_lit, lang, lang_valid), flags as 0/1 bytes; lang and lang_valid are empty
         without with_lang.
         """
-
-def bfs_subgraph(indptr: numpy.typing.NDArray[numpy.int32], indices: numpy.typing.NDArray[numpy.int32], seeds: numpy.typing.NDArray[numpy.int64], max_depth: builtins.int, max_out_degree: typing.Optional[builtins.int] = None) -> tuple[numpy.typing.NDArray[numpy.int64], numpy.typing.NDArray[numpy.int8], numpy.typing.NDArray[numpy.int32], numpy.typing.NDArray[numpy.int32]]:
-    r"""
-    Same semantics as lince.graph.csr.bfs_subgraph for a base graph without deltas.
-    """
 
 def clean_corporation_affix(label: builtins.str) -> builtins.str: ...
 

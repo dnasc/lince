@@ -39,7 +39,6 @@ FUNCTION_EXCEPTIONS = {
     "src/lince/features/cache.py:FeatureStore._extract": 53,
     "src/lince/features/columns.py:Columns._extra_graph_columns": 68,
     "src/lince/features/columns.py:Columns.cheap_columns": 105,
-    "src/lince/features/columns.py:Columns.features": 58,
     "src/lince/features/columns.py:Columns.second_columns": 53,
     "src/lince/features/registry.py:_leaf": 88,
     "src/lince/index/memindex.py:MemIndex.build": 60,
@@ -55,7 +54,6 @@ COMPLEXITY_EXCEPTIONS = {
     "src/lince/engines/annotate.py:annotate_corpus": 13,
     "src/lince/engines/rust.py:_add_extras": 11,
     "src/lince/features/columns.py:Columns._extra_graph_columns": 14,
-    "src/lince/ranking/disambiguate.py:Disambiguator._run": 19,
     "src/lince/ranking/modelcard.py:check_model_card": 12,
 }
 

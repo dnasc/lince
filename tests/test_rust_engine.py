@@ -269,7 +269,7 @@ def test_aida_testb_annotate_parity(real_kb, name):
         kept, _ = d._prune(doc, per, seeds, priors)
         assert dbg["kept"] == kept
         d._tl.graph = g
-        pairs2, x2 = d._features(doc, kept, priors, None, {})
+        pairs2, x2 = d._features(doc, kept, priors)
         assert dbg["pairs2"] == pairs2
         if pairs2:
             mx2 = np.maximum(mx2, np.abs(x2 - dbg["x2"]).max(0))
@@ -363,7 +363,7 @@ def combo_d_parity(
         kept, _ = d._prune(doc, per, seeds, priors)
         assert dbg["kept"] == kept
         d._tl.graph = real_kb.graph
-        pairs, x = d._features(doc, kept, priors, None, {})
+        pairs, x = d._features(doc, kept, priors)
         assert dbg["pairs2"] == pairs
         if pairs:
             diff = np.abs(x - dbg["x2"])

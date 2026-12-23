@@ -534,16 +534,6 @@
                 }
             }
         ],
-        "./tests/test_rust_core.py": [
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
-                    "startColumn": 52,
-                    "endColumn": 55,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./tests/test_rust_engine.py": [
             {
                 "code": "reportOptionalMemberAccess",

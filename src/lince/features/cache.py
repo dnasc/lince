@@ -48,11 +48,11 @@ IGNORED_FIELDS = ("drop_features", "model_path", "model2_path", "second_pass")
 # version. Append-only: changed output adds version N+1 with its digest. The key carries the digest,
 # so overwriting the current entry instead of adding one still moves every key. Not a source hash:
 # refactors would move it, and a miss re-extracts Wikidata5M for hours (decisions.md, 2026-12-09).
-FEATURE_DIGESTS = {1: "d602247909b83b1d"}
+FEATURE_DIGESTS = {1: "d602247909b83b1d", 2: "190493751e4a9a42"}
 FEATURE_VERSION = max(FEATURE_DIGESTS)
 # Groups the golden digest leaves out, pinned on their own (tests/test_feature_golden.py) and stored as
 # the group's fingerprint in each entry, so a changed value re-extracts only the entries holding it.
-GROUP_DIGESTS = {"stage1": "9a456623b6f10f57", "cbd": "22abc440624948b8"}
+GROUP_DIGESTS = {"stage1": "9a456623b6f10f57", "cbd": "378d3de583f32505"}
 DEFAULT_ROOT = ".tmp/featcache"
 AIDA_SPLITS = ("train", "testa", "testb", "validation", "test")
 

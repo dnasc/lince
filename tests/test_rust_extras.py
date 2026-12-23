@@ -151,7 +151,7 @@ def compare(kb, s, eng, min_pairs=2):
         per, seeds, priors = d._candidates(doc)
         kept, _ = d._prune(doc, per, seeds, priors)
         d._tl.graph = kb.graph
-        pairs, x = d._features(doc, kept, priors, None, {})
+        pairs, x = d._features(doc, kept, priors)
         assert dbg["pairs2"] == pairs and len(pairs) >= min_pairs
         mx = np.maximum(mx, np.abs(x - dbg["x2"]).max(0))
         xs.append(x)

@@ -5,6 +5,170 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-22: The classic graph stage reimplemented in a clean room, same behaviour
+
+Status: active. Reopen if a classic prediction differs from the code it replaced on any corpus,
+or if the owner judges the structural closeness of the subgraph expansion insufficient for
+#256's licence.
+
+Decision (#281): the classic profile's graph stage came from the AGDISTIS Java code. It is now
+reimplemented with identical predictions. It covers the document subgraph (`csr.bfs_subgraph`),
+HITS (`csr.hits`), PageRank (`csr.pagerank`) and the per-algorithm scores
+(`ranking.classic.classic_scores`). The classic path has no Rust side. The test-only Rust export
+of the expansion was removed with the ranker's `bfs` mode (entry below).
+
+Method, as in #271:
+1. The spec writer, an agent that knew the old code, wrote a behaviour specification of 330
+   lines in prose. It names no old private method or variable and prescribes no step order. It
+   cites the papers the algorithms come from:
+   - Kleinberg (1999), "Authoritative Sources in a Hyperlinked Environment", *JACM* 46(5),
+     pp. 604–632;
+   - Page, Brin, Motwani and Winograd (1998), "The PageRank Citation Ranking: Bringing Order to
+     the Web", Stanford;
+   - Usbeck et al. (2014), "AGDISTIS: Graph-Based Disambiguation of Named Entities Using Linked
+     Data", ISWC 2014, LNCS 8796, pp. 457–471.
+2. The spec states each choice that departs from the papers or fills what they leave open as a
+   requirement. These are AGDISTIS behaviours the spec required, not choices the implementer
+   made:
+   - expansion to depth 2 along out-edges, where only nodes below the maximum depth contribute
+     edges;
+   - HITS with a simultaneous update, L1 normalisation instead of Kleinberg's L2, 20 iterations
+     and no convergence test;
+   - PageRank with damping 0.85, at most 50 iterations, a stop at L1 distance ≤ 0.1 measured
+     against the unnormalised update, and uniform redistribution of dangling mass.
+
+   Two requirements come from lince's own earlier code, not from AGDISTIS:
+   - the hub cap `max_out_degree`;
+   - the node order and summation order that make scores equal bit for bit. These include the
+     out-degree reciprocal rounded through float32, an artefact of the old float32 adjacency.
+3. The baseline was dumped from the old code (e9b2ae4) with `scripts/cleanroom_equiv.py classic`.
+   It covers 10 profiles:
+   - on Wikidata5M with hub cap 200: `hits`, `pagerank`, `coherence`, `hybrid`, `prior` and a
+     depth-1 `hits`;
+   - on DBpedia 2016-10: `hits`, `pagerank`, `coherence` and `hits` with `common_entities`.
+
+   Each profile was dumped on AIDA train, testa and testb, KORE50 and Reuters-128. The dump holds
+   every mention's ranked candidates with exact scores, and each document's subgraph size.
+4. The derived code was replaced by stubs with the same signatures (387f106). The test
+   references that followed the Java code line by line were deleted.
+5. A fresh agent that had not seen the old code implemented the four functions from the spec
+   alone (e806b13). Its statement, summarised:
+   - It read only the spec, and the baseline through the compare tool.
+   - It never opened the main checkout's `src/`, `rust/`, `tests/` or `scripts/`, any other
+     branch or worktree, any commit up to the stubs, or any AGDISTIS or Java code.
+   - Its git use was `status`, `diff --stat` of its own work, `log -3` and one commit.
+
+   It reported three gaps in the spec, recorded as amendments to it:
+   - §8 and §5 disagreed on whether the dangling mass sums all entries or only the dangling ones;
+   - §9 listed a hub-cap profile that does not exist;
+   - §6 did not name the logarithm.
+
+   Its first run matched the baseline.
+
+Evidence:
+- The implementer's compare gave 50 files and 0 rows differing. An independent rerun by the spec
+  writer, `classic` dumps of e806b13 under the KB lock with `compare` against the baseline, also
+  gave 50 files and 0 rows differing.
+- The config D feature hashes are still identical: 4 files, 1,340 documents.
+- Speed, timed in the same lock session over 946 AIDA train documents: the graph stage takes
+  1.7 s against 1.6 s before, and the totals are within noise.
+- The scores match bit for bit, not within a tolerance.
+- The gate does not run the KB comparison, so `tests/test_classic_graph.py` pins the spec's
+  worked examples. They cover the expansion with and without the cap, depth 0 and the levels,
+  HITS, PageRank (dangling mass, the float32 reciprocal, the stop rule), and each classic
+  algorithm on a toy graph.
+- Mutations run against these tests:
+  - 12 are killed: `<` for `<=` in the cap, the float64 reciprocal, no dangling mass, the
+    distance taken after normalising, half the threshold, the hub from the updated authority,
+    one depth too many, no authority in `coherence`, no division in `hybrid`, and both 10⁻⁶
+    weights changed.
+  - 2 survive: the coherence maximum over mentions replaced by the last mention, or by the
+    minimum. They are equivalent mutants. A shared candidate reaches itself in two hops, so each
+    of its mentions sees the others, and its count is the same under every mention; with no
+    neighbour it is 0 under all. A property test on 200 random graphs pins that equality, and it
+    fails when `coherence` reaches one hop only. If it ever fails, the maximum needs a test of
+    its own.
+
+Structural comparison, old against new, read side by side by the spec writer:
+- `classic_scores` is structured differently. It returns early per algorithm, takes the maximum
+  coherence through a dict instead of an indexed array maximum, and computes coherence once for
+  both algorithms that use it.
+- `hits` has the shape the mathematics and the spec fix: start vectors, two products from the
+  previous vectors, then the L1 normalisation, with that last step in a helper.
+- `pagerank`'s whole loop body follows the old statement sequence: the dangling share, the
+  update, the distance, the normalisation, then the stop test. The spec required that order of
+  effects, since the distance compares against the unnormalised update. It also fixed the
+  update's grouping for bit equality, so that expression is the old one with other names. The
+  differences are the out-degree read from the CSR row pointers, an explicit float32 reciprocal
+  where the old code got float32 implicitly, and the jump term computed once.
+- Review (#284) then removed the two `hits` weight parameters, which nothing passed, and made
+  `hits` work on a copy instead of sorting its caller's matrix in place.
+- `bfs_subgraph` is a near-restructuring of the old Python function. 12 of the new function's 31
+  body lines appear verbatim in the old one; one of them differs only by a trailing comment. The
+  shared parts:
+  - the first-occurrence de-duplication idiom;
+  - the per-level lists of nodes and levels, initialised the same way;
+  - the sorted visited set, grown with a set union;
+  - the `for depth … if not len(frontier): break` loop;
+  - the argsort and searchsorted mapping of global to local ids before `build_csr`, with other
+    names.
+
+  The hub-cap test and the ordering of new nodes are written differently. Neither version has
+  the Java code's structure (a queue that re-queues nodes over a JUNG graph): the old Python was
+  already a vectorised, level-synchronous rewrite. The likely causes of the closeness are three:
+  - the spec's level-synchronous description and its exact node order leave little room;
+  - these NumPy idioms are common;
+  - the implementer is a language model of the same family as the one that wrote the old
+    function.
+
+  Its self-report cannot exclude the last one.
+- So the claim matches #271's: "reimplemented by an agent that was not shown the old code,
+  behaviour-identical". For the subgraph expansion, the claim is not "no shared structure".
+  Whether that suffices for the licence is the owner's call (#256). If it does not, the
+  expansion can be rewritten in another form, for example as sparse-matrix frontier products,
+  and checked against the same baseline.
+
+What the clean rooms leave: nothing from the AGDISTIS code in candidate generation (#271) or in
+the graph stage. The Lancaster stemmer (`core/stem.py`, the `stem_fallback` option) follows
+published stemmer rules and is outside both.
+
+## 2026-12-22: The ranker's `bfs` graph mode is removed; `graph_mode` defaults to `fast`
+
+Status: active. Reopen if a config D feature table differs from the one before the change, or if
+a shipped card turns out to need the `bfs` columns.
+
+Decision (#281, part 1): the ranker no longer builds a local subgraph. `graph_mode` has one value,
+`fast`, which is now the default. Coherence comes straight from the global CSR. `hits_auth` and
+`local_pagerank` keep their positions in the column list as zeros, as they already were in `fast`
+mode. The Rust export of the subgraph expansion, used only by a test, is removed with that test.
+`Settings(graph_mode="bfs")` raises with a retrain message, and so does any card trained in `bfs`
+mode, including a card that predates the field (`bfs` was then the default).
+
+One exemption: a `bfs` card whose features include none of `coherence`, `coherence_gap`,
+`hits_auth` and `local_pagerank` serves unchanged. That covers the stage-1 cards
+(`prune_potion*.cbm`), which run before the graph step. `graph_mode` is no longer in the stage-1
+ignore list, so this rule is the only way a stored `bfs` passes. Tests cover both sides
+(`tests/test_graph_mode.py`).
+
+Evidence, from `scripts/cleanroom_equiv.py` under the KB lock:
+- The sha256 of every document's config D feature matrix, without the feature cache, is identical
+  before (393b37f plus the harness) and after: 1,340 documents of AIDA train and testa, KORE50 and
+  Reuters-128.
+- Classic predictions are identical: 10 profiles (hits, pagerank and coherence on both KBs; hybrid,
+  prior, depth 1 and a hub cap on Wikidata5M), 5 splits.
+
+Cost:
+- The cards refused are `ranker_minilm_kge`, `ranker_p10_bfs`, `ranker_potion`,
+  `ranker_potion_kge` and `ranker_types`. None is shipped.
+- The golden feature fixture's unpruned table was in `bfs` mode. Its digest moved, so
+  `FEATURE_VERSION` is 2 and the cached feature tables re-extract once.
+- That bump is mechanical: the fixture's table was renamed (the digest hashes table names) and
+  its `hits_auth` and `local_pagerank` columns are now zero. No config D table changed: 1,340
+  documents hash equal. The re-extraction is a cost of the fixture, not of any changed output.
+
+The classic profile keeps its own subgraph, HITS and PageRank. Their clean-room rewrite is #281's
+second part.
+
 ## 2026-12-22: Candidate generation's label rules reimplemented in a clean room, same behaviour
 
 Status: active. Reopen if a candidate list differs from the code it replaced on any corpus, or if
