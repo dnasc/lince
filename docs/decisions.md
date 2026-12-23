@@ -5,6 +5,84 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+## 2026-12-23: Apache-2.0 for the project; `gold_wikidata.tsv` untracked
+
+Status: active. Supersedes 2026-12-09 "`data/corpus/gold_wikidata.tsv` is tracked despite the
+no-data rule". Reopen if code that follows the AGDISTIS Java code is found in the tree, if the
+owner withdraws the acceptance of the residual similarities recorded in the two 2026-12-22
+clean-room entries, or if a dependency or a vendored table turns out to carry a licence that
+Apache-2.0 cannot redistribute.
+
+Decision (#256, owner, 2026-12-21 and 2026-12-22): lince is licensed under Apache-2.0, copyright
+"Daniel Ramos". The first commit chose `AGPL-3.0-only` because parts of the classic profile
+followed the AGDISTIS Java code (AGPL-3.0), which plausibly made them a derivative work. Of the
+four options in #256 (keep AGPL, ask dice-group to relicense, clean-room rewrite, mixed per-file
+licences), the owner chose the clean-room rewrite, then Apache-2.0.
+
+Evidence that no AGDISTIS code remains:
+- #270 removed the AGDISTIS API compatibility: `POST /AGDISTIS`, marks and the AGDISTIS wire
+  names (2026-12-21, "Annotation requests carry JSON offsets only").
+- #271 (PR #283, 393b37f) reimplemented the label rules and lookup in a clean room, with the
+  resource files `corporationAffixes.txt` and `whiteList.txt` deleted (2026-12-22, "Candidate
+  generation's label rules reimplemented in a clean room, same behaviour").
+- #281 (PR #284, 92516c2) did the same for the graph stage (2026-12-22, "The classic graph stage
+  reimplemented in a clean room, same behaviour").
+- The owner accepted the residual similarities those entries record: the four short functions of
+  #283 and `bfs_subgraph`'s closeness to lince's own earlier Python (#256 State comments of
+  2026-12-22). They are not rewritten again.
+- `grep -rnE 'AGPL|line by line|\.java|ported from' src rust tests scripts` finds nothing at
+  this commit. AGDISTIS stays named as the origin, the paper behind `classic` and a baseline.
+
+What is credited in `NOTICE`:
+- The Lancaster rule table and the acceptability test in `src/lince/core/stem.py` come from NLTK
+  3.10.4 `nltk/stem/lancaster.py` (Apache-2.0, no NOTICE file of its own); the 115 rules match
+  NLTK's `default_rule_tuple` one for one. The header no longer names smile's
+  `LancasterStemmer`, the Java library AGDISTIS calls; nothing was taken from it.
+- The AGDISTIS paper (Usbeck et al., ISWC 2014) as the source of the classic profile's approach
+  and behaviour, with the statement that no AGDISTIS code remains.
+
+`LICENSE` is the canonical text (sha256 `cfc7749b96f63bd3…`, as served by
+https://www.apache.org/licenses/LICENSE-2.0.txt). `pyproject.toml` (`license = "Apache-2.0"`),
+`rust/lince_core/Cargo.toml` and `CITATION.cff` agree. The cargo-deny allow-list
+(`rust/lince_core/deny.toml`) is unchanged: MIT, Apache-2.0, BSD-2-Clause and Unicode-3.0, plus
+the two build-time exceptions of 2026-12-15, are all compatible with Apache-2.0.
+
+`data/corpus/gold_wikidata.tsv` (KORE50 and Reuters-128 DBpedia golds mapped to Wikidata QIDs,
+420 rows, 415 with a QID) is no longer tracked: the `.gitignore` exception is gone and the file
+was removed from the index only. `scripts/map_gold_wikidata.py data/corpus/kore50.ttl
+data/corpus/reuters128.ttl` rebuilds it through the enwiki API, whose redirects change over
+time. The copy behind the published numbers, committed in c777c67 and identical in the main
+checkout, has sha256 `1bfc7a70540f55e081b7df05452574ded51c95cabec1d0f4368d28d38a065515`. It
+stays in old commits (no history rewrite, owner).
+
+Untracking it made a fresh clone's KORE50 and Reuters-128 numbers on Wikidata silently wrong:
+`lince.features.cache.load_docs` skipped the mapping when the file was absent, so every DBpedia
+gold counted as out of KB. Now a Wikidata-keyed KB without the file is an error that names the
+script and the sha256 above (`read_gold_map`); a DBpedia KB keeps its golds and needs no file.
+- `FeatureStore` decides from the KB: Wikidata-keyed when most of its first 1,000 entities have
+  Wikidata URIs (`wikidata_keyed`). Under the KB lock that gives wd5m 1,000 of 1,000, and
+  `dbp_kore50` 0 Wikidata against 996 DBpedia. `dbp_full_2016-10` has neither prefix in its first
+  1,000 ids and counts as DBpedia.
+- A NIF split's cache key holds the map's hash only on a Wikidata-keyed KB; other keys are as
+  before, so Wikidata5M keys do not move. A DBpedia KB's entries made while the map was present
+  are re-extracted: they had mapped golds to Wikidata.
+- `bench/evaluate.py --wikidata` and `bench/train_cross_encoder.py` raise the same error instead
+  of a bare `FileNotFoundError`.
+- Callers that use `load_docs`' default (`wikidata=True`) need the file whenever they read
+  KORE50 or Reuters-128, even on a DBpedia KB. They are unchanged here:
+  - `scripts/cleanroom_equiv.py`, including its `dbp` profiles; classic predictions do not read
+    golds;
+  - `bench/error_split.py`;
+  - `bench/gated_rerank.py`;
+  - `bench/combo_eval.py`;
+  - `scripts/pem_leak_stats.py`;
+  - `scripts/spike_coref_pairs.py`, whose splits are AIDA only today.
+
+  With the file present they map DBpedia golds to Wikidata as before, which is wrong on a DBpedia
+  KB: those golds can never match.
+- `tests/test_gold_map.py` covers both sides on synthetic NIF and toy KBs. Before the fix, the
+  two Wikidata tests failed with "DID NOT RAISE".
+
 ## 2026-12-22: The classic graph stage reimplemented in a clean room, same behaviour
 
 Status: active. Reopen if a classic prediction differs from the code it replaced on any corpus,
@@ -2614,7 +2692,7 @@ share of a worker's footprint.
 
 ## 2026-12-09: The `classic` profile departs from the Java AGDISTIS code in six places
 
-Status: active
+Status: active for the six behaviours; "ports AGDISTIS as written" and the Java-replica tests superseded by 2026-12-22 "Candidate generation's label rules reimplemented in a clean room, same behaviour" and "The classic graph stage reimplemented in a clean room, same behaviour"
 
 `classic` ports AGDISTIS as written (the list is in `docs/architecture.md`, section 5) except:
 
@@ -2643,7 +2721,7 @@ AGDISTIS user needs `Word2num` or the lemma fallback.
 
 ## 2026-12-09: `data/corpus/gold_wikidata.tsv` is tracked despite the no-data rule
 
-Status: active
+Status: superseded by 2026-12-23 "Apache-2.0 for the project; `gold_wikidata.tsv` untracked"
 
 The file maps the DBpedia gold URIs of KORE50 and Reuters-128 to Wikidata QIDs (420 rows, 415
 with a QID, 22 kB; identifiers only, no text). It was made once by `scripts/map_gold_wikidata.py`

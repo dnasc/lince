@@ -21,6 +21,13 @@ Wikipedia or English: Wikidata5M and AIDA-CoNLL are its benchmarks, not its scop
 
 AIDA numbers use ReFinED's `pem` prior, whose "AIDA means" source could not be checked for the CoNLL annotations, so a leak of testa/testb gold into the prior is neither shown nor ruled out ([decisions.md, 2026-12-15](docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown)). Its effect is bounded: ReFinED's prior is worth about 0.2 to 0.7 points of config D's testb over an AIDA-free Wikipedia prior ([decisions.md, 2026-12-17](docs/decisions.md#2026-12-17-refineds-prior-is-worth-at-most-about-07-points-of-config-ds-testb-over-a-wikipedia-one)).
 
+KORE50 and Reuters-128 golds are DBpedia URIs, mapped to Wikidata through
+`data/corpus/gold_wikidata.tsv`, which is not in git. `uv run python scripts/map_gold_wikidata.py
+data/corpus/kore50.ttl data/corpus/reuters128.ttl` rebuilds it through the enwiki API, whose
+redirects change over time, so a rebuild can move those numbers. The copy behind the published
+numbers has sha256 `1bfc7a70540f55e081b7df05452574ded51c95cabec1d0f4368d28d38a065515`
+(415 of 420 URIs mapped; [decisions.md, 2026-12-23](docs/decisions.md#2026-12-23-apache-20-for-the-project-gold_wikidatatsv-untracked)).
+
 Every number links to the run behind it; [bench/results/INDEX.md](bench/results/INDEX.md) lists
 them all.
 
@@ -103,7 +110,7 @@ text + mention offsets ──────▶ candidates ─▶ prune ─▶ feat
                                                           graph, types, GNN
 ```
 
-Diagrams, the versioned graph and fidelity to the Java AGDISTIS code:
+Diagrams, the versioned graph and the `classic` profile's behaviour:
 [docs/architecture.md](docs/architecture.md). Rust engine design: [rust/DESIGN.md](rust/DESIGN.md).
 
 ## Serving
@@ -200,12 +207,18 @@ file version into a private temporary directory. `--model-dir` with `--kb` needs
 
 [CONTRIBUTING.md](CONTRIBUTING.md): how work starts, the gate, and what guards `main`.
 
+## Citing lince
+
+GitHub's "Cite this repository" button reads [CITATION.cff](CITATION.cff).
+
 ## License and origin
 
-AGPL-3.0, as AGDISTIS. Lince started as a rebuild of
-[AGDISTIS](https://github.com/dice-group/AGDISTIS) (graph-based named entity disambiguation)
-and keeps its algorithm as the `classic` profile. The `classic` profile's candidate rules and graph
-stage are clean-room reimplementations of AGDISTIS's behaviour, from behaviour specifications
-and the papers (#271, #281; `docs/decisions.md`, 2026-12-22). One caveat: the new subgraph
-expansion is a near-restructuring of lince's own earlier Python function (not of the Java code),
-as the decisions entry records.
+Apache-2.0 ([LICENSE](LICENSE)); redistributions carry [NOTICE](NOTICE). Lince started as a
+rebuild of [AGDISTIS](https://github.com/dice-group/AGDISTIS) (graph-based named entity
+disambiguation, Usbeck et al., ISWC 2014) and keeps its approach as the `classic` profile. No
+AGDISTIS code is known to remain: the `classic` profile's candidate rules (#283) and graph stage
+(#284) were reimplemented in clean rooms from behaviour specifications and the papers. The
+residual structural similarities, reviewed and accepted, are recorded in `docs/decisions.md`
+(2026-12-22): four short text functions, and `bfs_subgraph`'s closeness to lince's own earlier
+Python function (not to the Java code). The Lancaster stemmer's rule table comes from NLTK
+(Apache-2.0), credited in NOTICE.

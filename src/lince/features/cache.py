@@ -93,9 +93,46 @@ def corpus_path(spec: str, root: str = "data/corpus") -> Path:
     return Path(root) / f"{spec}.ttl"
 
 
-def load_docs(spec: str, root: str = "data/corpus"):
-    """Documents of a split: an AIDA split name, a NIF corpus name (``kore50``, ``reuters128``; golds are
-    mapped to Wikidata through ``gold_wikidata.tsv``), or a path to a ``.ttl`` file or an annotated corpus (``.jsonl``, ``.jsonl.gz``, ``.parquet``, directory)."""
+GOLD_MAP = "gold_wikidata.tsv"
+# The copy behind the published KORE50/Reuters-128 numbers (decisions.md, 2026-12-23): untracked,
+# and a rebuild can map redirects differently.
+GOLD_MAP_SHA256 = "1bfc7a70540f55e081b7df05452574ded51c95cabec1d0f4368d28d38a065515"
+DBPEDIA_RESOURCE = "http://dbpedia.org/resource/"
+WIKIDATA_ENTITY = "http://www.wikidata.org/entity/"
+
+
+def read_gold_map(path: str | Path) -> dict[str, str]:
+    """DBpedia gold URI -> Wikidata entity URI. Without the file a Wikidata evaluation would score
+    every NIF gold as out of KB, so its absence is an error that says how to rebuild it."""
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"{path} is missing: a Wikidata-keyed KB needs it to map the DBpedia golds of KORE50 and "
+            "Reuters-128. Rebuild it with `uv run python scripts/map_gold_wikidata.py "
+            "data/corpus/kore50.ttl data/corpus/reuters128.ttl`; the copy behind the published "
+            f"numbers has sha256 {GOLD_MAP_SHA256} (a rebuild through the enwiki API may differ)."
+        )
+    out = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        g, _, q = line.partition("\t")
+        if q:
+            out[g] = WIKIDATA_ENTITY + q
+    return out
+
+
+def wikidata_keyed(kb, sample: int = 1000) -> bool:
+    """Most of the first ``sample`` entities have Wikidata URIs. Not only id 0: a DBpedia-style
+    ingest numbers ontology classes first."""
+    uris = kb.uris(range(sample)).values()
+    wd = sum(u.startswith(WIKIDATA_ENTITY) for u in uris)
+    return wd > sum(u.startswith(DBPEDIA_RESOURCE) for u in uris)
+
+
+def load_docs(spec: str, root: str = "data/corpus", wikidata: bool = True):
+    """Documents of a split: an AIDA split name, a NIF corpus name (``kore50``, ``reuters128``), or a
+    path to a ``.ttl`` file or an annotated corpus (``.jsonl``, ``.jsonl.gz``, ``.parquet``, directory).
+    With ``wikidata``, DBpedia golds of a NIF corpus are mapped through ``gold_wikidata.tsv``, which
+    must then exist; without it they are kept for a DBpedia KB."""
     if spec in AIDA_SPLITS:
         from lince.corpus.aida import read_aida
 
@@ -108,17 +145,15 @@ def load_docs(spec: str, root: str = "data/corpus"):
     from lince.corpus.nif import read_nif
 
     docs = read_nif(path)
-    gm = Path(root) / "gold_wikidata.tsv"
-    if gm.exists():
-        gold_map = {}
-        for line in gm.read_text(encoding="utf-8").splitlines():
-            g, _, q = line.partition("\t")
-            if q:
-                gold_map[g] = "http://www.wikidata.org/entity/" + q
-        for d in docs:
-            d.mentions = [
-                dataclasses.replace(m, gold=gold_map.get(m.gold, m.gold)) for m in d.mentions
-            ]
+    if not wikidata or not any(
+        (m.gold or "").startswith(DBPEDIA_RESOURCE) for d in docs for m in d.mentions
+    ):
+        return docs
+    gold_map = read_gold_map(Path(root) / GOLD_MAP)
+    for d in docs:
+        d.mentions = [
+            dataclasses.replace(m, gold=gold_map.get(m.gold or "", m.gold)) for m in d.mentions
+        ]
     return docs
 
 
@@ -224,8 +259,8 @@ def key_parts(
         "kb_ingest": INGEST_VERSION,
         "split": spec,
         "corpus": file_hash(corpus_path(spec, root)),
-        "gold_map": file_hash(Path(root) / "gold_wikidata.tsv")
-        if spec not in AIDA_SPLITS and Path(root, "gold_wikidata.tsv").exists()
+        "gold_map": file_hash(Path(root) / GOLD_MAP)
+        if spec not in AIDA_SPLITS and Path(root, GOLD_MAP).exists()
         else None,
         "tag_dropout": tag_dropout,
         "stage": stage,
@@ -244,6 +279,7 @@ class FeatureStore:
     ):
         self.kb, self.root, self.corpus_root, self.log = kb, Path(root), corpus_root, log
         self._fp: dict | None = None
+        self._wikidata: bool | None = None
         self._dis: dict = {}
         self.stats = {"hit": 0, "extract": 0, "sliced": 0}
 
@@ -253,8 +289,18 @@ class FeatureStore:
             self._fp = self.kb.fingerprint()
         return self._fp
 
+    def _maps_golds(self, spec: str) -> bool:
+        """Whether ``load_docs`` maps this split's golds: only a NIF corpus on a Wikidata KB."""
+        if spec in AIDA_SPLITS or corpus_path(spec, self.corpus_root).suffix != ".ttl":
+            return True
+        if self._wikidata is None:
+            self._wikidata = wikidata_keyed(self.kb)
+        return self._wikidata
+
     def key(self, s, spec: str, tag_dropout: float = 0.0, stage: str = "full") -> tuple[str, dict]:
         parts = key_parts(s, spec, tag_dropout, stage, self.kb_fp, self.corpus_root)
+        if parts["gold_map"] and not self._maps_golds(spec):
+            parts["gold_map"] = None  # a DBpedia KB keeps its golds (load_docs)
         return sha1_hex(json.dumps(parts, sort_keys=True, default=str))[:16], parts
 
     def path(self, s, spec: str, tag_dropout: float = 0.0, stage: str = "full") -> Path:
@@ -324,7 +370,7 @@ class FeatureStore:
         dis = self._disambiguator(
             dataclasses.replace(s, drop_features=(), algorithm="hits", model_path=None)
         )
-        docs = drop_tags(load_docs(spec, self.corpus_root), tag_dropout)
+        docs = drop_tags(load_docs(spec, self.corpus_root, self._maps_golds(spec)), tag_dropout)
         xs, ys, groups, keys, segs = [], [], [], [], []
         t = time.time()
         for d in docs:

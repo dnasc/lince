@@ -26,9 +26,6 @@ data/
 
 # Lince
 data/
-!data/corpus/
-data/corpus/*
-!data/corpus/gold_wikidata.tsv
 *.duckdb
 *.duckdb.wal
 catboost_info/

@@ -82,12 +82,9 @@ def load_docs(corpus: str):
 
     if corpus.startswith("aida:"):
         return read_aida(corpus.split(":", 1)[1]), {}
-    gold_map = {}
-    for line in Path("data/corpus/gold_wikidata.tsv").read_text(encoding="utf-8").splitlines():
-        g, q = line.split("\t")
-        if q:
-            gold_map[g] = "http://www.wikidata.org/entity/" + q
-    return read_nif(corpus), gold_map
+    from lince.features.cache import read_gold_map
+
+    return read_nif(corpus), read_gold_map("data/corpus/gold_wikidata.tsv")
 
 
 def entity_texts(kb, uris: set[str]) -> dict[str, tuple[str, str]]:

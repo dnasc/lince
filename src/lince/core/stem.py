@@ -1,10 +1,10 @@
-"""Lancaster (Paice/Husk) stemmer, the last fallback of AGDISTIS's label search (``util/Stemming``).
+"""Lancaster (Paice/Husk) stemmer, the ``stem_fallback`` retry of the label search.
 
-Paice, "Another Stemmer", SIGIR Forum 24(3), 1990. The rule table is the original one, as in
-smile's ``LancasterStemmer`` (what AGDISTIS calls) and NLTK's ``default_rule_tuple``. Each rule is
-the reversed ending, ``*`` (only on an unchanged word), the number of letters to remove, the
-letters to append, and ``>`` (continue) or ``.`` (stop). The rule table and the
-acceptability test are taken from NLTK's ``nltk/stem/lancaster.py`` (Apache-2.0).
+Paice, "Another Stemmer", SIGIR Forum 24(3), 1990. The rule table (``default_rule_tuple``) and the
+acceptability test are taken from NLTK's ``nltk/stem/lancaster.py`` (NLTK 3.10.4, Copyright (C)
+2001-2026 NLTK Project, Apache License 2.0; see NOTICE). Each rule is the reversed ending, ``*``
+(only on an unchanged word), the number of letters to remove, the letters to append, and ``>``
+(continue) or ``.`` (stop).
 """
 
 from __future__ import annotations
@@ -172,7 +172,7 @@ def lancaster(word: str) -> str:
 
 
 def stem_label(label: str) -> str:
-    """``Stemming.stemming``: every token stemmed, joined by spaces, punctuation dropped.
+    """Every token stemmed, joined by spaces, punctuation dropped.
 
     DEPARTURE: no Stanford lemma before the stem (it needs the CoreNLP models); Lancaster already
     folds the regular plural and verb endings the lemma would.
