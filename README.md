@@ -216,8 +216,9 @@ GitHub's "Cite this repository" button reads [CITATION.cff](CITATION.cff).
 Apache-2.0 ([LICENSE](LICENSE)); redistributions carry [NOTICE](NOTICE). Lince started as a
 rebuild of [AGDISTIS](https://github.com/dice-group/AGDISTIS) (graph-based named entity
 disambiguation, Usbeck et al., ISWC 2014) and keeps its approach as the `classic` profile. No
-AGDISTIS code remains: the `classic` profile's candidate rules and graph stage were reimplemented
-in clean rooms from behaviour specifications and the papers (#271, #281; `docs/decisions.md`,
-2026-12-22). The subgraph expansion is close in structure to lince's own earlier Python function,
-not to the Java code, as the decisions entry records. The Lancaster stemmer's rule table comes
-from NLTK (Apache-2.0), credited in NOTICE.
+AGDISTIS code is known to remain: the `classic` profile's candidate rules (#283) and graph stage
+(#284) were reimplemented in clean rooms from behaviour specifications and the papers. The
+residual structural similarities, reviewed and accepted, are recorded in `docs/decisions.md`
+(2026-12-22): four short text functions, and `bfs_subgraph`'s closeness to lince's own earlier
+Python function (not to the Java code). The Lancaster stemmer's rule table comes from NLTK
+(Apache-2.0), credited in NOTICE.
