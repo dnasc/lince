@@ -24,6 +24,7 @@ import numpy as np
 from lince.corpus.aida import read_aida
 from lince.corpus.format import read_corpus
 from lince.corpus.nif import read_nif
+from lince.features.cache import read_gold_map
 from lince.kb.adapters import WIKIDATA
 from lince.kb.store import LABEL, Config, KnowledgeBase
 from lince.ranking.disambiguate import Disambiguator, Settings
@@ -196,10 +197,7 @@ def measure(args) -> None:
 
     gold_map = {}
     if args.wikidata and not args.corpus.startswith("aida:"):
-        for line in Path(args.gold_map).read_text(encoding="utf-8").splitlines():
-            g, q = line.split("\t")
-            if q:
-                gold_map[g] = "http://www.wikidata.org/entity/" + q
+        gold_map = read_gold_map(args.gold_map)
 
     is_aida = args.corpus.startswith("aida:")
     docs = read_docs(args.corpus)

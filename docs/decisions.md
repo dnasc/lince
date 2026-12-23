@@ -53,10 +53,25 @@ was removed from the index only. `scripts/map_gold_wikidata.py data/corpus/kore5
 data/corpus/reuters128.ttl` rebuilds it through the enwiki API, whose redirects change over
 time. The copy behind the published numbers, committed in c777c67 and identical in the main
 checkout, has sha256 `1bfc7a70540f55e081b7df05452574ded51c95cabec1d0f4368d28d38a065515`. It
-stays in old commits (no history rewrite, owner). Readers: `lince.features.cache` maps golds only
-when the file exists and keys the feature cache on its hash, so a different rebuild invalidates
-cached tables; `bench/evaluate.py --wikidata`, `bench/error_split.py` and
-`bench/train_cross_encoder.py` read the same path. No test reads it.
+stays in old commits (no history rewrite, owner).
+
+Untracking it made a fresh clone's KORE50 and Reuters-128 numbers on Wikidata silently wrong:
+`lince.features.cache.load_docs` skipped the mapping when the file was absent, so every DBpedia
+gold counted as out of KB. Now a Wikidata-keyed KB without the file is an error that names the
+script and the sha256 above (`read_gold_map`); a DBpedia KB keeps its golds and needs no file.
+- `FeatureStore` decides from the KB: Wikidata-keyed when most of its first 1,000 entities have
+  Wikidata URIs (`wikidata_keyed`). Under the KB lock that gives wd5m 1,000 of 1,000, and
+  `dbp_kore50` 0 Wikidata against 996 DBpedia. `dbp_full_2016-10` has neither prefix in its first
+  1,000 ids and counts as DBpedia.
+- A NIF split's cache key holds the map's hash only on a Wikidata-keyed KB; other keys are as
+  before, so Wikidata5M keys do not move. A DBpedia KB's entries made while the map was present
+  are re-extracted: they had mapped golds to Wikidata.
+- `bench/evaluate.py --wikidata` and `bench/train_cross_encoder.py` raise the same error instead
+  of a bare `FileNotFoundError`. The benches that call `load_docs` (`combo_eval`, `gated_rerank`,
+  `error_split`, `scripts/cleanroom_equiv.py`) map by default, so on DBpedia golds they need the
+  file.
+- `tests/test_gold_map.py` covers both sides on synthetic NIF and toy KBs. Before the fix, the
+  two Wikidata tests failed with "DID NOT RAISE".
 
 ## 2026-12-22: The classic graph stage reimplemented in a clean room, same behaviour
 
