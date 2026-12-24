@@ -203,5 +203,5 @@ ports.
   and the artefact fingerprints, so a model never runs with features it was not trained on.
 - The Rust engine does not compute the GNN, global PageRank/PPR or fine-type columns, so it
   refuses a card that lists them (config D does); `lince annotate --engine auto` then runs Python.
-- Rust throughput per thread and its profile: `docs/spikes/2026-12-08-rust-engine-performance.md`
-  (unverified numbers, no result file).
+- Rust throughput per thread and its profile: a 2026-12-08 spike in the private research
+  archive (unverified numbers, no result file).

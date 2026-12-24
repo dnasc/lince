@@ -136,6 +136,6 @@ def check_stage1_training(
         raise ValueError(
             f"stage1_score: the prune model's card does not list {train_split!r} in oof_for, so its "
             "scores may be in-sample on the ranker's training rows (#87; the group cost about 2 "
-            "testb points in docs/spikes/2026-12-10-prune-s1.md). Train with a bundle of fold "
+            "testb points, docs/decisions.md 2026-12-10). Train with a bundle of fold "
             "models (prune_oof, scripts/train_prune_oof.py) that declares that split."
         )

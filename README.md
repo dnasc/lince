@@ -15,9 +15,9 @@ Wikipedia or English: Wikidata5M and AIDA-CoNLL are its benchmarks, not its scop
 
 | what | value | source |
 |---|---|---|
-| AIDA-CoNLL testb, in-KB accuracy, config D (2 seeds) | 90.11 ± 0.35 (out of domain pooled 75.86) | [experiments/ablation_d/results.md](experiments/ablation_d/results.md) |
-| latency of config D per AIDA document, Python, in-process | p50 9.3 ms, p90 23.6 ms | [bench/results/combo/summary.md](bench/results/combo/summary.md) |
-| delta on full Wikidata5M (21k edge changes, 1k new entities) | applied in 1.6 s | [docs/spikes/2026-12-08-dynamic-kb.md](docs/spikes/2026-12-08-dynamic-kb.md) |
+| AIDA-CoNLL testb, in-KB accuracy, config D (2 seeds) | 90.11 ± 0.35 (out of domain pooled 75.86) | [decisions.md, 2026-12-17](docs/decisions.md#2026-12-17-refineds-prior-is-worth-at-most-about-07-points-of-config-ds-testb-over-a-wikipedia-one) |
+| latency of config D per AIDA document, Python, in-process | p50 9.3 ms, p90 23.6 ms | config D benchmark (private research archive) |
+| delta on full Wikidata5M (21k edge changes, 1k new entities) | applied in 1.6 s | `bench/dynamic.py` (2026-12-08 spike, private research archive) |
 
 AIDA numbers use ReFinED's `pem` prior, whose "AIDA means" source could not be checked for the CoNLL annotations, so a leak of testa/testb gold into the prior is neither shown nor ruled out ([decisions.md, 2026-12-15](docs/decisions.md#2026-12-15-whether-refineds-pem-holds-the-aida-conll-annotations-is-not-shown)). Its effect is bounded: ReFinED's prior is worth about 0.2 to 0.7 points of config D's testb over an AIDA-free Wikipedia prior ([decisions.md, 2026-12-17](docs/decisions.md#2026-12-17-refineds-prior-is-worth-at-most-about-07-points-of-config-ds-testb-over-a-wikipedia-one)).
 
@@ -28,8 +28,8 @@ redirects change over time, so a rebuild can move those numbers. The copy behind
 numbers has sha256 `1bfc7a70540f55e081b7df05452574ded51c95cabec1d0f4368d28d38a065515`
 (415 of 420 URIs mapped; [decisions.md, 2026-12-23](docs/decisions.md#2026-12-23-apache-20-for-the-project-gold_wikidatatsv-untracked)).
 
-Every number links to the run behind it; [bench/results/INDEX.md](bench/results/INDEX.md) lists
-them all.
+The evidence behind each decision is in `docs/decisions.md`; the raw result files and spikes
+are kept in a private research archive.
 
 ## Quick start
 
@@ -79,8 +79,7 @@ with `lince experiment`: [docs/experiments.md](docs/experiments.md).
 disambiguation target from the page's label, and keeps deriving them in later deltas; the
 transitive types carry the whitelisted superclasses (`dbo:Organisation`). Without them KORE50 HITS
 falls from 0.264 to 0.090 (no transitive types) and 0.014 (neither):
-[docs/spikes/2026-12-14-dbpedia-full-dump.md](docs/spikes/2026-12-14-dbpedia-full-dump.md).
-Download and checksums are in that spike.
+[decisions.md, 2026-12-14](docs/decisions.md#2026-12-14-the-dbpedia-profile-needs-derived-altlabels-and-transitive-types).
 
 On a 16 GB machine, cap DuckDB and use the Rust N-Triples reader:
 
@@ -91,9 +90,9 @@ uv run lince --kb data/kb/dbpedia.duckdb ingest --dbpedia data/raw/dbpedia_2016-
 
 | parser | threads | 5 GB cap | source |
 |---|---|---|---|
-| `rust` | 10 | fits: 200 s, 4,056 MB peak RSS, KORE50 HITS 0.264 | `bench/results/dbpedia_adapter_ingest.json` |
-| `duckdb` (default) | 10 | `OutOfMemoryException` | [streaming-nt-parser spike](docs/spikes/2026-12-14-streaming-nt-parser.md) |
-| `duckdb` | 4 | fits: 328 s, 4,174 MB peak RSS | `bench/results/dbpedia_full_ingest.json` |
+| `rust` | 10 | fits: 200 s, 4,056 MB peak RSS, KORE50 HITS 0.264 | [decisions.md, 2026-12-15](docs/decisions.md#2026-12-15-dbpedias-derived-altlabels-are-a-kb-config-flag-applied-at-ingest-and-in-deltas) |
+| `duckdb` (default) | 10 | `OutOfMemoryException` | [decisions.md, 2026-12-14](docs/decisions.md#2026-12-14-n-triples-ingest-can-stage-through-the-rust-reader-duckdbs-parse_nt-stays-the-default) |
+| `duckdb` | 4 | fits: 328 s, 4,174 MB peak RSS | ingest benchmark (private research archive) |
 
 Keep anything else on the machine under 4 GB while it runs. The KB takes 4.4 GB, its index 2.0 GB.
 
@@ -197,11 +196,7 @@ file version into a private temporary directory. `--model-dir` with `--kb` needs
 | toy example | `examples/toy_kg/` |
 | decisions, with evidence | `docs/decisions.md` |
 | how docs are written and where | `docs/writing.md` |
-| spikes (one question each) | `docs/spikes/` |
-| reviews | `docs/reviews/` |
-| benchmark results, indexed | `bench/results/` ([INDEX.md](bench/results/INDEX.md)) |
-| `lince experiment` runs | `experiments/<name>/` |
-| research notes | `research/` |
+| `lince experiment` configs (outputs are not tracked) | `experiments/*.yaml` |
 
 ## Contributing
 

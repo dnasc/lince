@@ -17,10 +17,10 @@ Which docs exist, where they live and what each one holds.
 |---|---|---|
 | Overview | `README.md` | purpose, how to run, the gate, where things live |
 | Decision | `docs/decisions.md` | one entry per decision, in the format below |
-| Spike | `docs/spikes/<date>-<slug>.md` | one question per file: setup (commit, data, models, seeds), a results table pointing at `results/`, measured, guessed, decisions asked, follow-up issues. A follow-up spike is a new file, never "Part 2" |
-| Experiment | its issue + `results/<id>/` | protocol in the issue before the run; outputs, config sha and sanity counts in `results/<id>/`, one line in `results/INDEX.md` |
-| Review | `docs/reviews/<date>-<slug>/report.md` | the verdict first. Generated inputs live under `tests/fixtures/` and are referenced by path |
-| Research | `research/<topic>/` | sources, data and scripts; a primary quote next to each figure |
+| Spike | the private research repository | one question per file: setup (commit, data, models, seeds), a results table pointing at the result files, measured, guessed, decisions asked, follow-up issues. A follow-up spike is a new file, never "Part 2". Its finding lands here as a `docs/decisions.md` entry |
+| Experiment | its issue + the private research repository | protocol in the issue before the run; outputs, config sha and sanity counts next to the run. `lince experiment` writes `experiments/<name>/`, which git ignores here |
+| Review | the private research repository | the verdict first. Generated inputs live under `tests/fixtures/` and are referenced by path |
+| Research | the private research repository | sources, data and scripts; a primary quote next to each figure |
 | Scratch | `.tmp/` (ignored) | `handoff.md` and files for the task in progress only |
 
 Nothing doc-like at the repo root besides `README.md`, `AGENTS.md`, `CONTRIBUTING.md`,

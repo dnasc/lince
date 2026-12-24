@@ -32,6 +32,8 @@ catboost_info/
 rust/**/target/
 .claude/worktrees/
 examples/toy_kg/build/
+# `lince experiment` writes its outputs next to the YAML
+experiments/*/
 
 # per-user agent settings (e.g. an optional local merge guard plugin)
 .claude/settings.local.json

@@ -1,6 +1,6 @@
 name: ablation_d
 description: >
-  Group ablation of config D (team + gnn + pr + ppr + types; bench/results/combo/summary.md): each variant
+  Group ablation of config D (team + gnn + pr + ppr + types): each variant
   removes one feature group from D's ranker input and retrains. Same candidates, features cached once.
 kb: data/kb/wd5m.duckdb
 wikidata: true

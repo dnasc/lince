@@ -9,7 +9,8 @@ lince experiment experiments/ablation_d.yaml --dry-run  # resolve variants and c
 lince experiment experiments/ablation_d.yaml --select-only   # iterate without touching the report splits
 ```
 
-Results land in `experiments/<name>/results.md` and `results.json` (versioned together with the YAML);
+Results land in `experiments/<name>/results.md` and `results.json` (ignored by git; record the
+finding in `docs/decisions.md`);
 finished runs and feature tables are cached under `.tmp/`, so re-running is cheap and a crashed run resumes.
 
 ## Feature groups (`src/lince/features/registry.py`)
@@ -109,7 +110,7 @@ no value (`base:`) means its default. Integer keys take only integers; numbers a
 settings and the train tag dropout, to the train table of that variant; select and report tables do
 not change, and the base's cached runs keep their names. Document ids must not collide with the
 train split's. It cannot be combined with `second_pass` (issue #4,
-`docs/spikes/2026-12-14-anchor-training.md`).
+decisions.md, 2026-12-14, "Wikipedia anchor mentions").
 
 `base` is always the first row. A variant that resolves to the same columns and candidates as the base
 (for example `-coref` when coref is off) is listed as `= base (no-op)` and not trained.
@@ -147,8 +148,8 @@ the shipped prune model, as serving does. Each fold costs one extraction of the 
   statistics (`extract` > 0 means a feature extraction happened).
 * Accuracy is computed from the cached feature tables (argmax of the model score per mention among the
   candidates, mentions without candidates count as wrong); it reproduces `bench/combo_eval.py` on the same model
-  (checked: config D seed 0 gives the same correct/total counts on testa, testb, KORE50 and Reuters128 as
-  `bench/results/combo/eval.json`).
+  (checked on config D seed 0: the same correct/total counts on testa, testb, KORE50 and
+  Reuters128).
   Models are not written to disk by the experiment runner; to keep one, use `bench/train_ranker.py`.
 
 ## Limits
@@ -157,7 +158,7 @@ the shipped prune model, as serving does. Each fold costs one extraction of the 
 * With `project:` the prior is whatever the project's KB holds; for a prior built from the training corpus use
   `lince train` (which cross-fits it), not an experiment, or give the experiment a held-out prior.
 * The older entry points keep working: `bench/train_ranker.py` and `bench/combo_eval.py` now call the same
-  feature store, loaders and CatBoost code; `bench/results/*` notes still apply as written.
+  feature store, loaders and CatBoost code.
 
 Rust: the engine reads column order from the model card and skips a registry group none of whose columns the
 card lists; `make_engine` passes it the registry's groups, and it refuses one that differs from its own (see

@@ -203,53 +203,9 @@ def test_settings_overrides_keep_the_value_given():
 
 
 DRY_RUN = {
-    "norm_ablation": """\
-base: 52 features, extraction group 14622b70c4
-no_expansion: 52 features, extraction group bc6611b2ee
-no_affix: 52 features, extraction group 373812c713
-no_preprocess: 52 features, extraction group 3603c1f45d
-no_fuzzy: 52 features, extraction group 1de04d1120
-none: 52 features, extraction group 2ad10a7642
-""",
     "coref_ship": """\
 base: 52 features, extraction group 4970f6ceac
 model: 59 features, extraction group 588ce792c9
-""",
-    "coref_spike": """\
-base: 52 features, extraction group 14622b70c4
-none: 52 features, extraction group bc6611b2ee
-tokens: 58 features, extraction group 0f799d8bbb
-model: 59 features, extraction group 0e41c3102e
-base_model: 59 features, extraction group 420f1862af
-""",
-    **dict.fromkeys(
-        ("prior_none", "prior_wiki"),
-        """\
-base: 52 features, extraction group 4970f6ceac
-noprune: 52 features, extraction group 14622b70c4
-""",
-    ),
-    "prior_alias": """\
-base: 52 features, extraction group 4970f6ceac
-noprune: 52 features, extraction group 14622b70c4
-gate_off: 52 features, extraction group 2cad28265c
-""",
-    **dict.fromkeys(
-        ("gate175_alias", "gate175_alias_train"),
-        """\
-base: 52 features, extraction group 14622b70c4
-gate_off: 52 features, extraction group 2cad28265c
-""",
-    ),
-    "prior_alias_train": """\
-base: 52 features, extraction group 4970f6ceac
-noprune: 52 features, extraction group 14622b70c4
-gate_off: 52 features, extraction group 2cad28265c
-""",
-    "prior_refined": """\
-base: 52 features, extraction group 4970f6ceac
-noprune: 52 features, extraction group 14622b70c4
-gate_off: 52 features, extraction group 2cad28265c
 """,
     "ablation_d": """\
 base: 52 features, extraction group 4970f6ceac
@@ -259,40 +215,6 @@ base: 52 features, extraction group 4970f6ceac
 -team: 48 features, extraction group 4970f6ceac
 -coref: 52 features, extraction group 4970f6ceac (no-op: same as base)
 -doc_context: 52 features, extraction group 4970f6ceac (no-op: same as base)
-""",
-    "second_pass": """\
-base: 52 features, extraction group 4970f6ceac
-+second_pass: 52 features, extraction group 4970f6ceac
-+second_cheap: 52 features, extraction group 4970f6ceac
-""",
-    "cbd_context": """\
-base: 52 features, extraction group 4970f6ceac
-+cbd: 55 features, extraction group 4970f6ceac
--dense: 47 features, extraction group 4970f6ceac
--dense +cbd: 50 features, extraction group 4970f6ceac
-""",
-    "prune_width": """\
-base: 52 features, extraction group 4970f6ceac
-prune_k=20: 52 features, extraction group 5986246795
-prune_k=30: 52 features, extraction group a72b734cb1
-""",
-    "prune_s1": """\
-base: 52 features, extraction group 4970f6ceac
-prune_k=10 +stage1: 54 features, extraction group 4970f6ceac
-prune_k=30: 52 features, extraction group a72b734cb1
-prune_k=30 +stage1: 54 features, extraction group a72b734cb1
-""",
-    "anchor_training": """\
-base: 52 features, extraction group 4970f6ceac
-anchors_18k: 52 features, extraction group 4970f6ceac
-anchors_180k: 52 features, extraction group 4970f6ceac
-""",
-    "prune_s1_oof": """\
-base: 52 features, extraction group 4970f6ceac
-prune_k=10 oof: 52 features, extraction group 4970f6ceac+oof:data/kb/prune_potion_oof
-prune_k=10 oof +stage1: 54 features, extraction group 4970f6ceac+oof:data/kb/prune_potion_oof
-prune_k=30 oof: 52 features, extraction group a72b734cb1+oof:data/kb/prune_potion_oof
-prune_k=30 oof +stage1: 54 features, extraction group a72b734cb1+oof:data/kb/prune_potion_oof
 """,
 }
 OLD_CATBOOST = {
