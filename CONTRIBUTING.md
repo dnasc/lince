@@ -29,6 +29,6 @@ hook enforces the commit policy (`scripts/process_policy.py`), and a PR is merge
 A merge needs an independent review of the exact PR head, a passing gate, a published State
 comment and a squash command pinned to that head: `--match-head-commit <sha>` and a
 `--body-file` that contains ``Gate: `ci_local.py run <N>` passed on <sha>.`` (``gh pr checks
-<N>`` once Actions runs). AGENTS.md lists every check, and decision 2026-12-14 records what a
+<N>`` once Actions runs). AGENTS.md lists every check, and decision 2026-12-09 records what a
 local guard does not cover. A maintainer may enforce these checks with a merge guard hook in
-their own agent settings; nothing in this repo installs one (decision 2026-12-21).
+their own agent settings; nothing in this repo installs one (same decision).
