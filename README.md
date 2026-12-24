@@ -24,8 +24,8 @@ uv sync --extra api        # lince, its Rust engine and the HTTP server
 
 ## Quick start
 
-`make -C examples/toy_kg all` builds a small synthetic graph of Brazilian football, trains on it,
-evaluates and serves it, in about 10 seconds. Then, from Python:
+`make -C examples/toy_kg all` builds, trains, evaluates and serves a small synthetic graph of
+Brazilian football in about 10 seconds. Then run this from the repo root with `uv run python`:
 
 ```python
 from lince.core.document import Document
@@ -52,7 +52,7 @@ Your own graph (config, corpus, training, HTTP API, deltas): [docs/own-kg.md](do
 | what | value |
 |---|---|
 | AIDA-CoNLL testb, in-KB accuracy, full Wikidata5M setup, mean ± sd of 2 seeds | 90.55 ± 0.27 |
-| batch annotation of AIDA testb, Rust engine, 10 threads | 600 to 760 documents/s |
+| batch annotation of AIDA testb, Rust engine, 10 threads, on the 90.11 (name-expansion) card | 600 to 760 documents/s |
 | delta on full Wikidata5M (21,000 edge changes, 1,000 new entities) | applied in 1.8 s |
 
 Protocol, sources, the commands behind each number and the caveats (the AIDA numbers use
@@ -65,7 +65,7 @@ ReFinED's mention prior; out-of-domain accuracy is much lower) are in
 |---|---|---|
 | `classic` | AGDISTIS's method: exact labels, fuzzy aliases, graph search + HITS; no training | a built graph |
 | `fast` | trained two-stage ranker, runs on the Rust engine | a built graph, a prior, training |
-| `quality` | `fast` plus a cross-encoder on low-confidence mentions | as `fast`, plus a cross-encoder |
+| `quality` | `fast` plus a cross-encoder on low-confidence mentions | as `fast`, plus a cross-encoder and `uv sync --extra dense` |
 
 ## How it works
 

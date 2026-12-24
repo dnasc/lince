@@ -6,9 +6,8 @@ model card. This is a research pipeline of scripts, not the `lince build` path o
 [own-kg.md](own-kg.md). Status: current, 2026-12-24.
 
 **Memory.** The KB and its index take about 5 GB. On a 16 GB machine run one KB-loading job at a
-time. The benches in `bench/` hold a lock file (`.tmp/kb.lock` of the main checkout, or
-`LINCE_KB_LOCK`) and wait for each other; the scripts in `scripts/` do not, so run them one by
-one. Several scripts need the `dense` extra (torch:
+time. The benches in `bench/` wait for each other so that only one loads the KB at a time; the
+scripts in `scripts/` do not, so run them one by one. Several scripts need the `dense` extra (torch:
 `uv sync --extra dense`); the LMDB readers need `uv run --with lmdb`.
 
 ## Inputs
@@ -81,7 +80,8 @@ parameters and the KB fingerprint they were built on.
 ## Train and evaluate
 
 The trained models are model cards: a CatBoost file plus a `.json` sidecar that pins the feature
-list, every setting and the artefact paths. The shipped cards are `data/kb/prune_potion.cbm`
+list, every setting and the artefact paths. The cards behind the numbers here (not distributed: `data/` is not in git) are
+`data/kb/prune_potion.cbm`
 (the first stage, which keeps 10 candidates per mention), `data/kb/ranker_combo_D_s0.cbm` and
 `_s1` (the ranker, seeds 0 and 1) and `data/kb/coref_pair.cbm` (the pairwise coreference model).
 The `ranker_combo_D` cards use the AGDISTIS name-expansion rule (testb 90.11). The coreference

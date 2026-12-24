@@ -181,7 +181,7 @@ That behaviour covers:
 The graph stage was also reimplemented in a clean room
 ([decisions.md, 2026-12-22](decisions.md#2026-12-22-the-classic-graph-stage-reimplemented-in-a-clean-room-same-behaviour)).
 The algorithms come from Kleinberg (1999), Page et al. (1998) and the AGDISTIS
-paper. The specification was written by an agent that knew the old code. It fixes as
+paper. The specification was written by someone who had read the old code. It fixes as
 requirements, taken from the baseline, the behaviours of AGDISTIS and of lince's earlier code:
 - breadth-first expansion of the candidates to depth 2 along out-edges, in a fixed node order;
 - the optional hub cap;
@@ -192,9 +192,10 @@ requirements, taken from the baseline, the behaviours of AGDISTIS and of lince's
 The subgraph expansion is close in structure to lince's earlier Python function, not to the
 Java code. The decisions entry records how close.
 
-The deliberate departures (marked `DEPARTURE` in the code where they live) are a decision:
+The deliberate departures are a decision:
 [decisions.md, 2026-12-09, "The `classic` profile departs from the Java AGDISTIS code in six
 places"](decisions.md#2026-12-09-the-classic-profile-departs-from-the-java-agdistis-code-in-six-places).
+`tests/test_text_rules.py` and `tests/test_classic_graph.py` pin the resulting behaviour.
 
 Optional improvements, off by default: `partial_names_k` (add the k most linked entities whose
 label contains every mention token, e.g. "Steve" → "Steve Jobs"), `algorithm="coherence"` (count

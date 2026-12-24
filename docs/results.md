@@ -11,7 +11,7 @@ holds the full evidence, or the command that reproduces it.
 - **Splits.** Rankers train on AIDA-CoNLL train. Every choice (a variant, a threshold, early
   stopping) is made on testa with a rule written down before the run. testb is reported once per
   final configuration and never used to choose.
-- **Seeds.** At least two CatBoost seeds per configuration; tables give mean ± sample standard
+- **Seeds.** At least two CatBoost seeds per configuration; tables give mean ± standard
   deviation. testb moves 0.5 to 1 point between seeds, KORE50 1 to 2 points (it has 141 in-KB
   mentions): differences smaller than that are noise.
 - **Metric.** In-KB accuracy: correct links over the mentions whose gold entity is in the KB.
@@ -51,7 +51,7 @@ In-KB accuracy in points, seeds 0 and 1, mean ± sd. Source:
 
 The coreference model was chosen on testa and confirmed by a rule fixed before the testb run:
 its mean testb had to be at least the name-expansion rule's. Out of domain it is not a win: Reuters-128 loses 2.18
-points, because 2.9 points fewer gold entities reach the ranker.
+points, with 2.9 points fewer gold entities reaching the ranker; the cause is open.
 
 ## Caveats
 
@@ -67,7 +67,8 @@ points, because 2.9 points fewer gold entities reach the ranker.
 - **A prior matters a lot.** Without any mention prior testb falls to 78.86 ± 0.05; with only the
   aliases of the graph, to 83.01 ± 0.03
   ([2026-12-15](decisions.md#2026-12-15-without-refineds-prior-config-d-loses-7-to-11-testb-points)).
-  Expect this on a graph with no annotated corpus or link anchors to build a prior from.
+  We expect a similar loss on a graph with no annotated corpus or link anchors to build a
+  prior from; it has not been measured on one.
 - **Out of domain is much lower.** On Reuters-128 about half of the errors are gold entities that
   never become candidates. KORE50 loses 17 points to the same cause, and its short documents give
   the gold entities less graph support than AIDA's
@@ -87,7 +88,7 @@ points, because 2.9 points fewer gold entities reach the ranker.
 
 ## Speed
 
-On the development machine (16 GB of memory), with the `ranker_combo_D_s0` card on the Rust
+On the development machine (16 GB of memory), with the `ranker_combo_D_s0` card (the name-expansion variant, testb 90.11) on the Rust
 engine.
 
 | what | value | source |
@@ -98,7 +99,7 @@ engine.
 
 ## Graph updates
 
-Measured on 2026-12-24 at commit 6bee2d4 (Apple M5, 10 cores, 16 GB), under the KB lock:
+Measured on 2026-12-24 at commit 6bee2d4 (Apple M5, 10 cores, 16 GB), with no other KB-loading process running:
 
 ```bash
 uv run python bench/dynamic.py data/kb/wd5m.duckdb --n 10000
@@ -111,7 +112,7 @@ It copies the Wikidata5M KB (16,686,993 edges) and applies one delta: 10,000 edg
 |---|---|
 | apply the delta (a new graph version, readers keep the old one) | 1.8 s |
 | fold the delta into the base graph (`compact`) | 12.5 s |
-| global PageRank after the delta, cold / warm-started from the previous version | 5.1 s / 2.1 s |
+| global PageRank on the new version, from scratch / warm-started from the previous version's vector (from scratch on the base graph: 5.9 s) | 5.1 s / 2.1 s |
 
 After the delta, 200 of 200 sampled removed edges are gone from the graph, a new entity is found
 by its label, and the old graph version still has its original edge count.
