@@ -15,7 +15,7 @@ Which docs exist, where they live and what each one holds.
 
 | Kind | Place | Holds |
 |---|---|---|
-| Overview | `README.md` | purpose, how to run, the gate, where things live |
+| Overview | `README.md` | purpose, install, a short example, headline numbers, links to the docs |
 | Decision | `docs/decisions.md` | one entry per decision, in the format below |
 | Spike | the private research repository | one question per file: setup (commit, data, models, seeds), a results table pointing at the result files, measured, guessed, decisions asked, follow-up issues. A follow-up spike is a new file, never "Part 2". Its finding lands here as a `docs/decisions.md` entry |
 | Experiment | its issue + the private research repository | protocol in the issue before the run; outputs, config sha and sanity counts next to the run. `lince experiment` writes `experiments/<name>/`, which git ignores here |
