@@ -5,6 +5,10 @@ Each entry: the decision, the evidence behind it, a `Status:` line (`active` or 
 a recorded decision without new evidence; add a dated entry and mark the old one superseded.
 Open work never lives here; it lives in issues.
 
+Paths cited as evidence under `bench/results/`, `experiments/` (all but two YAML files),
+`docs/spikes/`, `docs/reviews/`, `research/` and `results/`, and the spike-only bench and script
+files, left this repository in #286. They are kept in the private research archive, which holds the full history.
+
 ## 2026-12-23: Apache-2.0 for the project; `gold_wikidata.tsv` untracked
 
 Status: active. Supersedes 2026-12-09 "`data/corpus/gold_wikidata.tsv` is tracked despite the
@@ -633,8 +637,8 @@ Status: active
 
 Finding: `make check` passes on 2fd0b29 (1,015 passed, 1 skipped, 96.24%), but an hour of
 targeted runs on synthetic KBs reproduced ten defects. Review:
-[docs/reviews/2026-12-18-execution-audit/report.md](reviews/2026-12-18-execution-audit/report.md),
-with each claim checked in `claims.md` beside it. Discussion #255 has the summary.
+`docs/reviews/2026-12-18-execution-audit/report.md` (research archive), with each claim checked
+in `claims.md` beside it. Discussion #255 has the summary.
 
 Measured defects, each with a fix issue. Each fix PR must add a synthetic regression test and
 show it failing on 2fd0b29 before the fix:

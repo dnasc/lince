@@ -58,7 +58,7 @@ DBPEDIA = Config(alt_labels_from_redirects=True)
 # Per-language dump files of a DBpedia release (2016-10 ``core-i18n/en``). The transitive types
 # carry the whitelisted superclasses (dbo:Organisation ...); ``instance_types`` alone holds only
 # the most specific class. KORE50 HITS 0.264 with both derived inputs, 0.090 without the
-# transitive types (docs/spikes/2026-12-14-dbpedia-full-dump.md).
+# transitive types (decisions.md, 2026-12-14, DBpedia profile).
 DBPEDIA_DUMPS = (
     "labels",
     "redirects",

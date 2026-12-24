@@ -123,14 +123,12 @@ fail_under = 80
 # local tables (S608). In src each exception is a `# noqa: Sxxx (reason)`.
 "bench/*" = ["B905", "E731", "S101", "S301", "S311", "S607", "S608"]
 "scripts/*" = ["B905", "N806", "E731", "E741", "N812", "S101", "S310", "S608"]
-"research/**" = ["B905", "N806", "N812", "S301"]
 "tests/**" = ["B905", "N806", "E402", "E741", "N812", "S101", "S311", "S603", "S608"]
 "examples/**" = ["N806", "S311"]
 "scripts/build_pem.py" = ["BLE001"]
 "bench/rust_perf.py" = ["B023", "PLR0915"]
 "bench/{dynamic,evaluate,train_cross_encoder,train_ranker}.py" = ["PLR0915"]
 "scripts/{build_gnn_inputs,prepare_gnn_data,train_gnn,train_typer}.py" = ["PLR0915"]
-"research/neural-scorer/nn.py" = ["PLR0915"]
 
 [tool.basedpyright]
 typeCheckingMode = "standard"

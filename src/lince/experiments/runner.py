@@ -160,8 +160,8 @@ def run_experiment(
     store: FeatureStore | None = None,
     allow_in_sample_stage1: bool = False,
 ) -> dict:
-    """``allow_in_sample_stage1`` lifts the stage1 guard (``check_stage1_training``); only
-    ``bench/prune_s1.py run`` sets it, to reproduce the #85 experiment."""
+    """``allow_in_sample_stage1`` lifts the stage1 guard (``check_stage1_training``); the #85
+    experiment ran with it set."""
     for v in exp.variants:
         check_stage1_training(v.settings, exp.splits.train, allow_in_sample_stage1, v.prune_oof)
     seeds = list(seeds) if seeds else exp.seeds

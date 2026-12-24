@@ -5,9 +5,9 @@
     uv run python bench/train_cross_encoder.py train --name minilm6 \
         --base cross-encoder/ms-marco-MiniLM-L-6-v2
 
-The dump uses the recommended first-pass config (data/kb/ranker_team_yeti.cbm, see
-bench/results/lev/team_yeti_*.json) and stores per mention the post-prune candidates with the
-raw ranker score, plus label/description text for every candidate.
+The dump uses the recommended first-pass config (data/kb/ranker_team_yeti.cbm) and stores
+per mention the post-prune candidates with the raw ranker score, plus label/description text for
+every candidate.
 """
 
 from __future__ import annotations

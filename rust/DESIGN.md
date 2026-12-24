@@ -18,7 +18,7 @@ All snapshots are already flat arrays, built by Python and cached on disk:
 | dense (`data/kb/dense/<model>/`) | `vectors` (f16 [n, d]), `has` (bool) + the model2vec model files |
 | graph embeddings (`data/kb/kge/<name>/`) | `vectors` (f16 [n, d]) |
 | optional groups (ranker card) | `team/flags.npy`; `graph/pagerank.npy`, `rev_indptr/rev_indices`; GNN `vectors`/`has` + `tower.npz`; `types/indptr/indices` + `typer/weights.npz` |
-| models | stage-1 and stage-2 GBDT (format: see [research/gbdt-in-rust/notes.md](../research/gbdt-in-rust/notes.md)) |
+| models | stage-1 and stage-2 GBDT (CatBoost JSON export, evaluated by `lince_core/src/gbdt.rs`) |
 
 Phase 1 passes numpy/Arrow buffers from Python into a `#[pyclass] Engine` that keeps borrowed
 views (the Python objects are kept alive by the engine). Phase 5 (server) memory-maps the same
@@ -77,5 +77,5 @@ overlay (see `docs/decisions.md`, 2026-12-09, Rust engine and deltas).
 | 4 | `Engine.run_batch(docs)` with a rayon pool; Python `Disambiguator` delegates when possible | throughput vs threads on AIDA testb |
 | 5 | optional axum server reading the files directly | HTTP load test |
 
-Performance record (per-stage profile, per-step speed-ups, parity of the fast paths, runtime
-switches): [docs/spikes/2026-12-08-rust-engine-performance.md](../docs/spikes/2026-12-08-rust-engine-performance.md).
+The performance record (per-stage profile, per-step speed-ups, parity of the fast paths, runtime
+switches) was a 2026-12-08 spike, kept in the private research archive.

@@ -52,7 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("kb")
     ap.add_argument("--n", type=int, default=10_000)
     ap.add_argument("--corpus", default="data/corpus/reuters128.ttl")
-    ap.add_argument("--out", default="bench/results/dynamic_wd5m.json")
+    ap.add_argument("--out", default=".tmp/dynamic_wd5m.json")
     return ap
 
 
@@ -143,6 +143,7 @@ def measure(args) -> None:
     res["pagerank_warm_delta"] = {"s": round(time.time() - t, 2), "iterations": it_warm}
 
     print(json.dumps(res, indent=1))
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(res, indent=1))
     kb.close()
 
