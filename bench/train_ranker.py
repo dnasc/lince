@@ -3,6 +3,13 @@
     uv run python bench/train_ranker.py data/kb/wd5m.duckdb --wikidata --prior-k 30 \
         --max-out-degree 200 --out data/kb/ranker.cbm
 
+``--settings-card`` starts from another ranker's settings and ``--set`` changes single fields, which
+expresses configurations the fixed flags cannot (config D with the pairwise coreference model, #295)::
+
+    uv run python bench/train_ranker.py data/kb/wd5m.duckdb --wikidata \
+        --settings-card data/kb/ranker_combo_D_s0.cbm --set coref=true --set coref_links=model \
+        --set coref_model_path=data/kb/coref_pair.cbm ... --seeds 0,1 --out data/kb/ranker_x.cbm
+
 Rows are (mention, candidate) pairs from the same candidate generation used at
 serving time; label = candidate is the gold entity. Mentions whose gold is not
 among the candidates still contribute negatives. Report testb with
@@ -22,18 +29,21 @@ import dataclasses
 import hashlib
 import json
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 import numpy as np
 
-from kb_lock import hold, lock_path
 from lince.features.cache import FeatureStore, drop_tags  # noqa: F401  (drop_tags kept for old importers)
 from lince.graph.signals import GROUPS
 from lince.kb.adapters import WIKIDATA
 from lince.kb.store import ALT, LABEL, Config, KnowledgeBase
 from lince.project.training import fit_catboost, mention_accuracy
 from lince.ranking.disambiguate import Disambiguator, Settings, model_card_path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from bench.kb_lock import hold, lock_path  # noqa: E402
 
 
 def build(
@@ -68,6 +78,9 @@ def fit(args, xtr, ytr, gtr, xva, yva, gva, feats):
         list(feats),
         iterations=args.iterations,
         loss=args.loss,
+        depth=args.depth,
+        learning_rate=args.learning_rate,
+        od_wait=args.od_wait,
         seed=args.seed,
         threads=8,
         verbose=200,
@@ -103,6 +116,23 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--max-out-degree", type=int, default=200)
     ap.add_argument("--out", default="data/kb/ranker.cbm")
     ap.add_argument("--iterations", type=int, default=1500)
+    ap.add_argument("--depth", type=int, default=6)
+    ap.add_argument("--learning-rate", type=float, default=0.05)
+    ap.add_argument("--od-wait", type=int, default=100, help="early-stopping patience")
+    ap.add_argument(
+        "--settings-card",
+        default=None,
+        help="start from the settings of this ranker's card (MODEL.cbm or MODEL.cbm.json); "
+        "the candidate and artefact flags above are then ignored, use --set",
+    )
+    ap.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="override one Settings field (repeatable); VALUE is read as JSON "
+        '(true, 0.35, null, ["pr"]) and otherwise as a string',
+    )
     ap.add_argument("--tag-dropout", type=float, default=0.3)
     ap.add_argument(
         "--stage",
@@ -174,37 +204,96 @@ def main() -> None:
         measure(args)
 
 
+def parse_sets(items: list[str]) -> dict:
+    out = {}
+    for item in items:
+        key, sep, raw = item.partition("=")
+        if not sep or not key:
+            raise SystemExit(f"--set {item!r}: expected KEY=VALUE")
+        try:
+            out[key] = json.loads(raw)
+        except ValueError:
+            out[key] = raw
+    return out
+
+
+def resolve_settings(args) -> Settings:
+    """Settings from ``--settings-card`` or the fixed flags, then the ``--set`` overrides.
+
+    Card paths stay as written: relative to the repository root, where training runs."""
+    if args.settings_card:
+        card = args.settings_card
+        card = card if card.endswith(".json") else model_card_path(card)
+        d = json.loads(Path(card).read_text())["settings"]
+    else:
+        d = dataclasses.asdict(flag_settings(args))
+    d.update(parse_sets(args.set))
+    unknown = sorted(set(d) - set(Settings.__dataclass_fields__))
+    if unknown:
+        raise SystemExit(f"unknown Settings fields: {unknown}")
+    return Settings(**{k: tuple(v) if isinstance(v, list) else v for k, v in d.items()})
+
+
+def flag_settings(args) -> Settings:
+    return Settings(
+        algorithm="hits",
+        prior_k=args.prior_k,
+        partial_names_k=args.partial_names_k,
+        max_out_degree=args.max_out_degree,
+        dense_path=args.dense,
+        dense_k=args.dense_k,
+        dense_pool=args.dense_pool,
+        kge_path=args.kge,
+        prune_model_path=args.prune_model,
+        prune_k=args.prune_k,
+        coref=args.coref,
+        coref_k=args.coref_k,
+        team_path=args.team,
+        type_path=args.types,
+        doc_context=args.doc_context,
+        gnn_path=args.gnn,
+        fuzzy_kind=LABEL if args.wikidata else ALT,
+        common_entities=args.wikidata,
+    )
+
+
+def artefact_cards(s: Settings) -> dict:
+    """What the ranker card records about the settings and the artefacts they read."""
+
+    def card(*parts: str) -> dict:
+        return json.loads(Path(*parts, "card.json").read_text())
+
+    prune = s.prune_model_path
+    return {
+        "prune_model_sha256": hashlib.sha256(Path(prune).read_bytes()).hexdigest()
+        if prune
+        else None,
+        "settings": dataclasses.asdict(s),
+        "dense_model": card(s.dense_path)["model"] if s.dense_path else None,
+        "kge": card(s.kge_path) if s.kge_path else None,
+        "team": card(s.team_path) if s.team_path else None,
+        "gnn": {k: v for k, v in card(s.gnn_path).items() if k != "train_args"}
+        if s.gnn_path
+        else None,
+        "types": {"index": card(s.type_path), "typer": card(s.type_path, "typer")}
+        if s.type_path
+        else None,
+    }
+
+
 def measure(args) -> None:
+    resolved = resolve_settings(args)
     kb = KnowledgeBase(args.kb, WIKIDATA if args.wikidata else Config(), read_only=True)
     kb.load_index()
     sliced = bool(args.graph_extra or args.drop_features or args.all_groups)
     dis = Disambiguator(
-        kb,
-        Settings(
-            algorithm="hits",
-            prior_k=args.prior_k,
-            partial_names_k=args.partial_names_k,
-            max_out_degree=args.max_out_degree,
-            dense_path=args.dense,
-            dense_k=args.dense_k,
-            dense_pool=args.dense_pool,
-            kge_path=args.kge,
-            prune_model_path=args.prune_model,
-            prune_k=args.prune_k,
-            coref=args.coref,
-            coref_k=args.coref_k,
-            team_path=args.team,
-            type_path=args.types,
-            doc_context=args.doc_context,
-            gnn_path=args.gnn,
-            fuzzy_kind=LABEL if args.wikidata else ALT,
-            common_entities=args.wikidata,
-            graph_extra=tuple(GROUPS) if sliced else (),
-        ),
+        kb, dataclasses.replace(resolved, graph_extra=tuple(GROUPS)) if sliced else resolved
     )  # features are cached with every group
     split = lambda v: tuple(x for x in v.split(",") if x)
     wanted = dataclasses.replace(
-        dis.s, graph_extra=split(args.graph_extra), drop_features=split(args.drop_features)
+        resolved,
+        graph_extra=split(args.graph_extra) or resolved.graph_extra,
+        drop_features=split(args.drop_features) or resolved.drop_features,
     )
     if args.use is not None:
         use = set(split(args.use))
@@ -286,31 +375,8 @@ def measure(args) -> None:
         card = {
             "features": feats,
             "stage": args.stage,
-            "prune_model_sha256": hashlib.sha256(Path(args.prune_model).read_bytes()).hexdigest()
-            if args.prune_model
-            else None,
-            "settings": dataclasses.asdict(dis.s),
+            **artefact_cards(dis.s),
             "kb": {"path": args.kb, "fingerprint": kb.fingerprint()},
-            "dense_model": json.loads(Path(args.dense, "card.json").read_text())["model"]
-            if args.dense
-            else None,
-            "kge": json.loads(Path(args.kge, "card.json").read_text()) if args.kge else None,
-            "team": json.loads(Path(args.team, "card.json").read_text())
-            if dis.s.team_path
-            else None,
-            "gnn": {
-                k: v
-                for k, v in json.loads(Path(args.gnn, "card.json").read_text()).items()
-                if k != "train_args"
-            }
-            if dis.s.gnn_path
-            else None,
-            "types": {
-                "index": json.loads(Path(args.types, "card.json").read_text()),
-                "typer": json.loads(Path(args.types, "typer", "card.json").read_text()),
-            }
-            if dis.s.type_path
-            else None,
             "loss": args.loss,
             "first_model_sha256": first_sha,
             "oof_folds": args.folds if args.second_from else None,
@@ -319,6 +385,9 @@ def measure(args) -> None:
                 "early_stopping": "AIDA-CoNLL testa",
                 "pairs": len(ytr),
                 "iterations": args.iterations,
+                "depth": args.depth,
+                "learning_rate": args.learning_rate,
+                "od_wait": args.od_wait,
                 "tag_dropout": args.tag_dropout,
                 "seed": args.seed,
             },
