@@ -2,9 +2,10 @@
 
 How accurate and how fast is lince, and how were the numbers measured? On AIDA-CoNLL testb the
 full Wikidata5M setup links 90.55 ± 0.27% of in-KB mentions correctly (2 seeds). Out of domain it
-does much worse (74.61 pooled over KORE50 and Reuters-128). Status: current for commit 6bee2d4,
-2026-12-26. Each number below names its source: an entry of [decisions.md](decisions.md), which
-holds the full evidence, or the command that reproduces it.
+does much worse (74.61 pooled over KORE50 and Reuters-128). Status: current for commit d4c0f17
+(the saved cards were trained and evaluated on 2026-12-25), 2026-12-26. Each number below
+names its source: an entry of [decisions.md](decisions.md), which holds the full evidence, or
+the command that reproduces it.
 
 ## Protocol
 

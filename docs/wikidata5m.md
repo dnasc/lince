@@ -3,7 +3,7 @@
 How to rebuild the Wikidata5M KB and its artefacts, train and evaluate the full ranker (the
 setup behind [results.md](results.md), called "config D" in the decisions log) and serve its
 model card. This is a research pipeline of scripts, not the `lince build` path of
-[own-kg.md](own-kg.md). Status: current, 2026-12-24.
+[own-kg.md](own-kg.md). Status: current, 2026-12-26.
 
 **Memory.** The KB and its index take about 5 GB. On a 16 GB machine run one KB-loading job at a
 time. The benches in `bench/` wait for each other so that only one loads the KB at a time; the
