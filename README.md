@@ -15,7 +15,7 @@ not its scope.
 
 ## Install
 
-Needs Python 3.12+, [uv](https://docs.astral.sh/uv/) and a Rust toolchain.
+Needs Python 3.12+, [uv](https://docs.astral.sh/uv/) and a Rust toolchain ([rustup](https://rustup.rs)).
 
 ```bash
 git clone https://github.com/dnasc/lince && cd lince
@@ -51,7 +51,7 @@ Your own graph (config, corpus, training, HTTP API, deltas): [docs/own-kg.md](do
 
 | what | value |
 |---|---|
-| AIDA-CoNLL testb, in-KB accuracy, full Wikidata5M setup, mean ± sd of 2 seeds | 90.55 ± 0.27 |
+| AIDA-CoNLL testb, in-KB accuracy, full Wikidata5M setup, 2 seeds (cards `ranker_combo_D_coref_s*`) | 90.55 ± 0.27 |
 | batch annotation of AIDA testb, Rust engine, 10 threads, on the 90.11 (name-expansion) card | 600 to 760 documents/s |
 | delta on full Wikidata5M (21,000 edge changes, 1,000 new entities) | applied in 1.8 s |
 

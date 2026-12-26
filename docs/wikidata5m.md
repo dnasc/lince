@@ -80,25 +80,46 @@ parameters and the KB fingerprint they were built on.
 ## Train and evaluate
 
 The trained models are model cards: a CatBoost file plus a `.json` sidecar that pins the feature
-list, every setting and the artefact paths. The cards behind the numbers here (not distributed: `data/` is not in git) are
-`data/kb/prune_potion.cbm`
-(the first stage, which keeps 10 candidates per mention), `data/kb/ranker_combo_D_s0.cbm` and
-`_s1` (the ranker, seeds 0 and 1) and `data/kb/coref_pair.cbm` (the pairwise coreference model).
-The `ranker_combo_D` cards use the AGDISTIS name-expansion rule (testb 90.11). The coreference
-variant (testb 90.55) was measured with `lince experiment`, which keeps no model; its settings are
-in `experiments/coref_ship.yaml`.
+list, every setting and the artefact paths. The cards behind the numbers here are not
+distributed (`data/` is not in git):
 
-- `bench/train_ranker.py` trains a prune model (`--stage cheap`) or a ranker on AIDA train,
-  early-stopped on testa, and writes a card; `--help` lists the artefact flags (`--dense`,
-  `--kge`, `--gnn`, `--types`, `--team`, `--graph-extra pr,ppr`, `--prune-model`, `--seeds`).
-- `scripts/train_coref_pairs.py` fits the pairwise coreference model and `scripts/refit_prune.py`
-  refits the prune model for other candidate settings.
-- `lince experiment experiments/coref_ship.yaml` retrains the ranker from the card's settings
-  with seeds 0 and 1 and reports testa, testb, KORE50 and Reuters-128: this is the run behind
-  the table in [results.md](results.md#accuracy). It writes a table, not models
-  ([experiments.md](experiments.md)).
-- `uv run python bench/combo_eval.py acc --models D:data/kb/ranker_combo_D_s0.cbm` evaluates a
-  saved card end to end on AIDA testa and testb, KORE50 and Reuters-128.
+| card | what |
+|---|---|
+| `data/kb/prune_potion.cbm` | first stage: keeps 10 candidates per mention |
+| `data/kb/prune_potion_coref.cbm` | the same first stage refitted for the coreference model's candidates (`scripts/refit_prune.py`) |
+| `data/kb/coref_pair.cbm` | the pairwise coreference model (`scripts/train_coref_pairs.py`) |
+| `data/kb/ranker_combo_D_s0.cbm`, `_s1` | the ranker with the AGDISTIS name-expansion rule (testb 90.11) |
+| `data/kb/ranker_combo_D_coref_s0.cbm`, `_s1` | the ranker with the coreference model: the headline setup (testb 90.55) |
+
+The coreference rankers are trained from the settings of `ranker_combo_D_s0`, with the
+coreference settings of `experiments/coref_ship.yaml` on top, then evaluated end to end:
+
+```bash
+uv run python bench/train_ranker.py data/kb/wd5m.duckdb --wikidata \
+  --settings-card data/kb/ranker_combo_D_s0.cbm \
+  --set heuristic_expansion=false --set coref=true --set coref_links=model \
+  --set coref_model_path=data/kb/coref_pair.cbm --set coref_threshold=0.35 \
+  --set prune_model_path=data/kb/prune_potion_coref.cbm \
+  --loss YetiRank --iterations 1500 --depth 6 --learning-rate 0.05 --od-wait 100 \
+  --tag-dropout 0.3 --seeds 0,1 --out data/kb/ranker_combo_D_coref.cbm
+uv run python bench/combo_eval.py acc \
+  --models Dc@0:data/kb/ranker_combo_D_coref_s0.cbm,Dc@1:data/kb/ranker_combo_D_coref_s1.cbm \
+  --corpora testa=aida:testa,testb=aida:testb --json .tmp/eval.json
+```
+
+`--seeds 0,1` writes `_s0` and `_s1` next to `--out`. The results:
+[results.md](results.md#accuracy). One gap: `ranker_combo_D_s0`, the card these settings start
+from, was trained from a working tree with uncommitted changes (its card records commit
+`01dc62e`, dirty), so it cannot be rebuilt exactly from the repository. Its settings block, which
+is all the command above reads from it, records every setting.
+
+- `bench/train_ranker.py` also trains a prune model (`--stage cheap`) or a ranker from flags;
+  `--help` lists them (`--dense`, `--kge`, `--gnn`, `--types`, `--team`, `--graph-extra pr,ppr`,
+  `--prune-model`, `--seeds`).
+- `lince experiment experiments/coref_ship.yaml` retrains both rankers from their settings with
+  seeds 0 and 1 and reports testa, testb, KORE50 and Reuters-128 in one table, without saving
+  models ([experiments.md](experiments.md)). It needs `prune_potion_coref.cbm` and
+  `coref_pair.cbm` under those names.
 
 Follow the protocol in [results.md](results.md#protocol): choose on testa, report testb once.
 

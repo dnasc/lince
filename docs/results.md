@@ -3,7 +3,7 @@
 How accurate and how fast is lince, and how were the numbers measured? On AIDA-CoNLL testb the
 full Wikidata5M setup links 90.55 ± 0.27% of in-KB mentions correctly (2 seeds). Out of domain it
 does much worse (74.61 pooled over KORE50 and Reuters-128). Status: current for commit 6bee2d4,
-2026-12-24. Each number below names its source: an entry of [decisions.md](decisions.md), which
+2026-12-26. Each number below names its source: an entry of [decisions.md](decisions.md), which
 holds the full evidence, or the command that reproduces it.
 
 ## Protocol
@@ -52,6 +52,20 @@ In-KB accuracy in points, seeds 0 and 1, mean ± sd. Source:
 The coreference model was chosen on testa and confirmed by a rule fixed before the testb run:
 its mean testb had to be at least the name-expansion rule's. Out of domain it is not a win: Reuters-128 loses 2.18
 points, with 2.9 points fewer gold entities reaching the ranker; the cause is open.
+
+The saved cards of the coreference variant (`ranker_combo_D_coref_s0` and `_s1`) reproduce the
+testb number above through the full linking pipeline. Trained and evaluated on 2026-12-25 with the
+two commands in [wikidata5m.md](wikidata5m.md#train-and-evaluate) (`bench/train_ranker.py`, then
+`bench/combo_eval.py acc`):
+
+| split | seed 0 | seed 1 | mean ± sd | protocol run above |
+|---|---|---|---|---|
+| testa | 92.23 (4330 of 4695) | 92.59 (4347 of 4695) | 92.41 ± 0.26 | 92.41 ± 0.26 |
+| testb | 90.75 (4011 of 4420) | 90.36 (3994 of 4420) | 90.55 ± 0.27 | 90.55 ± 0.27 |
+
+Means and standard deviations are computed from the counts. The README quotes the cards'
+90.55 ± 0.27, the number a reader can reproduce; it equals the protocol run's. KORE50 and
+Reuters-128 were not re-run on the cards.
 
 ## Caveats
 
