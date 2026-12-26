@@ -631,6 +631,19 @@ read the KB file, or the `pem` index build on Wikidata5M passes about 3 GiB (the
 synthetic keys plus a third, since real keys are longer and less regular), or a step with the
 real KB loaded pushes the 16 GB machine into swap.
 
+## 2026-12-16: Config D's out-of-domain gap is recall on Reuters-128 and short documents on KORE50, not NER tags
+
+Status: active
+
+Finding (#216): on Reuters-128, 10.66 of config D's 20.03 error points are golds that never reach
+the ranker (testa: 1.11); with the gold scored, D ranks it wrong in 10.5% of mentions against
+6.9% on testa. KORE50 loses 17.02 points to recall and ranks 30.3% wrong; its golds have less
+collective support than testa's. Hiding every NER tag on testa costs only 0.32 points, so the
+tag-free OOD input is not the cause. Follow-ups #237 and #238.
+
+Reopen if: a change to candidate generation or the prior moves Reuters-128's recall misses, or a
+model other than config D becomes the default.
+
 ## 2026-12-16: The exact-match key is `KEY_SQL` / `sql_key`; `label_key` is removed
 
 Status: active
@@ -776,6 +789,19 @@ Reopen if: a build failure must not be masked under `auto` (e.g. an operator wan
 nothing; that is `LINCE_BATCH_ENGINE=rust`), or the fallback hides a defect that a test of the
 Rust build would otherwise catch.
 
+## 2026-12-15: `lince annotate` stays as it is: on config D the engine takes 95% of the loop, table and Parquet 3%
+
+Status: active
+
+Finding (#188): on config D over Wikidata5M (Rust engine, batch 256, 10 threads), `lince annotate`
+ran 601 to 758 documents/s on AIDA testb repeated 100 times and about 3,000 to 3,450 on 200,000
+short synthetic documents. The engine took about 95% of the streaming loop; building the Arrow
+table and writing Parquet took 2.3 to 2.8% of wall time, under the 20% set beforehand for a
+change. Nothing was changed.
+
+Reopen if: the engine gets about five times faster, the output schema grows per mention (for
+example candidate lists), or a profile without the Rust engine is the one in use.
+
 ## 2026-12-15: Project priors run dense retrieval for every mention (no `dense_gate`)
 
 Status: active
@@ -899,6 +925,21 @@ removed.
 
 Reopen if: a CI runner with the KB replaces the local gate, a platform without `lsof` runs the KB
 tests, or a wrapper must run several KB jobs at once.
+
+## 2026-12-15: Without ReFinED's prior, config D loses 7 to 11 testb points
+
+Status: active
+
+Finding (#8): with only the KB's `pem` table changed and config D's ranker retrained on AIDA
+train (seeds 0 and 1), testb is 90.11 ± 0.35 with ReFinED's prior, 78.86 ± 0.05 with no prior
+(-11.26), 83.01 ± 0.03 with the alias-only prior of `lince prior` and dense retrieval for every
+mention (-7.10), and 80.90 ± 0.03 with the alias prior plus AIDA train's links, not cross-fitted
+(-9.21). Neither alias prior closes half of the no-prior gap, the rule fixed before the runs.
+OOD pooled: 75.86, 70.99, 75.46, 67.11. The dense-gate follow-up is 2026-12-15, "Project priors
+run dense retrieval for every mention".
+
+Reopen if: `lince experiment` can cross-fit a corpus prior, a prune model is refitted per prior,
+or a customer KG with its own annotated corpus is available to measure on.
 
 ## 2026-12-15: Python files are limited to 500 lines, functions to 50 lines, complexity 10 and 5 arguments
 
