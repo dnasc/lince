@@ -9,7 +9,10 @@ make -C examples/toy_kg all   # build, prior, train, evaluate, serve smoke test
 ```
 
 On the held-out toy test split this takes about 10 s and reports roughly 0.76 in-KB accuracy
-for `classic` (AGDISTIS, no training) and 0.97 for `fast` (trained ranker).
+for `classic` (AGDISTIS, no training) and 0.96 for `fast` (trained ranker)
+([results.md](results.md#toy-graph)). Running the service in Docker or for GERBIL:
+[serving.md](serving.md). The Wikidata5M and DBpedia benchmark graphs have their own guides:
+[wikidata5m.md](wikidata5m.md), [dbpedia.md](dbpedia.md).
 
 ## 1. What you need
 
@@ -626,8 +629,8 @@ Wikipedia leads and its types from the Wikidata class graph. For your KG:
 
 * `scripts/build_pem.py` (ReFinED LMDB), `build_coarse_types.py` (Wikidata seed classes), `build_types.py`
   (LMDB subclass dump), `build_team_flags.py`, `train_typer.py`, `train_gnn.py` and the `--wikidata`
-  flag are Wikidata5M-specific. Project builds use the generic equivalents in `lince.artefacts.build` and
-  `lince.project.prior`.
+  flag are Wikidata5M-specific ([wikidata5m.md](wikidata5m.md)). Project builds use the generic
+  equivalents in `lince.artefacts.build` and `lince.project.prior`.
 * The mention typer (`type_path`), team flags (`team_path`) and the GNN (`gnn_path`) are not part of the
   project workflow.
 * `bench/train_ranker.py` and `bench/evaluate.py` still read AIDA and Wikidata ids; use `train` / `evaluate`
