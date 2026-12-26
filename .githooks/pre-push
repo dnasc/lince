@@ -1,7 +1,7 @@
 #!/bin/sh
 # Never push to main: every change goes through a PR. The one exception is the push that creates
-# main on a remote with no branches at all (github-flow setup-repo's first commit); right after
-# it, setup-repo applies the server ruleset. A mirror, a fork or a repo with any branch is refused.
+# main on a remote with no branches at all (a new repository's first commit), after which the
+# server ruleset is applied. A mirror, a fork or a repo with any branch is refused.
 # $2 is the URL actually pushed to (a pushurl when one is set).
 url="$2"
 while read -r local_ref local_sha remote_ref remote_sha; do

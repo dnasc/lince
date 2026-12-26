@@ -1,4 +1,4 @@
-# Local scratch: issue/PR bodies, handoff notes, worktrees for parallel work
+# Local scratch: issue/PR bodies, notes, worktrees for parallel work
 .tmp/
 .worktrees/
 
@@ -35,5 +35,6 @@ examples/toy_kg/build/
 # `lince experiment` writes its outputs next to the YAML
 experiments/*/
 
-# per-user agent settings (e.g. an optional local merge guard plugin)
+# per-user agent settings and local workflow configuration
 .claude/settings.local.json
+.github/flow.toml
