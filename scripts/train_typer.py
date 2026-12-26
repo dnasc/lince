@@ -1,6 +1,6 @@
 """Train the mention typer (one-hidden-layer MLP over static embeddings) on Wikipedia links.
 
-    uv run python scripts/train_typer.py .tmp/typer --types data/kb/types \
+    uv run python scripts/train_typer.py .lince-cache/typer --types data/kb/types \
         --out data/kb/types/typer
 
 X.npy / ent.npy come from scripts/prepare_typer_data.py. Target = multi-hot over the type vocabulary

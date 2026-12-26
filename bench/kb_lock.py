@@ -2,7 +2,7 @@
 
 The lock is the main checkout's ``.tmp/kb.lock`` from any worktree, found through git's common
 dir; ``LINCE_KB_LOCK`` overrides it. Benches default ``--lock`` to it and ``tests/kb_lock.py``
-takes it, so a bench, a test run and the agents' wrapper serialize on one file.
+takes it, so a bench, a test run and a wrapper around ``make check`` serialize on one file.
 
 Here and not in ``src/lince``: it reads the checkout's layout, which an installed lince has none of.
 """
@@ -73,7 +73,7 @@ def openers(path: Path) -> list[int]:
 def hold(path: Path) -> Iterator[None]:
     """Hold the KB lock for the block, waiting while another job holds it.
 
-    A holder that is an ancestor of this process (the agents' wrapper, or a bench that runs this
+    A holder that is an ancestor of this process (a wrapper around ``make check``, or a bench that runs this
     one as a child) holds it for us: waiting on it would never end. The check intersects the
     lock's openers from ``lsof`` with the parent chain from ``ps``; without ``lsof`` no ancestor
     is seen and a run under a wrapper waits forever. Every child of one holder passes, so the

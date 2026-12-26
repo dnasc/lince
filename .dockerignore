@@ -1,6 +1,7 @@
 # The KB and project artefacts are mounted at run time, never sent to the build.
 data/
 .tmp/
+.lince-cache/
 .worktrees/
 .claude/
 **/target/

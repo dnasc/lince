@@ -1,6 +1,6 @@
 """Refit the shipped stage-1 prune model's recipe under other candidate settings (#274).
 
-    uv run python -I scripts/refit_prune.py OUT.cbm --set '{"heuristic_expansion": false, ...}'
+    uv run python scripts/refit_prune.py OUT.cbm --set '{"heuristic_expansion": false, ...}'
 
 The prune model is bound to the settings that make its candidates (``heuristic_expansion``,
 ``coref*``): a change to them needs a refit. This takes ``--prune``'s card (default

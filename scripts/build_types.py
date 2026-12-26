@@ -1,7 +1,7 @@
 """Build the entity type vocabulary and per-entity multi-hot (data/kb/types/).
 
     uv run python scripts/build_types.py data/kb/wd5m.duckdb \
-        .tmp/refined-data/wikipedia_data/subclasses.lmdb --out data/kb/types
+        data/raw/refined/wikipedia_data/subclasses.lmdb --out data/kb/types
 
 P31 (instance of) comes from the KB ``types`` table; P279 (subclass of) parents come from an LMDB
 ``Q-id -> ["Q-parent", ...]`` map (ReFinED's Wikidata subclass dump, since the Wikidata5M triples
@@ -72,7 +72,7 @@ def main() -> None:
     with contextlib.suppress(OSError):
         labels = dict(
             json.loads(
-                Path(".tmp/refined-data/wikipedia_data/class_to_label.json").read_text()
+                (Path(args.subclasses_lmdb).parent / "class_to_label.json").read_text()
             ).items()
         )
     (out / "vocab.json").write_text(json.dumps(vocab))

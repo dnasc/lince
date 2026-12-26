@@ -1,7 +1,7 @@
 """Mention prior p(e|m) from the anchor links of a Wikipedia dump, for issue #215.
 
-    uv run python -I scripts/build_wiki_prior.py parse data/raw/enwiki-20261201 --workers 6
-    uv run python -I scripts/build_wiki_prior.py build data/raw/enwiki-20261201 \
+    uv run python scripts/build_wiki_prior.py parse data/raw/enwiki-20261201 --workers 6
+    uv run python scripts/build_wiki_prior.py build data/raw/enwiki-20261201 \
         --kb data/kb/wd5m.duckdb --out data/raw/enwiki-20261201/wiki_prior.parquet
 
 The directory holds the three files of one dump run, checked against ``SHA1`` before use:

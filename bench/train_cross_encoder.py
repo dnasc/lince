@@ -25,7 +25,7 @@ os.environ.setdefault("PYTORCH_MPS_HIGH_WATERMARK_RATIO", "0.5")
 os.environ.setdefault("PYTORCH_MPS_LOW_WATERMARK_RATIO", "0.3")
 from kb_lock import hold, lock_path
 
-CACHE = Path(".tmp/rerank")
+CACHE = Path(".lince-cache/rerank")
 MAX_RSS_GB = 5.0
 
 
@@ -344,7 +344,7 @@ def build_parser() -> argparse.ArgumentParser:
         "(default: the hard-coded team_yeti config)",
     )
     d.add_argument(
-        "--cache-dir", default=None, help="where to write the dumps (default .tmp/rerank)"
+        "--cache-dir", default=None, help="where to write the dumps (default .lince-cache/rerank)"
     )
     d.add_argument(
         "--splits",

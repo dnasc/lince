@@ -17,7 +17,7 @@ among the candidates still contribute negatives. Report testb with
 (serve with the same candidate and graph settings the model was trained with).
 
 Feature extraction and the cache live in ``lince.features.cache`` (content-hash key, one superset table per
-split sliced by column, ``.tmp/featcache/``). To compare variants of one configuration (``-graph``, ``+gnn``,
+split sliced by column, ``.lince-cache/featcache/``). To compare variants of one configuration (``-graph``, ``+gnn``,
 seeds) with a single table, use ``lince experiment experiments/<name>.yaml`` (docs/experiments.md);
 ``--drop-features`` here accepts feature group names (``-graph``) as well as columns.
 """
@@ -56,7 +56,7 @@ def build(
 ):
     """(X, y, groups, keys, segs): segs lists (first row, last row, pairs) per document with candidates.
 
-    Thin wrapper over ``lince.features.cache.FeatureStore`` (content-hash cache in .tmp/featcache,
+    Thin wrapper over ``lince.features.cache.FeatureStore`` (content-hash cache in .lince-cache/featcache,
     one superset table per split sliced by column)."""
     store = getattr(kb, "_featstore", None)
     if store is None:

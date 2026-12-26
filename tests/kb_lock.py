@@ -1,11 +1,11 @@
 """The KB lock and data for tests that load the real KB (AGENTS.md, "One process holding the KB at a time").
 
 The lock file is ``bench.kb_lock.lock_path()``, the main checkout's ``.tmp/kb.lock`` that the benches
-and the agents' wrapper take, and the data is the main checkout's ``data/`` (``LINCE_DATA_ROOT`` names
+and a wrapper around ``make check`` take, and the data is the main checkout's ``data/`` (``LINCE_DATA_ROOT`` names
 another directory holding ``data/``), so a worktree runs the parity tests on the same KB.
 
 Never waits: when another process holds the lock, the caller is refused. Waiting would deadlock a
-gate run under the lock by a wrapper (agents and ci-local wrap ``make check`` in it), so a holder
+gate run under the lock by a wrapper around ``make check``, so a holder
 that is an ancestor of this process counts as ours. A refusal skips, or fails with
 ``LINCE_REQUIRE_KB=1`` (the merge gate), so parity cannot pass unrun.
 """

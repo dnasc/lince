@@ -1,6 +1,6 @@
 """Rust engine performance + parity harness (one KB load per run).
 
-    PYTHONPATH=src:.tmp/pylib python bench/rust_perf.py --tag step3 --ref .tmp/ref.pkl [--save-ref]
+    PYTHONPATH=src:.lince-cache/pylib python bench/rust_perf.py --tag step3 --ref .lince-cache/ref.pkl [--save-ref]
         [--threads 1,4,8] [--repeats 3] [--profile] [--batch] [--stream] [--no-parity]
         [--model data/kb/ranker_combo_D_s0.cbm --prune-k 10] [--skip-ab]
 

@@ -1,7 +1,7 @@
 """Fit and score the pairwise mention coreference model on AIDA (config D's coref_pair.cbm).
 
-    python -I scripts/train_coref_pairs.py top KB OUT.json   # top prior entity per surface (KB lock)
-    python -I scripts/train_coref_pairs.py fit TOP.json MODEL.cbm REPORT_DIR [SEED]
+    uv run python scripts/train_coref_pairs.py top KB OUT.json   # top prior entity per surface (KB lock)
+    uv run python scripts/train_coref_pairs.py fit TOP.json MODEL.cbm REPORT_DIR [SEED]
 
 A pair is positive when both mentions carry the same non-NIL gold. The model trains on train and
 stops early on testa; the direct-link and closure thresholds are the testa F1 maxima. "agdistis"

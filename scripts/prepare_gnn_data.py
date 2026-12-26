@@ -1,8 +1,8 @@
 """Anchor data for the GNN context tower: alias candidates per Wikipedia link, train / eval splits.
 
-    uv run python scripts/prepare_gnn_data.py --out .tmp/gnn/data --wiki-lmdb .tmp/refined-data/wikipedia_data/qcode_to_wiki.lmdb
+    uv run python scripts/prepare_gnn_data.py --out .lince-cache/gnn/data --wiki-lmdb data/raw/refined/wikipedia_data/qcode_to_wiki.lmdb
 
-Reuses the mention features of scripts/prepare_typer_data.py (.tmp/typer/X.npy: potion embeddings of window,
+Reuses the mention features of scripts/prepare_typer_data.py (.lince-cache/typer/X.npy: potion embeddings of window,
 surface, left, right; ent.npy KB id per row) and recovers each row's surface by replaying that script's
 filter on the same parquet files (checked against ent.npy). Alias-sharing candidates come from data/kb/pem.parquet
 (lower-cased surface -> entities by p(e|m)). Entities are split 1% held out (inductive eval); of the rest 2% of
@@ -34,10 +34,10 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--kb", default="data/kb/wd5m.duckdb")
     ap.add_argument("--wiki-lmdb", required=True)
-    ap.add_argument("--typer-data", default=".tmp/typer")
+    ap.add_argument("--typer-data", default=".lince-cache/typer")
     ap.add_argument("--types", default="data/kb/types")
     ap.add_argument("--pem", default="data/kb/pem.parquet")
-    ap.add_argument("--out", default=".tmp/gnn/data")
+    ap.add_argument("--out", default=".lince-cache/gnn/data")
     ap.add_argument("--cap", type=int, default=3)
     ap.add_argument("--cands", type=int, default=8)
     ap.add_argument("--seed", type=int, default=0)

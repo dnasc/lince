@@ -52,7 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("kb")
     ap.add_argument("--n", type=int, default=10_000)
     ap.add_argument("--corpus", default="data/corpus/reuters128.ttl")
-    ap.add_argument("--out", default=".tmp/dynamic_wd5m.json")
+    ap.add_argument("--out", default=".lince-cache/dynamic_wd5m.json")
     return ap
 
 
@@ -63,7 +63,7 @@ def main() -> None:
 
 
 def measure(args) -> None:
-    work = Path(".tmp/dyn")
+    work = Path(".lince-cache/dyn")
     work.mkdir(parents=True, exist_ok=True)
     db = work / "kb.duckdb"
     t = time.time()

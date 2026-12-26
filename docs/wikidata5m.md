@@ -19,16 +19,16 @@ Nothing here is in git. Paths are relative to the repository root; the scripts d
 | Wikidata5M aliases and triples | `data/raw/wd5m/alias/`, `data/raw/wd5m/triples/*.txt` | [Wikidata5M](https://deepgraphlearning.github.io/project/wikidata5m) | `lince ingest --wd5m`, `build_gnn_inputs.py`, `train_gnn.py` |
 | Wikidata5M descriptions | `data/raw/wd5m_text/wikidata5m_text.txt.gz` | same | `build_descriptions.py` |
 | mention prior | `data/raw/pem/pem.lmdb` | ReFinED's public data | `build_pem.py` |
-| ReFinED Wikipedia data: `subclasses.lmdb`, `qcode_to_wiki.lmdb`, `class_to_label.json` | **`.tmp/refined-data/wikipedia_data/`** | ReFinED's public data | `build_types.py` (the label file is read from this path only, optionally), `prepare_typer_data.py`, `prepare_gnn_data.py` |
+| ReFinED Wikipedia data: `subclasses.lmdb`, `qcode_to_wiki.lmdb`, `class_to_label.json` | `data/raw/refined/wikipedia_data/` | ReFinED's public data | `build_types.py` (the label file, optional, is read next to `subclasses.lmdb`), `prepare_typer_data.py`, `prepare_gnn_data.py` |
 | Wikipedia link examples (BLINK pretraining parquet) | `data/raw/blink_wiki/*.parquet` | BLINK | `prepare_typer_data.py` |
 | static encoder | `data/raw/models/potion-base-8M` | `minishlab/potion-base-8M` on Hugging Face | serving with `--model-dir` |
 | AIDA-CoNLL | `data/corpus/aida/{train,validation,test}.parquet` | Hugging Face `cyanic-selkie/aida-conll-yago-wikidata` | training, evaluation |
 | KORE50, Reuters-128 | `data/corpus/*.ttl` | `scripts/fetch_corpora.sh` (checks sha256) | evaluation |
 | their Wikidata gold map | `data/corpus/gold_wikidata.tsv` | `scripts/map_gold_wikidata.py` ([results.md](results.md#caveats)) | evaluation |
 
-Intermediate training arrays also default to `.tmp/`: `prepare_typer_data.py` writes
-`.tmp/typer`, which `train_typer.py` and `prepare_gnn_data.py` read; `prepare_gnn_data.py` writes
-`.tmp/gnn/data`, which `train_gnn.py` reads. Each takes `--out`, `--data` or `--typer-data` to
+Intermediate training arrays default to `.lince-cache/`: `prepare_typer_data.py` writes
+`.lince-cache/typer`, which `train_typer.py` and `prepare_gnn_data.py` read; `prepare_gnn_data.py` writes
+`.lince-cache/gnn/data`, which `train_gnn.py` reads. Each takes `--out`, `--data` or `--typer-data` to
 put them elsewhere.
 
 ## Build the KB and the artefacts
@@ -37,7 +37,7 @@ In this order; each script's docstring holds its full options.
 
 ```bash
 uv run lince --kb data/kb/wd5m.duckdb --wikidata ingest --wd5m data/raw/wd5m
-uv run --with lmdb python -I scripts/build_pem.py                 # data/kb/pem.parquet
+uv run --with lmdb python scripts/build_pem.py                 # data/kb/pem.parquet
 uv run lince --kb data/kb/wd5m.duckdb --wikidata pem data/kb/pem.parquet
 uv run python scripts/build_descriptions.py                       # data/kb/descriptions.parquet
 uv run python scripts/build_dense.py data/kb/wd5m.duckdb data/kb/descriptions.parquet \
@@ -48,7 +48,7 @@ uv run python scripts/build_team_flags.py data/kb/wd5m.duckdb data/kb/descriptio
     --out data/kb/team
 uv run python scripts/build_coarse_types.py data/kb/wd5m.duckdb data/kb/coarse_types.parquet
 uv run --with lmdb python scripts/build_types.py data/kb/wd5m.duckdb \
-    .tmp/refined-data/wikipedia_data/subclasses.lmdb --out data/kb/types
+    data/raw/refined/wikipedia_data/subclasses.lmdb --out data/kb/types
 ```
 
 The coarse types (PER, LOC, ORG, MISC) are loaded into the KB from Python; there is no CLI
@@ -65,13 +65,13 @@ The mention typer and the graph neural network train on Wikipedia link examples 
 
 ```bash
 uv run --with lmdb python scripts/prepare_typer_data.py data/raw/blink_wiki/*.parquet \
-    --kb data/kb/wd5m.duckdb --wiki-lmdb .tmp/refined-data/wikipedia_data/qcode_to_wiki.lmdb \
-    --types data/kb/types --out .tmp/typer
-uv run python scripts/train_typer.py .tmp/typer --types data/kb/types --out data/kb/types/typer
+    --kb data/kb/wd5m.duckdb --wiki-lmdb data/raw/refined/wikipedia_data/qcode_to_wiki.lmdb \
+    --types data/kb/types --out .lince-cache/typer
+uv run python scripts/train_typer.py .lince-cache/typer --types data/kb/types --out data/kb/types/typer
 uv run python scripts/build_gnn_inputs.py data/kb/wd5m.duckdb --out data/kb/gnn/sign1
-uv run --with lmdb python scripts/prepare_gnn_data.py --out .tmp/gnn/data \
-    --wiki-lmdb .tmp/refined-data/wikipedia_data/qcode_to_wiki.lmdb
-uv run python scripts/train_gnn.py --inputs data/kb/gnn/sign1 --data .tmp/gnn/data --name sign1 --epochs 4
+uv run --with lmdb python scripts/prepare_gnn_data.py --out .lince-cache/gnn/data \
+    --wiki-lmdb data/raw/refined/wikipedia_data/qcode_to_wiki.lmdb
+uv run python scripts/train_gnn.py --inputs data/kb/gnn/sign1 --data .lince-cache/gnn/data --name sign1 --epochs 4
 ```
 
 The artefact directories (dense, FastRP, graph, team, types, GNN) carry a `card.json` with their
@@ -104,7 +104,7 @@ uv run python bench/train_ranker.py data/kb/wd5m.duckdb --wikidata \
   --tag-dropout 0.3 --seeds 0,1 --out data/kb/ranker_combo_D_coref.cbm
 uv run python bench/combo_eval.py acc \
   --models Dc@0:data/kb/ranker_combo_D_coref_s0.cbm,Dc@1:data/kb/ranker_combo_D_coref_s1.cbm \
-  --corpora testa=aida:testa,testb=aida:testb --json .tmp/eval.json
+  --corpora testa=aida:testa,testb=aida:testb --json .lince-cache/eval.json
 ```
 
 `--seeds 0,1` writes `_s0` and `_s1` next to `--out`. The results:

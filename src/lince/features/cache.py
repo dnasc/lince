@@ -53,7 +53,7 @@ FEATURE_VERSION = max(FEATURE_DIGESTS)
 # Groups the golden digest leaves out, pinned on their own (tests/test_feature_golden.py) and stored as
 # the group's fingerprint in each entry, so a changed value re-extracts only the entries holding it.
 GROUP_DIGESTS = {"stage1": "9a456623b6f10f57", "cbd": "378d3de583f32505"}
-DEFAULT_ROOT = ".tmp/featcache"
+DEFAULT_ROOT = ".lince-cache/featcache"
 AIDA_SPLITS = ("train", "testa", "testb", "validation", "test")
 
 

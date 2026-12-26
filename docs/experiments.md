@@ -11,7 +11,7 @@ lince experiment experiments/ablation_d.yaml --select-only   # iterate without t
 
 Results land in `experiments/<name>/results.md` and `results.json` (ignored by git; record the
 finding in `docs/decisions.md`);
-finished runs and feature tables are cached under `.tmp/`, so re-running is cheap and a crashed run resumes.
+finished runs and feature tables are cached under `.lince-cache/`, so re-running is cheap and a crashed run resumes.
 `experiments/ablation_d.yaml` ablates the full Wikidata5M setup ("config D"); that setup, the accuracy
 protocol and the published numbers are in [results.md](results.md).
 
@@ -72,7 +72,7 @@ So the cache holds, per split, **one superset table** and every variant selects 
   the entry records which groups it holds and the fingerprint (card hash) of each group's artefact. Asking for
   a group the entry lacks (or whose artefact changed) re-extracts the *union* once; everything else is a slice.
 * settings that change the rows themselves (e.g. `coref`, which adds candidates) get their own entry.
-* location: `.tmp/featcache/<split>_<key>.pkl` (gitignored), the fields of `Table` pickled as a dict, so moving
+* location: `.lince-cache/featcache/<split>_<key>.pkl` (gitignored), the fields of `Table` pickled as a dict, so moving
   the class does not orphan entries; an unreadable entry is logged and re-extracted.
 
 ## Experiment YAML
@@ -94,7 +94,7 @@ variants:
     loss: Logloss
     catboost: {depth: 8}
   - name: anchors
-    extra_train: .tmp/anchors/anchors_18000.jsonl.gz   # corpora appended to the train rows of this variant only
+    extra_train: data/corpus/anchors_18000.jsonl.gz   # corpora appended to the train rows of this variant only
 seeds: [0, 1]
 splits: {train: train, select: testa, report: [testb, kore50, reuters128]}   # also paths to .jsonl / .ttl
 catboost: {iterations: 1500, depth: 6, learning_rate: 0.05, loss: YetiRank, od_wait: 100, threads: 8}

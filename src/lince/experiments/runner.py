@@ -153,7 +153,7 @@ def run_experiment(
     use_cache: bool = True,
     seeds=None,
     out_dir: str | Path | None = None,
-    work_dir: str | Path = ".tmp/experiments",
+    work_dir: str | Path = ".lince-cache/experiments",
     cache_root: str | Path = featcache.DEFAULT_ROOT,
     log=print,
     kb=None,

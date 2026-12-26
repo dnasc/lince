@@ -84,7 +84,7 @@ hooks:  ## Install the versioned git hooks
 	git config core.hooksPath .githooks
 
 hooks-installed:
-	@# Agent worktree tools rewrite hooksPath to the main checkout's absolute .githooks (#29).
+	@# Some worktree tools rewrite hooksPath to the main checkout's absolute .githooks (#29).
 	@python3 -c 'import os,subprocess as s,sys; g=lambda *a: s.run(["git",*a],capture_output=True,text=True).stdout.strip(); p=os.path.realpath; r=g("rev-parse","--show-toplevel"); m=os.path.dirname(p(os.path.join(r,g("rev-parse","--git-common-dir")))); h=g("config","core.hooksPath"); sys.exit(0 if h and p(os.path.join(r,h)) in {p(os.path.join(r,".githooks")),p(os.path.join(m,".githooks"))} else 1)' \
 	  || { echo "hooks not installed: run make hooks" >&2; exit 1; }
 

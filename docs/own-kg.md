@@ -129,13 +129,13 @@ refused at startup reports `python` with no reason; the startup log names it.
 From the repository checkout, generate to a new directory and use the ordinary project commands:
 
 ```bash
-uv run python bench/synth.py .tmp/synth --seed 17 --entities 1000 --topics 10 \
+uv run python bench/synth.py .lince-cache/synth --seed 17 --entities 1000 --topics 10 \
   --alias-sizes 2 5 1 --coherence 0.7 --relation related 2.1
-uv run lince build .tmp/synth/config.yaml
-uv run lince prior .tmp/synth/project .tmp/synth/train.jsonl
-uv run lince train .tmp/synth/project .tmp/synth/train.jsonl --dev .tmp/synth/dev.jsonl
-uv run lince evaluate .tmp/synth/project .tmp/synth/test.jsonl --profiles classic,fast
-uv run lince serve --project .tmp/synth/project --profile fast
+uv run lince build .lince-cache/synth/config.yaml
+uv run lince prior .lince-cache/synth/project .lince-cache/synth/train.jsonl
+uv run lince train .lince-cache/synth/project .lince-cache/synth/train.jsonl --dev .lince-cache/synth/dev.jsonl
+uv run lince evaluate .lince-cache/synth/project .lince-cache/synth/test.jsonl --profiles classic,fast
+uv run lince serve --project .lince-cache/synth/project --profile fast
 ```
 
 The generator writes N-Triples and three independently seeded JSONL corpus splits. The entity

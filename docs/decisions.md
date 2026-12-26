@@ -894,8 +894,8 @@ That is the lock the benches and agents take. Both paths come from `git rev-pars
 read `data/...` run with the data root as working directory (fixture `main_data`), so relative
 paths inside ranker cards and `read_aida` resolve there too.
 
-The fixtures never wait. A wrapper that holds the lock around `make check` (agents and ci-local
-do) is an ancestor of the test process, and `flock` is not reentrant across processes, so
+The fixtures never wait. A wrapper that holds the lock around `make check` (the merge gate
+does) is an ancestor of the test process, and `flock` is not reentrant across processes, so
 waiting would deadlock the gate on its own wrapper. The fixture instead tries a non-blocking
 `flock`. When that fails, it asks `lsof` which processes have the file open and proceeds when one
 of them is an ancestor. Any other holder, memory pressure above normal
@@ -1197,7 +1197,7 @@ fine-type row and report `{"rows": 0, "stale": N, "status": "kept: ..."}`, where
 entities touched since the KB version the index was built for (an upper bound: an alias-only edit
 counts too). `lince build` skips it as well, even with `--force`, instead of replacing it with
 `build_type_index`'s URI vocabulary when the KB fingerprint has moved. Supporting it was rejected:
-the ancestors come from ReFinED's `subclasses.lmdb`, an untracked download under `.tmp/refined-data`
+the ancestors come from ReFinED's `subclasses.lmdb`, an untracked download under `data/raw/refined`
 that the `lmdb` package (not a project dependency) reads, and storing the closure next to the index
 would mean rebuilding `data/kb/types`. The script also types every entity with a P31 fact, not only
 instances, so a second row rule would live in `fine_type_rows`. The cost: an entity whose classes a

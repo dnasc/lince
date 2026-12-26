@@ -1,8 +1,8 @@
 """Turn Wikipedia hyperlink examples (BLINK pretraining parquet) into typer training arrays.
 
     uv run python scripts/prepare_typer_data.py data/raw/blink_wiki/*.parquet \
-        --kb data/kb/wd5m.duckdb --wiki-lmdb .tmp/refined-data/wikipedia_data/qcode_to_wiki.lmdb \
-        --types data/kb/types --out .tmp/typer
+        --kb data/kb/wd5m.duckdb --wiki-lmdb data/raw/refined/wikipedia_data/qcode_to_wiki.lmdb \
+        --types data/kb/types --out .lince-cache/typer
 
 Each parquet row has left_context / mention / right_context and the linked page title; the title is
 mapped to a KB entity through the Q-id -> Wikipedia title LMDB, and only entities with at least one
@@ -54,7 +54,7 @@ def main() -> None:
     ap.add_argument("--wiki-lmdb", required=True)
     ap.add_argument("--types", default="data/kb/types")
     ap.add_argument("--encoder", default="minishlab/potion-base-8M")
-    ap.add_argument("--out", default=".tmp/typer")
+    ap.add_argument("--out", default=".lince-cache/typer")
     ap.add_argument("--max-per-entity", type=int, default=30)
     ap.add_argument("--limit", type=int, default=0)
     args = ap.parse_args()

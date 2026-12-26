@@ -1,11 +1,11 @@
 """Clean-room equivalence harness (#271, #281): what candidate generation and the classic graph
 stage produce, to compare a clean-room reimplementation with the code it replaces.
 
-    python -I scripts/cleanroom_equiv.py dump OUT_DIR [--kb wd5m|dbp]   # under the KB lock
-    python -I scripts/cleanroom_equiv.py ngram OUT_DIR                  # no KB
-    python -I scripts/cleanroom_equiv.py classic OUT_DIR [--kb wd5m|dbp] # under the KB lock
-    python -I scripts/cleanroom_equiv.py features OUT_DIR CARD          # under the KB lock
-    python -I scripts/cleanroom_equiv.py compare BASELINE_DIR NEW_DIR
+    uv run python scripts/cleanroom_equiv.py dump OUT_DIR [--kb wd5m|dbp]   # under the KB lock
+    uv run python scripts/cleanroom_equiv.py ngram OUT_DIR                  # no KB
+    uv run python scripts/cleanroom_equiv.py classic OUT_DIR [--kb wd5m|dbp] # under the KB lock
+    uv run python scripts/cleanroom_equiv.py features OUT_DIR CARD          # under the KB lock
+    uv run python scripts/cleanroom_equiv.py compare BASELINE_DIR NEW_DIR
 
 ``dump`` writes, per settings profile and split, every mention's normalised label, its candidate
 list in order, its candidate metadata (source flags, string similarity) and its priors, and once

@@ -1,6 +1,6 @@
 """Convert ReFinED's public pem.lmdb (mention -> [[qid, p], ...], JSON values) to data/kb/pem.parquet.
 
-Run: uv run --with lmdb python -I scripts/build_pem.py   (lmdb is only needed for this one-off conversion)
+Run: uv run --with lmdb python scripts/build_pem.py   (lmdb is only needed for this one-off conversion)
 Columns: mention (normalized/lowercased ReFinED surface form), qid, p (p(e|m)). No raw counts exist in the source.
 """
 

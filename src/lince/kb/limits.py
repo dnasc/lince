@@ -14,8 +14,7 @@ if TYPE_CHECKING:
     from lince.kb.store import KnowledgeBase
 
 # DuckDB defaults to 80% of RAM and every core, enough to push the 16 GB machine into swap next
-# to a loaded KB; at 5M labels RSS ran up to 1.4 GiB over a 5GB limit (synthetic scale run,
-# 2026-12-11).
+# to a loaded KB (decisions.md, 2026-12-16, "Bounded DuckDB steps run on an instance of their own").
 MEMORY_LIMIT = "4GB"
 THREADS = 2
 BATCH = 1 << 20

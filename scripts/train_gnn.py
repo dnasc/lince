@@ -1,6 +1,6 @@
 """Train the multitask relational-SIGN entity embedding (see src/lince/artefacts/gnn.py) and export z.
 
-    uv run python scripts/train_gnn.py --inputs data/kb/gnn/sign1 --data .tmp/gnn/data --name sign1 --epochs 4
+    uv run python scripts/train_gnn.py --inputs data/kb/gnn/sign1 --data .lince-cache/gnn/data --name sign1 --epochs 4
 
 Tasks (one shared entity tower, per-sample random group dropout so every head is trained for entities whose
 own evidence was removed): (a) mention-context -> entity InfoNCE with alias-sharing + in-batch negatives,
@@ -135,7 +135,7 @@ def multihot(ti: TypeIndex, ids: np.ndarray) -> np.ndarray:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--inputs", default="data/kb/gnn/sign1")
-    ap.add_argument("--data", default=".tmp/gnn/data")
+    ap.add_argument("--data", default=".lince-cache/gnn/data")
     ap.add_argument("--kb", default="data/kb/wd5m.duckdb")
     ap.add_argument("--triples", default="data/raw/wd5m/triples/*.txt")
     ap.add_argument("--types", default="data/kb/types")
