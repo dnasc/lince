@@ -157,17 +157,31 @@ read. The index is built once per KB fingerprint; deltas do not rebuild it.
 
 ## 5. Behaviour of the `classic` profile
 
+Lince started as a rebuild of [AGDISTIS](https://github.com/dice-group/AGDISTIS) (graph-based
+named entity disambiguation, Usbeck et al., ISWC 2014) and keeps its approach as the `classic`
+profile. No AGDISTIS code is known to remain: the profile's candidate rules and its graph stage
+were reimplemented in clean rooms from behaviour specifications and the papers, and the
+licence is Apache-2.0
+([decisions.md, 2026-12-23](decisions.md#2026-12-23-apache-20-for-the-project-gold_wikidatatsv-untracked)).
+The residual structural similarities were reviewed and accepted: four short text functions, and
+`bfs_subgraph`'s closeness to lince's own earlier Python function (not to the Java code). The
+Lancaster stemmer's rule table comes from NLTK (Apache-2.0), credited in
+[NOTICE](../NOTICE).
+
 Candidate generation has the classic behaviour, reimplemented in a clean room from a behaviour
-specification (#271; `docs/decisions.md`, 2026-12-22). That behaviour covers:
+specification
+([decisions.md, 2026-12-22](decisions.md#2026-12-22-candidate-generations-label-rules-reimplemented-in-a-clean-room-same-behaviour)).
+That behaviour covers:
 - label preprocessing, corporate-affix removal and heuristic name expansion;
 - Kondrak's n-gram similarity (n = 3) with an exact match for the main label and ≥ 0.87 for
   surface forms;
 - the "'s"/"s" retries and single-redirect following;
 - the disambiguation-page and type-whitelist filters.
 
-The graph stage was also reimplemented in a clean room (#281; `docs/decisions.md`,
-2026-12-22). The algorithms come from Kleinberg (1999), Page et al. (1998) and the AGDISTIS
-paper. The specification was written by an agent that knew the old code. It fixes as
+The graph stage was also reimplemented in a clean room
+([decisions.md, 2026-12-22](decisions.md#2026-12-22-the-classic-graph-stage-reimplemented-in-a-clean-room-same-behaviour)).
+The algorithms come from Kleinberg (1999), Page et al. (1998) and the AGDISTIS
+paper. The specification was written by someone who had read the old code. It fixes as
 requirements, taken from the baseline, the behaviours of AGDISTIS and of lince's earlier code:
 - breadth-first expansion of the candidates to depth 2 along out-edges, in a fixed node order;
 - the optional hub cap;
@@ -178,9 +192,10 @@ requirements, taken from the baseline, the behaviours of AGDISTIS and of lince's
 The subgraph expansion is close in structure to lince's earlier Python function, not to the
 Java code. The decisions entry records how close.
 
-The deliberate departures (marked `DEPARTURE` in the code where they live) are a decision:
-`docs/decisions.md`, 2026-12-09, "The `classic` profile departs from the Java AGDISTIS code in
-six places".
+The deliberate departures are a decision:
+[decisions.md, 2026-12-09, "The `classic` profile departs from the Java AGDISTIS code in six
+places"](decisions.md#2026-12-09-the-classic-profile-departs-from-the-java-agdistis-code-in-six-places).
+`tests/test_text_rules.py` and `tests/test_classic_graph.py` pin the resulting behaviour.
 
 Optional improvements, off by default: `partial_names_k` (add the k most linked entities whose
 label contains every mention token, e.g. "Steve" → "Steve Jobs"), `algorithm="coherence"` (count
@@ -201,7 +216,8 @@ ports.
   (2026-12-09, "The Rust engine reads refreshed rows from the folded overlay").
 - Every optional signal is behind a setting that defaults off. Model cards pin the feature list
   and the artefact fingerprints, so a model never runs with features it was not trained on.
-- The Rust engine does not compute the GNN, global PageRank/PPR or fine-type columns, so it
-  refuses a card that lists them (config D does); `lince annotate --engine auto` then runs Python.
-- Rust throughput per thread and its profile: a 2026-12-08 spike in the private research
-  archive (unverified numbers, no result file).
+- The Rust engine computes every column of the full Wikidata5M ranker (GNN, global PageRank and
+  personalised PageRank, fine types included). It refuses the settings that run in Python only,
+  listed by `rust_blockers` in `src/lince/engines/annotate.py` (for example `partial_names_k`,
+  `acronym`, `stem_fallback`, the `cbd` group); `lince annotate --engine auto` then runs Python.
+- Measured throughput: [results.md](results.md#speed).

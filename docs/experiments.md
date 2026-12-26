@@ -12,6 +12,8 @@ lince experiment experiments/ablation_d.yaml --select-only   # iterate without t
 Results land in `experiments/<name>/results.md` and `results.json` (ignored by git; record the
 finding in `docs/decisions.md`);
 finished runs and feature tables are cached under `.tmp/`, so re-running is cheap and a crashed run resumes.
+`experiments/ablation_d.yaml` ablates the full Wikidata5M setup ("config D"); that setup, the accuracy
+protocol and the published numbers are in [results.md](results.md).
 
 ## Feature groups (`src/lince/features/registry.py`)
 
@@ -109,8 +111,8 @@ no value (`base:`) means its default. Integer keys take only integers; numbers a
 `extra_train` (one corpus or a list) appends the rows of those corpora, extracted with the group's
 settings and the train tag dropout, to the train table of that variant; select and report tables do
 not change, and the base's cached runs keep their names. Document ids must not collide with the
-train split's. It cannot be combined with `second_pass` (issue #4,
-decisions.md, 2026-12-14, "Wikipedia anchor mentions").
+train split's. It cannot be combined with `second_pass`: the loader refuses the pair
+(`src/lince/experiments/spec.py`).
 
 `base` is always the first row. A variant that resolves to the same columns and candidates as the base
 (for example `-coref` when coref is off) is listed as `= base (no-op)` and not trained.
