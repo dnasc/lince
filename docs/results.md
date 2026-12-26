@@ -110,7 +110,7 @@ engine.
 |---|---|---|
 | `lince annotate`, AIDA testb repeated 100 times (23,100 documents), 10 threads | 601 to 758 documents/s over 4 runs; the engine takes 95% of the time | [2026-12-15](decisions.md#2026-12-15-lince-annotate-stays-as-it-is-on-config-d-the-engine-takes-95-of-the-loop-table-and-parquet-3) |
 | memory of that run | about 6 GiB with the index loaded, 1.2 GiB with `--mmap` | same entry |
-| HTTP `/disambiguate`, AIDA testb, 1 worker, 16 concurrent clients | 420 to 444 documents/s (Python engine: 87 to 93) | [2026-12-15](decisions.md#2026-12-15-disambiguate-and-agdistis-run-on-the-batch-routes-rust-engine) |
+| HTTP `/disambiguate`, AIDA testb, 1 worker, 16 concurrent clients | 420 to 444 documents/s (Python engine: 87 to 93) | [2026-12-15](decisions.md#2026-12-15-disambiguate-runs-on-the-batch-routes-rust-engine) |
 
 ## Graph updates
 

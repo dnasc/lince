@@ -40,7 +40,7 @@ follow `language` in `.github/flow.toml`. The owner chats in Portuguese.
   after `ci-local` passes `make check` on its head. Admin `gh` actions (transfer, visibility,
   collaborators) are an accepted risk; the owner's `gh` login doesn't carry `delete_repo`. See
   CONTRIBUTING.md, "What guards `main`".
-- **A PR merges only after a review of its exact head** (decisions 2026-12-14 and 2026-12-21):
+- **A PR merges only after a review of its exact head** (decision 2026-12-09, as amended):
   it is open, mergeable, not behind `main`, has a milestone, `Closes #N`, a `**State**` comment,
   no unresolved threads, and a favorable review of the exact head from a collaborator (not a
   bot): an approval from another login, or a comment review with the lines
