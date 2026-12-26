@@ -1,34 +1,64 @@
 # Contributing to lince
 
-Work starts from a GitHub issue; [AGENTS.md](AGENTS.md) holds the working agreement and
-invariants for people and agents alike. Why things are the way they are:
-[docs/decisions.md](docs/decisions.md). Where each kind of doc goes:
-[docs/writing.md](docs/writing.md).
+Work starts from a GitHub issue. [AGENTS.md](AGENTS.md) holds the invariants every change keeps
+(people and agents alike). Why things are the way they are: [docs/decisions.md](docs/decisions.md).
+Where each kind of doc goes: [docs/writing.md](docs/writing.md).
 
-## Setup and the gate
+## Setup
 
-Run `make sync hooks` once per clone. `make check` must be green before every PR: ruff (with
-bandit), gitleaks when installed, cargo fmt + clippy, basedpyright, vulture, and pytest in random
-order with a coverage ratchet and 90% coverage of the changed lines. Tests that load the real
-Wikidata5M KB skip without it; the merge gate runs them (`LINCE_REQUIRE_KB=1 make check`).
+You need [uv](https://docs.astral.sh/uv/) and a Rust toolchain (`cargo`); the Python package
+builds the Rust extension. Once per clone:
+
+```sh
+make sync hooks
+```
+
+`make sync` installs the locked environment; `make hooks` points git at the versioned hooks in
+`.githooks/`. `make help` lists every target.
+
+## The gate
+
+`make check` must be green before every PR: ruff (with bandit), gitleaks when installed, cargo
+fmt + clippy, the Rust stub drift check, import boundaries, basedpyright, vulture, and pytest in
+random order with a coverage ratchet, a timeout and 90% coverage of the changed lines
+(`make diffcov`, against `origin/main`). `make audit` (network, not in the gate) checks
+dependencies.
+
+Tests that load the real Wikidata5M KB skip without it, and the summary says why. The merge gate
+runs them with `LINCE_REQUIRE_KB=1 make check`, which turns those skips into failures. The KB
+takes about 5 GB of memory: run one KB-loading job at a time (AGENTS.md, Invariants).
 
 ## Pull requests
 
-One issue per PR, a branch named `feat/`, `fix/`, `docs/`, `chore/`, `refactor/` or `test/` plus
-a slug, a title `type(scope): summary` of at most 72 characters, `Closes #N` and a milestone in
-the body, and a body that proves the change: command, number, where to check. Squash merge. No
-attribution footers: `scripts/process_policy.py` rejects them.
+- One issue per PR; the body says `Closes #N`, and the PR has a milestone.
+- Branch: `feat/`, `fix/`, `docs/`, `chore/`, `refactor/` or `test/` plus a slug.
+- Title: `type(scope): summary`, at most 72 characters. Commits follow the same form.
+- The body proves the change: the command run, the number measured, where to check.
+- Squash merge.
+- No attribution footers (`Co-Authored-By` an assistant, "Generated with", session links).
+  `scripts/process_policy.py` rejects them, together with the title, `Closes #N` and milestone
+  rules.
+
+## Repository layout
+
+| what | where |
+|---|---|
+| package, CLI, HTTP API | `src/lince/` |
+| Rust inference engine | `rust/lince_core/` |
+| tests (parity with Rust needs the KB) | `tests/` |
+| benchmark and training scripts | `bench/`, `scripts/` |
+| toy example | `examples/toy_kg/` |
+| `lince experiment` configs (outputs are not tracked) | `experiments/*.yaml` |
+| user docs, decisions, how docs are written | `docs/` |
+| git hooks, CI | `.githooks/`, `.github/workflows/` |
 
 ## What guards `main`
 
-No server-side guard: rulesets and branch protection need GitHub Pro for a private repo, and
-GitHub Actions is unavailable. The `pre-push` hook refuses pushes to `main`, the `commit-msg`
-hook enforces the commit policy (`scripts/process_policy.py`), and a PR is merged only after
-`ci-local` runs `make check` on its head commit (decision 2026-12-09).
+Today the guard is local. The `pre-push` hook refuses pushes to `main`, the `commit-msg` hook runs
+the commit policy (`scripts/process_policy.py`), and the maintainer merges a PR only after a
+review of its exact head and a green `make check` on that head.
 
-A merge needs an independent review of the exact PR head, a passing gate, a published State
-comment and a squash command pinned to that head: `--match-head-commit <sha>` and a
-`--body-file` that contains ``Gate: `ci_local.py run <N>` passed on <sha>.`` (``gh pr checks
-<N>`` once Actions runs). AGENTS.md lists every check, and decision 2026-12-09 records what a
-local guard does not cover. A maintainer may enforce these checks with a merge guard hook in
-their own agent settings; nothing in this repo installs one (same decision).
+Once the repository is public, the server adds its own guard: the `ci` workflow
+(`.github/workflows/ci.yml`) runs `make check` and the PR policy (title, attribution,
+`Closes #N`, milestone, commit messages) on every pull request, and a ruleset on `main` requires
+those checks and a pull request before merging.

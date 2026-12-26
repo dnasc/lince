@@ -2,60 +2,21 @@
 
 Fast entity linking over your own knowledge graph
 
-Read this before changing anything. It applies to people and to agents. Keep it short: what is
-not negotiable here, and the incident that made it so.
-
-## Instruction compatibility
-
-`AGENTS.md` is the canonical working agreement. After updating an older project, a retained
-`CLAUDE.md` may contain project-specific rules. Read those rules too until they have been moved
-here; then replace that file with the Claude import `@AGENTS.md`, or remove it if unused.
+Read this before changing anything. It applies to people and to agents: what is not negotiable
+here, and the incident that made it so. How to set up, open a PR and what guards `main`:
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Language
 
-Code, comments, agent instructions and docs are in English. Issues, PRs and commits
-follow `language` in `.github/flow.toml`. The owner chats in Portuguese.
+Code, comments, docs, issues, PRs and commits are in English.
 
 ## Where things live
 
-- **Open work: GitHub issues** on `dnasc/lince`, grouped as
-  `.github/flow.toml` says (milestone, sprint or cycle). No "next steps" list in any file.
+- **Open work: GitHub issues**, grouped by milestone. No "next steps" list in any file.
 - **Decisions and findings: `docs/decisions.md`**, with the evidence, a `Status:` line and what
-  would reopen them. A correction marks the old entry superseded; nothing is deleted.
-- **Every other doc: the place and sections in `docs/writing.md`.** Spikes, reviews,
-  experiment results and research each have one home; nothing doc-like at the root.
+  would reopen them. A correction marks the old entry superseded.
+- **Every other doc: the place and sections in `docs/writing.md`.**
 - **Done: git history and closed issues.**
-- **Development workflow settings: `.github/flow.toml`.** Keep shared rules in tracked files,
-  never only in an agent's local memory, which may be lost when the repo moves.
-
-## Process
-
-- Every change starts from an issue. One issue per PR; the PR body says `Closes #N`. Every PR has
-  a milestone.
-- Branches: `feat/`, `fix/`, `docs/`, `chore/`, `refactor/`, `test/` + slug. Squash merge. Never
-  push to `main` (the `pre-push` hook refuses).
-- **Nothing on the server guards `main` today.** Rulesets and branch protection need GitHub Pro
-  for a private repo (403), and Actions is unavailable, so the guard is local: the `pre-push`
-  hook refuses `main`, `commit-msg` runs `scripts/process_policy.py`, and every PR is merged only
-  after `ci-local` passes `make check` on its head. Admin `gh` actions (transfer, visibility,
-  collaborators) are an accepted risk; the owner's `gh` login doesn't carry `delete_repo`. See
-  CONTRIBUTING.md, "What guards `main`".
-- **A PR merges only after a review of its exact head** (decision 2026-12-09, as amended):
-  it is open, mergeable, not behind `main`, has a milestone, `Closes #N`, a `**State**` comment,
-  no unresolved threads, and a favorable review of the exact head from a collaborator (not a
-  bot): an approval from another login, or a comment review with the lines
-  `Reviewed head: <sha>`, `Independent review: yes` and `Verdict: ready to merge`. A merge guard
-  hook in the maintainer's own agent settings may enforce this; the rule holds without it. A `Verdict: changes requested` blocks until the same reviewer
-  posts a favorable review of the new head. The command is
-  `gh pr merge <N> --squash --delete-branch --match-head-commit <sha> --subject "..."
-  --body-file .tmp/squash.md`, run from this checkout.
-  While Actions is unavailable the body file holds ``Gate: `ci_local.py run <N>` passed on <sha>.``
-  and the head needs a `ci-local` success status; when Actions runs, the line is
-  ``Gate: `gh pr checks <N>` passed on <sha>.``
-- Titles: `type(scope): summary`, max 72 characters. The body proves: command, number, where to
-  check.
-- **No attribution footers.** Never `Co-Authored-By: Claude`, "Generated with", robot emoji or
-  session links. `scripts/process_policy.py` rejects them in the hook and in CI.
 
 ## The gate
 
@@ -102,28 +63,6 @@ not comments, delete them:
 - section banners (`# ---- loading ----`);
 - the story of the change: "now also handles X", "was Y before", "tried Z first";
 - an answer to a reviewer ("review round 2, finding 1: ..."): answer in the PR, fix the code.
-
-## Parallel work
-
-One git worktree per line of work, under `.worktrees/` (ignored). Never two agents in the same
-directory: branch and index are shared state.
-
-## Picking work
-
-The open milestone is the queue; `.github/flow.toml` (`[plan]`) holds the lanes and agent
-count. Take the first issue whose blockers are closed and whose lane (`lane:` label) is free.
-Replan when starting a wave or when the mix of work across lanes changes. Only a `p1` or an
-issue that blocks current work may jump the queue. Milestone membership changes only after the
-owner confirms. Keep the KB lock for the entire KB-heavy job, and run one gate at a time.
-
-## Session handoff
-
-- In-flight issues and PRs carry a "State" comment: what was reviewed, what is being fixed, where.
-- `.tmp/handoff.md` (ignored) holds only what is running right now and the next issue to pick
-  up; the order is the open milestone, not a copy of it. No history.
-- Write it when stopping on purpose and whenever a PR opens or merges, after background
-  agents have reported. "Near 70% of the context" never fires: an agent cannot see its
-  context fill.
 
 ## Data
 

@@ -1752,10 +1752,10 @@ Amended 2026-12-14 and 2026-12-21 (#126, #243): a PR merges only after a favoura
 exact head, and the squash command is pinned to that head. The PR must be open, mergeable, not
 behind `main`, with a milestone, `Closes #N`, a `**State**` comment and no unresolved review
 threads. The command uses `--squash --match-head-commit <head> --body-file <file>`, and the file
-contains ``Gate: `ci_local.py run <N>` passed on <head>.`` while Actions is unavailable, with a
-`ci-local` success status on the head (``Gate: `gh pr checks <N>` passed on <head>.`` once Actions
-runs). AGENTS.md, Process, has the full list. A maintainer may enforce it with a merge guard hook
-in their own, untracked agent settings; nothing tracked here installs or needs one.
+names the local gate that passed on <head> while Actions is unavailable, with a `ci-local`
+success status on the head (``Gate: `gh pr checks <N>` passed on <head>.`` once Actions runs).
+The maintainer may enforce it with a hook in their own, untracked settings; nothing tracked here
+installs or needs one.
 
 Accepted limits: a local guard sees only what runs through it, so a terminal, the web UI or a
 client without the hook bypasses it. While every account is the owner's one `gh` login,
