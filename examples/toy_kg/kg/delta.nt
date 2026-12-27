@@ -1,0 +1,6 @@
+<http://example.org/kg/resource/clube_inter_de_limeira> <http://www.w3.org/2000/01/rdf-schema#label> "Associação Atlética Internacional de Limeira"@pt .
+<http://example.org/kg/resource/clube_inter_de_limeira> <http://www.w3.org/2004/02/skos/core#altLabel> "Inter de Limeira"@pt .
+<http://example.org/kg/resource/clube_inter_de_limeira> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/kg/class/Clube> .
+<http://example.org/kg/resource/atleta_igor_limeira> <http://www.w3.org/2000/01/rdf-schema#label> "Igor Limeira"@pt .
+<http://example.org/kg/resource/atleta_igor_limeira> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/kg/class/Atleta> .
+<http://example.org/kg/resource/atleta_igor_limeira> <http://example.org/kg/prop/atuaPor> <http://example.org/kg/resource/clube_inter_de_limeira> .

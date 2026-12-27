@@ -1,0 +1,183 @@
+[project]
+name = "lince-el"
+version = "0.1.0"
+description = "Lince: fast entity linking over your own knowledge graph (DuckDB build, Rust inference, GBDT ranker with graph features). Started as a rebuild of AGDISTIS."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = [
+    "duckdb>=1.1",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "rdflib>=7.0",
+    "pyarrow>=26.0.1",
+    "catboost>=1.2.10",
+    "model2vec>=0.12.1",
+    "pyyaml>=6",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.4",
+]
+
+[project.optional-dependencies]
+api = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9"]
+dense = [
+    "sentence-transformers>=6.3.0",
+    "torch>=2.4",
+]
+
+[project.scripts]
+lince = "lince.cli.main:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=5",
+    "ruff>=0.6",
+    "basedpyright>=1.18",
+    "vulture>=2.11",
+    "pip-audit>=2.7",
+    "httpx>=0.27",
+    "lince-core",
+    "inline-snapshot>=0.37.1",
+    "diff-cover>=12.0.0",
+    "pytest-randomly>=5.1.0",
+    "pytest-timeout>=2.4.0",
+    "import-linter>=2.13,<3",
+]
+
+[tool.uv.sources]
+# The Rust extension is built by maturin on `uv sync` (needs cargo).
+lince-core = { path = "rust/lince_core" }
+# CPU wheels on Linux (CI): the default Linux torch wheel bundles CUDA, gigabytes we never use.
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lince"]
+
+# Explicit: built from a git worktree, hatchling ignored .gitignore and packed 1,802 files of
+# rust/lince_core/target into the sdist.
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src", "tests", "rust/lince_core", "examples", "docs",
+    "README.md", "LICENSE", "NOTICE", "CITATION.cff", "pyproject.toml", "uv.lock",
+]
+exclude = ["**/target", "examples/toy_kg/build"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+extend-exclude = ["rust/lince_core/lince_core.pyi"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "N", "UP", "B", "C4", "SIM", "C90", "PLR0915", "S", "TID"]
+ignore = [
+    "E501",  # line length is the formatter's job
+]
+
+[tool.ruff.lint.mccabe]
+# Ceiling outside src (bench/rust_perf.py:measure is 22); only goes down. In src/lince the limit is
+# 10, held per function at its value by tests/test_layout.py (docs/decisions.md, 2026-12-15).
+max-complexity = 22
+
+[tool.ruff.lint.pylint]
+# Ratchet (2026-12-09): the functions above 50 statements carry `# noqa: PLR0915` in src and a
+# per-file ignore elsewhere. Remove one when it is split; never add one.
+max-statements = 50
+
+[tool.ruff.lint.flake8-bugbear]
+# frozen dataclass: a safe default argument (B008 only sees that when it is defined in the same file)
+extend-immutable-calls = ["lince.core.settings.Settings", "lince.kb.schema.Config"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+# Absolute imports only (docs/decisions.md, 2026-12-09, domain packages): a module's imports say
+# which package they come from, and moving a module cannot silently re-point a relative import.
+ban-relative-imports = "all"
+
+[tool.ruff.lint.isort]
+known-first-party = ["lince"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers --strict-config --timeout=300"
+filterwarnings = ["error::DeprecationWarning:lince"]
+
+[tool.coverage.run]
+source = ["src/lince"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+# Ratchet: raise it as coverage grows; lowering it needs a written reason here. Measured without
+# the gitignored KB and models (as in CI), where the KB-dependent tests skip.
+fail_under = 80
+
+[tool.ruff.lint.per-file-ignores]
+# Ratchet (gate adoption, 2026-12-09): debt that existed before the gate, now only outside src.
+# B905 zip() without strict=, N806/N803 X / K names in numeric code, E731 lambda assignment, E402
+# imports after sys.path setup, E741 names l / I, N812 import aliases. Fix and delete; never add.
+# See docs/decisions.md.
+# flake8-bandit (S) outside src, local tools on local data: asserts (S101), pickles they wrote
+# (S301), seeded sampling (S311), git/cargo/Wikidata calls (S310, S603, S607) and SQL over
+# local tables (S608). In src each exception is a `# noqa: Sxxx (reason)`.
+"bench/*" = ["B905", "E731", "S101", "S301", "S311", "S607", "S608"]
+"scripts/*" = ["B905", "N806", "E731", "E741", "N812", "S101", "S310", "S608"]
+"tests/**" = ["B905", "N806", "E402", "E741", "N812", "S101", "S311", "S603", "S608"]
+"examples/**" = ["N806", "S311"]
+"scripts/build_pem.py" = ["BLE001"]
+"bench/rust_perf.py" = ["B023", "PLR0915"]
+"bench/{dynamic,evaluate,train_cross_encoder,train_ranker}.py" = ["PLR0915"]
+"scripts/{build_gnn_inputs,prepare_gnn_data,train_gnn,train_typer}.py" = ["PLR0915"]
+
+[tool.basedpyright]
+typeCheckingMode = "standard"
+include = ["src", "tests"]
+pythonVersion = "3.12"
+
+[tool.importlinter]
+root_packages = ["lince"]
+
+[[tool.importlinter.contracts]]
+name = "Lince packages depend only on lower layers"
+type = "layers"
+containers = ["lince"]
+exhaustive = true
+layers = [
+    "cli",
+    "engines : serving : project : experiments",
+    "ranking",
+    "features",
+    "artefacts",
+    "corpus | graph | index | kb",
+    "core",
+]
+ignore_imports = [
+    # Existing KB/index cycle and graph materialization.
+    "lince.index.candidates -> lince.kb.store",
+    "lince.kb.store -> lince.index.memindex",
+    "lince.kb.store -> lince.graph.csr",
+    "lince.kb.pinned -> lince.index.memindex",
+    "lince.kb.pinned -> lince.graph.csr",
+    "lince.kb.ingest -> lince.graph.csr",
+    # Type profile construction and feature extraction still reach up to their callers.
+    "lince.graph.signals -> lince.artefacts.types",
+    "lince.features.cache -> lince.ranking.disambiguate",
+]
+
+[[tool.importlinter.contracts]]
+name = "The lince package initializer does not import its submodules"
+type = "forbidden"
+source_modules = ["lince"]
+forbidden_modules = ["lince.**"]
+as_packages = false
+allow_indirect_imports = true

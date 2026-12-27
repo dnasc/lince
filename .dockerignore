@@ -1,0 +1,16 @@
+# The KB and project artefacts are mounted at run time, never sent to the build.
+data/
+.tmp/
+.lince-cache/
+.worktrees/
+.claude/
+**/target/
+.venv/
+.git/
+examples/toy_kg/build/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+coverage.xml
+.coverage
+catboost_info/

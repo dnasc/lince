@@ -1,0 +1,42 @@
+# Local scratch and worktrees for parallel work
+.tmp/
+.worktrees/
+# Default caches and outputs of benches, scripts and `lince experiment`
+.lince-cache/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+
+# Data and secrets never enter git
+.env
+*.csv
+*.parquet
+*.xlsx
+*.pdf
+data/
+
+# OS
+.DS_Store
+
+# Lince
+data/
+*.duckdb
+*.duckdb.wal
+catboost_info/
+rust/**/target/
+examples/toy_kg/build/
+# `lince experiment` writes its outputs next to the YAML
+experiments/*/
+
+# Per-user assistant settings and local workflow configuration
+CLAUDE.md
+.claude/
+.github/flow.toml

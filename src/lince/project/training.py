@@ -1,0 +1,541 @@
+"""Supervision for a project: the mention prior, the stage-1 prune model, the stage-2 ranker, evaluation.
+
+Library form of ``bench/train_ranker.py`` and ``bench/evaluate.py`` for any annotated JSONL corpus
+(``corpus/format.py``) and any KB (no AIDA, no Wikidata ids). ``lince prior|train|evaluate`` call
+these functions; they update the project manifest and write model cards next to the models.
+
+Leakage control: when the prior is built from the same corpus the ranker trains on, each training
+document's features use a prior computed WITHOUT that document (``prior_folds`` cross-fitting), so
+the ranker learns how much to trust the prior instead of trusting a table that memorised its answer.
+Dev documents found among the prior's sources (the automatic split always is) are measured, and the
+training rows built, with a prior without them. Overlap is by document content (``doc_key``), not
+by file, so a subset or a copy of a prior source is caught too.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import functools
+import hashlib
+import json
+import statistics
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from lince.core.document import Document
+from lince.corpus.format import corpus_fingerprint, read_corpus
+from lince.corpus.format import stats as corpus_stats
+from lince.kb.store import ALT, KnowledgeBase
+from lince.project.bundles import staged_bundle, write_model
+from lince.project.config import TrainConfig
+from lince.project.coref_training import fit_project_pair
+from lince.project.corpora import Corpora, doc_key, read_corpora
+from lince.project.manifest import now
+from lince.project.prior import (
+    FOLD_PRIOR_MARKER,
+    MEMORY_LIMIT,
+    fold_priors,
+    full_prior_after,
+    load_prior,
+)
+from lince.project.project import Project, ProjectError, core_fingerprint
+from lince.ranking.disambiguate import Disambiguator, Settings
+
+
+def build_prior(
+    project: Project,
+    corpora: list[str | Path],
+    alias_weight: float | None = None,
+    memory_limit: str = MEMORY_LIMIT,
+) -> dict:
+    """Merge alias counts with the linked mentions of ``corpora`` into the project's ``pem`` table."""
+    docs: list[Document] = []
+    sources = []
+    for c in corpora:
+        d = read_corpus(c)
+        docs += d
+        sources.append(
+            {"path": str(Path(c).resolve()), "sha256": corpus_fingerprint(c), **corpus_stats(d)}
+        )
+    aw = project.config.prior.alias_weight if alias_weight is None else alias_weight
+    # no restore of an interrupted run's full prior first: this replaces it, and it may be the fix
+    # for a prior.parquet that is gone
+    kb = project.kb(read_only=False, load_index=False, restore_prior=False)
+    try:
+        out = load_prior(kb, docs, project.path("prior") / "prior.parquet", aw, memory_limit)
+        kb.load_index()  # writes the serving cache for the new fingerprint
+        prior = project.manifest.record_prior(
+            sources,
+            aw,
+            out,
+            core_fingerprint(kb),
+            f"{out['pairs']} pairs / {out['keys']} keys from {out['corpus_mentions']} linked mentions "
+            f"+ aliases (weight {aw})",
+        )
+        project.save()
+        (project.path("prior") / FOLD_PRIOR_MARKER).unlink(missing_ok=True)
+    finally:
+        kb.close()
+    return prior.model_dump(mode="json", exclude_unset=True)
+
+
+def collect(dis: Disambiguator, kb: KnowledgeBase, docs: list[Document], stage: str = "full"):
+    """(X, y, groups, segs): one row per (mention, candidate); label = candidate is the gold entity.
+
+    ``segs`` lists (first row, last row, pairs) per document with candidates. Mentions whose gold is
+    not among the candidates still contribute negatives."""
+    xs, ys, groups, segs = [], [], [], []
+    for d in docs:
+        if stage == "cheap":
+            per_mention, _, priors = dis.candidates_only(d)
+            pairs, x = dis.cheap_features(d, per_mention, priors)
+        else:
+            pairs, x = dis.features(d)
+        if not pairs:
+            continue
+        uris = kb.uris(e for _, e in pairs)
+        segs.append((len(xs), len(xs) + len(pairs), pairs))
+        for (mi, e), row in zip(pairs, x, strict=True):
+            gold = d.mentions[mi].gold
+            xs.append(row)
+            ys.append(int(gold is not None and uris[e] == gold))
+            groups.append(f"{d.id}:{mi}")
+    n_feat = len(Disambiguator.CHEAP_FEATURES) if stage == "cheap" else len(dis.feature_names())
+    x = np.asarray(xs) if xs else np.empty((0, n_feat))
+    return x, np.asarray(ys), groups, segs
+
+
+def mention_accuracy(model, x, y, groups) -> tuple[float, int]:
+    """Argmax per mention over mentions that have the gold among their candidates."""
+    if not len(y):
+        return 0.0, 0
+    score = model.predict(x, prediction_type="RawFormulaVal")
+    best: dict[str, tuple[float, int]] = {}
+    has_pos: set[str] = set()
+    for g, s_, y_ in zip(groups, score, y, strict=True):
+        if y_:
+            has_pos.add(g)
+        if g not in best or s_ > best[g][0]:
+            best[g] = (s_, y_)
+    return sum(best[g][1] for g in has_pos) / max(1, len(has_pos)), len(has_pos)
+
+
+def fit_catboost(
+    xtr,
+    ytr,
+    gtr,
+    xva,
+    yva,
+    gva,
+    feats,
+    *,
+    iterations: int,
+    loss: str = "YetiRank",
+    depth: int = 6,
+    learning_rate: float = 0.05,
+    seed: int = 0,
+    threads: int = 4,
+    od_wait: int = 100,
+    verbose: int = 0,
+):
+    """CatBoost on (mention, candidate) rows; ranking losses group the rows by mention."""
+    from catboost import CatBoost, Pool
+
+    listwise = loss != "Logloss"
+    params = {
+        "iterations": iterations,
+        "depth": depth,
+        "learning_rate": learning_rate,
+        "loss_function": loss,
+        "eval_metric": "NDCG:top=1" if listwise else "AUC",
+        "random_seed": seed,
+        "od_type": "Iter",
+        "od_wait": od_wait,
+        "verbose": verbose,
+        "thread_count": threads,
+        "allow_writing_files": False,
+    }
+    model = CatBoost(params)
+    train = Pool(xtr, ytr, feature_names=list(feats), group_id=gtr if listwise else None)
+    if len(yva) and yva.sum() > 0:
+        evalp = Pool(xva, yva, feature_names=list(feats), group_id=gva if listwise else None)
+        model.fit(train, eval_set=evalp, use_best_model=True)
+    else:
+        model.fit(train)
+    return model
+
+
+_FIT_KEYS = {"iterations", "loss", "depth", "learning_rate", "seed", "threads"}
+
+
+def _base_settings(project: Project, cfg: TrainConfig) -> Settings:
+    use = set(cfg.use)
+    return Settings(
+        algorithm="hits",
+        prior_k=cfg.prior_k,
+        max_out_degree=cfg.max_out_degree,
+        dense_path=str(project.path("dense")) if "dense" in use and project.has("dense") else None,
+        dense_k=cfg.dense_k,
+        dense_gate=cfg.dense_gate,
+        kge_path=str(project.path("kge")) if "kge" in use and project.has("fastrp") else None,
+        graph_mode="fast",
+        team_path=str(project.path("team")) if project.has("team") else None,
+        **cfg.model_dump(include={"prune_k", "prune_min", "prune_max"}),
+        fuzzy_kind=ALT,
+        common_entities=True,
+    )
+
+
+Rows = tuple[np.ndarray, np.ndarray, list[str]]
+
+
+@dataclass
+class _Trainer:
+    """One ``train_project`` run: the open KB, the corpora and what every model card shares."""
+
+    project: Project
+    cfg: TrainConfig
+    kb: KnowledgeBase
+    corpora: Corpora
+    log: Callable[[str], object]
+    stats_common: dict = field(default_factory=dict)
+    card_common: dict = field(default_factory=dict)
+    report: dict = field(default_factory=dict)
+    bundle: str = ""
+
+    @property
+    def models_dir(self) -> Path:
+        return self.project.path("models") / self.bundle
+
+    def features(self, settings: Settings, stage: str) -> tuple[Rows, Rows]:
+        make = functools.partial(Disambiguator, self.kb, settings)
+        return self.rows(
+            lambda docs: collect(make(), self.kb, docs, stage)[:3], self.corpora.train_aug
+        )
+
+    def rows(self, of: Callable[[list[Document]], Rows], train: list[Document]):
+        """(train rows, dev rows) of ``of``, each from a prior without the documents it is measured
+        on; ``train`` is the training split as ``of`` reads it (with or without tag dropout)."""
+        c = self.corpora
+        if c.crossfit or c.dev_overlap:
+            return self._held_out_rows(of, train)
+        return of(train), of(c.dev)
+
+    def _held_out_rows(
+        self, of: Callable[[list[Document]], Rows], train: list[Document]
+    ) -> tuple[Rows, Rows]:
+        project, kb, c, folds = self.project, self.kb, self.corpora, self.cfg.prior_folds
+        prior = project.manifest.prior
+        if prior is None or prior.alias_weight is None:
+            raise ProjectError("cross-fitting the prior needs one: run lince prior")
+        clean = [d for d, k in zip(c.prior_docs, c.prior_keys, strict=True) if k not in c.dev_keys]
+        clean_keys = [k for k in c.prior_keys if k not in c.dev_keys]
+        helds = (
+            [{doc_key(d) for d in c.train[f::folds]} for f in range(folds)] if c.crossfit else []
+        )
+        doc_sets = [
+            [d for d, k in zip(clean, clean_keys, strict=True) if k not in h] for h in helds
+        ] + ([clean] if c.dev_overlap else [])
+        parts: list[Rows] = []
+        dev: Rows | None = None
+        fold_path = project.path("prior") / "fold.parquet"
+        with full_prior_after(kb, project.path("prior")):
+            for i, _ in enumerate(fold_priors(kb, iter(doc_sets), fold_path, prior.alias_weight)):
+                kb.load_index(cache=None)
+                if i < len(helds):
+                    parts.append(of(train[i::folds]))
+                    continue
+                if not c.crossfit:
+                    parts.append(of(train))
+                dev = of(c.dev)
+        if dev is None:
+            dev = of(c.dev)
+        xtr = np.vstack([p[0] for p in parts if len(p[0])])
+        ytr = np.concatenate([p[1] for p in parts])
+        return (xtr, ytr, [g for p in parts for g in p[2]]), dev
+
+    def fit(self, rows: tuple[Rows, Rows], feats: list[str]) -> tuple[Any, float, int]:
+        (xtr, ytr, gtr), (xva, yva, gva) = rows
+        fit_kw = self.cfg.model_dump(include=_FIT_KEYS)
+        model = fit_catboost(xtr, ytr, gtr, xva, yva, gva, feats, **fit_kw)
+        acc, n_va = mention_accuracy(model, xva, yva, gva)
+        return model, acc, n_va
+
+    def write(self, model, name: str, card: dict) -> dict:
+        return write_model(model, self.models_dir / name, {**card, **self.card_common})
+
+    def prune(self, base: Settings) -> str | None:
+        """Stage 1: the prune model over the cheap features (no graph step), when it is useful."""
+        cfg, manifest = self.cfg, self.project.manifest
+        rows = self.features(base, "cheap")
+        _, ytr, gtr = rows[0]
+        sizes = np.bincount(np.unique(gtr, return_inverse=True)[1]) if len(gtr) else np.zeros(1)
+        want = (
+            cfg.prune_max is not None
+            or cfg.prune is True
+            or (cfg.prune == "auto" and int(sizes.max(initial=0)) > cfg.prune_k)
+        )
+        if not (want and ytr.sum() > 0):
+            manifest.drop_model("prune")
+            self.log(
+                "prune model: skipped (no mention has more than prune_k candidates)"
+                if cfg.prune == "auto"
+                else "prune model: disabled"
+            )
+            return None
+        feats = list(Disambiguator.CHEAP_FEATURES)
+        model, acc, n_va = self.fit(rows, feats)
+        card = self.write(
+            model,
+            "prune.cbm",
+            {
+                "features": feats,
+                "stage": "cheap",
+                "prune_model_sha256": None,
+                "settings": dataclasses.asdict(base),
+                "train": {**self.stats_common, "pairs": len(ytr)},
+                "dev_accuracy_given_gold_in_candidates": round(acc, 4),
+                "dev_mentions": n_va,
+                "best_iteration": model.get_best_iteration(),
+            },
+        )
+        manifest.record_model(
+            "prune", f"models/{self.bundle}/prune.cbm", card["sha256"], round(acc, 4)
+        )
+        self.report["prune"] = {"dev_accuracy": round(acc, 4), "pairs": len(ytr)}
+        self.log(f"prune model: dev accuracy {acc:.3f} over {n_va} mentions")
+        return str(self.models_dir / "prune.cbm")
+
+    def ranker(self, settings: Settings) -> None:
+        """Stage 2: the ranker over every feature, on the pruned candidates."""
+        rows = self.features(settings, "full")
+        ytr = rows[0][1]
+        if not len(ytr) or ytr.sum() == 0:
+            raise ProjectError(
+                "no training row has the gold entity among its candidates: check the entity "
+                "URIs in the corpus against the KB and the prior (lince prior)"
+            )
+        feats = list(Disambiguator(self.kb, settings).feature_names())
+        model, acc, n_va = self.fit(rows, feats)
+        imp = sorted(
+            zip(feats, model.get_feature_importance(type="PredictionValuesChange"), strict=True),
+            key=lambda t: -t[1],
+        )
+        prune = settings.prune_model_path
+        card = self.write(
+            model,
+            "ranker.cbm",
+            {
+                "features": feats,
+                "stage": "full",
+                "prune_model_sha256": hashlib.sha256(Path(prune).read_bytes()).hexdigest()
+                if prune
+                else None,
+                "settings": dataclasses.asdict(settings),
+                "train": {**self.stats_common, "pairs": len(ytr)},
+                "dev_accuracy_given_gold_in_candidates": round(acc, 4),
+                "dev_mentions": n_va,
+                "best_iteration": model.get_best_iteration(),
+                "feature_importance": [(k, round(float(v), 1)) for k, v in imp],
+            },
+        )
+        self.project.manifest.record_model(
+            "ranker",
+            f"models/{self.bundle}/ranker.cbm",
+            card["sha256"],
+            round(acc, 4),
+            features=len(feats),
+            trained=now(),
+        )
+        self.report["ranker"] = {
+            "dev_accuracy_given_gold_in_candidates": round(acc, 4),
+            "dev_mentions": n_va,
+            "pairs": len(ytr),
+            "best_iteration": model.get_best_iteration(),
+            "top_features": [(k, round(float(v), 1)) for k, v in imp[:8]],
+        }
+        self.log(
+            f"ranker: dev accuracy {acc:.3f} over {n_va} mentions; top features "
+            f"{', '.join(k for k, _ in imp[:5])}"
+        )
+
+
+def _stats_common(project: Project, cfg: TrainConfig, c: Corpora, train_path, dev_path) -> dict:
+    return {
+        "corpus": {
+            "path": str(Path(train_path).resolve()),
+            "sha256": c.train_sha,
+            **corpus_stats(c.train),
+        },
+        "dev": {
+            "path": str(Path(dev_path).resolve()) if dev_path else "every 5th training document",
+            **corpus_stats(c.dev),
+        },
+        "iterations": cfg.iterations,
+        "tag_dropout": cfg.tag_dropout,
+        "seed": cfg.seed,
+        "prior_crossfit_folds": cfg.prior_folds if c.crossfit else None,
+        "prior_overlap": c.overlap,
+        "prior_sources": [s["sha256"] for s in project.manifest.prior_sources()],
+    }
+
+
+def _card_common(project: Project, cfg: TrainConfig, kb: KnowledgeBase, base: Settings) -> dict:
+    dense, kge, team = base.dense_path, base.kge_path, base.team_path
+    return {
+        "kb": {"path": str(project.kb_path), "fingerprint": kb.fingerprint()},
+        "dense_model": json.loads((Path(dense) / "card.json").read_text())["model"]
+        if dense
+        else None,
+        "kge": json.loads((Path(kge) / "card.json").read_text()) if kge else None,
+        "team": {
+            "managed": True,
+            "rule": json.loads((Path(team) / "card.json").read_text())["rule"],
+        }
+        if team
+        else None,
+        "gnn": None,
+        "types": None,
+        "loss": cfg.loss,
+        "first_model_sha256": None,
+        "oof_folds": None,
+        "project": {"name": project.config.name, "config_hash": project.manifest.config_hash},
+    }
+
+
+def train_project(
+    project: Project,
+    train_path: str | Path,
+    dev_path: str | Path | None = None,
+    log=print,
+    **overrides,
+) -> dict:
+    """Train the stage-1 prune model (when useful) and the stage-2 ranker; update the manifest.
+
+    ``overrides`` replace entries of the config's ``train`` section (iterations, loss, prior_k, ...).
+    """
+    over = {k: v for k, v in overrides.items() if v is not None}
+    cfg = TrainConfig.model_validate({**project.config.train.model_dump(), **over})
+    if not project.has_prior():
+        raise ProjectError(
+            "train needs a prior: run `lince prior DIR corpus.jsonl` (or `build`) first"
+        )
+    c = read_corpora(project, cfg, train_path, dev_path)
+    base = _base_settings(project, cfg)
+    crossfit = f"{cfg.prior_folds} folds" if c.crossfit else "off"
+    log(
+        f"train: {len(c.train)} docs, dev {len(c.dev)} docs, dense={bool(base.dense_path)} "
+        f"kge={bool(base.kge_path)}, prior cross-fitting={crossfit}; in the prior: "
+        f"{c.train_overlap} train / {c.dev_overlap} dev docs (dev measured without them)"
+    )
+    kb = project.kb(read_only=False, load_index=True)  # DuckDB lets one process write: one trainer
+    with staged_bundle(project) as bundle:
+        t = _Trainer(project, cfg, kb, c, log, bundle=bundle)
+        try:
+            t.report = {
+                "train_docs": len(c.train),
+                "dev_docs": len(c.dev),
+                "prior_crossfit": c.crossfit,
+                "prior_overlap": c.overlap,
+            }
+            t.stats_common = _stats_common(project, cfg, c, train_path, dev_path)
+            t.card_common = _card_common(project, cfg, kb, base)
+            if cfg.coref:
+                base = fit_project_pair(t, base)
+            else:
+                project.manifest.drop_model("pair")
+            prune_path = t.prune(base)
+            t.ranker(dataclasses.replace(base, prune_model_path=prune_path))
+        finally:
+            kb.close()
+    return t.report
+
+
+@dataclass
+class _Tally:
+    """Counts of an evaluation: in-KB mentions, correct, gold among candidates, NIL handling."""
+
+    n: int = 0
+    correct: int = 0
+    recall: int = 0
+    nil: int = 0
+    nil_linked: int = 0
+    lat: list[float] = field(default_factory=list)
+    errors: list[dict] = field(default_factory=list)
+
+    def add(self, doc: Document, results, in_kb: set) -> None:
+        for r in results:
+            g = r.mention.gold
+            if g is None:
+                self.nil += 1
+                self.nil_linked += r.uri is not None
+                continue
+            if g not in in_kb:
+                continue
+            self.n += 1
+            self.correct += r.uri == g
+            self.recall += any(u == g for u, _ in r.candidates)
+            if r.uri != g and len(self.errors) < 10:
+                self.errors.append(
+                    {
+                        "doc": doc.id,
+                        "surface": r.mention.surface,
+                        "gold": g.rsplit("/", 1)[-1],
+                        "predicted": (r.uri or "-").rsplit("/", 1)[-1],
+                        "candidates": len(r.candidates),
+                    }
+                )
+
+
+def _ratio(num: int, den: int) -> float | None:
+    return round(num / den, 4) if den else None
+
+
+def evaluate_project(
+    project: Project, corpus: str | Path, profile: str = "fast", scorer=None, **settings_overrides
+) -> dict:
+    """In-KB accuracy of a profile on an annotated corpus (GERBIL D2KB view)."""
+    docs = read_corpus(corpus)
+    kb = project.kb(read_only=True)
+    t = _Tally()
+    try:
+        dis = project.disambiguator(kb, profile, scorer=scorer, **settings_overrides)
+        in_kb = set(kb.ids({m.gold for d in docs for m in d.mentions if m.gold}))
+        if docs:
+            dis.run(docs[0])  # warm-up outside the timings
+        for d in docs:
+            t0 = time.perf_counter()
+            results, _ = dis.run(d)
+            t.lat.append((time.perf_counter() - t0) * 1e3)
+            t.add(d, results, in_kb)
+    finally:
+        kb.close()
+    n_all = sum(1 for d in docs for m in d.mentions if m.gold)
+    p50, p90 = np.percentile(t.lat, [50, 90]).tolist() if t.lat else [float("nan")] * 2
+    return {
+        "corpus": str(corpus),
+        "profile": profile,
+        **corpus_stats(docs),
+        "mentions_in_kb": t.n,
+        "accuracy": _ratio(t.correct, t.n),
+        "accuracy_all_mentions": _ratio(t.correct, n_all),
+        "candidate_recall": _ratio(t.recall, t.n),
+        "nil_mentions": t.nil,
+        "nil_linked_anyway": t.nil_linked,
+        "latency_ms": {
+            "p50": round(p50, 2),
+            "p90": round(p90, 2),
+            "mean": round(statistics.mean(t.lat), 2) if t.lat else None,
+        },
+        "sample_errors": t.errors,
+        "settings": {
+            k: v
+            for k, v in dataclasses.asdict(dis.s).items()
+            if k in ("algorithm", "prior_k", "max_out_degree", "graph_mode")
+        },
+    }

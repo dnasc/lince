@@ -1,0 +1,39 @@
+# Toy knowledge graph in Portuguese: clubs, cities, athletes, stadiums, competitions.
+# Everything is relative to this file. Build with:  lince build examples/toy_kg/config.yaml
+name: toy-kg-pt
+output: build/toy            # the project directory (manifest.json, kb/, dense/, models/, ...)
+language: pt                 # keep labels and descriptions tagged @pt (or untagged); drops the @en label
+
+prefixes:
+  ex: http://example.org/kg/resource/
+  p: http://example.org/kg/prop/
+  c: http://example.org/kg/class/
+
+kb:
+  source: ntriples           # .nt, .nt.gz or any rdflib syntax (.ttl here)
+  files: [kg/toy.ttl]
+  entity_namespace: http://example.org/kg/resource/   # nodes of the graph
+  relation_namespace: http://example.org/kg/prop/     # predicates that become graph edges
+
+predicates:
+  label: [rdfs:label]            # exact-match name
+  alias: [skos:altLabel]         # fuzzy-match names (nicknames, short names, surnames)
+  description: [dct:description] # text for the dense context vectors (not in the graph)
+  type: [rdf:type]
+  subclass: [rdfs:subClassOf]    # stored as type facts so the class hierarchy never becomes a graph edge
+
+# map the KG's own classes to the four coarse tags the ranker understands (first match wins)
+coarse_types:
+  PER: [c:Pessoa]
+  ORG: [c:Organizacao]
+  LOC: [c:Local]
+  MISC: [c:Evento]
+
+# offline hashing encoder so the example needs no download; for real Portuguese text use
+# minishlab/potion-multilingual-128M (see docs/own-kg.md)
+encoder:
+  model: "hash:256"
+
+train:
+  iterations: 200
+  prior_folds: 3
