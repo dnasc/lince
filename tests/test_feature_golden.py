@@ -171,6 +171,19 @@ def _gnn(dst: Path, n: int, rng) -> None:
     (dst / "card.json").write_text(json.dumps({"encoder": "hash:256", "tower_sha256": "golden"}))
 
 
+def _kge(src: Path, dst: Path, rng) -> None:
+    """The project's FastRP index with random unit rows. FastRP runs in float32 and stores float16,
+    so a last-bit difference between BLAS builds flips about 1 in 8000 stored values: kge columns
+    moved by 2e-5 on Linux x86-64 against macOS (#301)."""
+    dst.mkdir()
+    for f in src.iterdir():
+        (dst / f.name).write_bytes(f.read_bytes())
+    has = np.load(dst / "has.npy")
+    z = rng.normal(size=(len(has), np.load(dst / "vectors.npy").shape[1]))
+    z = z / np.linalg.norm(z, axis=1, keepdims=True) * has[:, None]
+    np.save(dst / "vectors.npy", z.astype(np.float16))
+
+
 @pytest.fixture(scope="module")
 def fx(tmp_path_factory) -> Iterator[Fixture]:
     root = tmp_path_factory.mktemp("golden")
@@ -199,13 +212,14 @@ def fx(tmp_path_factory) -> Iterator[Fixture]:
     has = np.load(dense / "has.npy")
     has[rng.random(len(has)) < 0.2] = False  # candidates without a description
     np.save(dense / "has.npy", has)
+    _kge(proj.path("kge"), art / "kge", rng)
     corpus = root / "golden.jsonl"
     extra = "".join(json.dumps(d, ensure_ascii=False) + "\n" for d in EXTRA)
     corpus.write_text((TOY / "corpus" / "train.jsonl").read_text() + extra)
     full = dataclasses.replace(
         proj.settings("classic"),
         dense_path=str(dense),
-        kge_path=str(proj.path("kge")),
+        kge_path=str(art / "kge"),
         # 20 of the 30 Prata clubs, and an Ouro mention with more than the 16 candidates numpy
         # sorts by insertion (stable whatever ``kind`` says): tie order decides
         dense_k=20,
@@ -559,6 +573,7 @@ def _quicksort(a, kind=None, **kw):
     [
         ("lince.index.candidates", {"log1p": lambda x: np.log(x + 2)}),  # dense popularity weight
         ("lince.index.candidates", {"argsort": _quicksort}),  # dense pool and retrieval ties
+        ("lince.index.candidates", {"flatnonzero": lambda a: np.flatnonzero(a)[::-1]}),  # top-k ties
         ("lince.features.columns", {"argsort": _quicksort}),  # mw top-k ties
     ],
 )
