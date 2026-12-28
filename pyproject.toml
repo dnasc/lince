@@ -67,7 +67,8 @@ packages = ["src/lince"]
 # rust/lince_core/target into the sdist.
 [tool.hatch.build.targets.sdist]
 only-include = [
-    "src", "tests", "rust/lince_core", "examples", "docs",
+    "src", "tests", "bench", "scripts", "experiments", "docker", "rust/lince_core",
+    "examples", "docs",
     "README.md", "LICENSE", "NOTICE", "CITATION.cff", "pyproject.toml", "uv.lock",
 ]
 exclude = ["**/target", "examples/toy_kg/build"]
