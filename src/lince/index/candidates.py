@@ -272,8 +272,11 @@ class Candidates:
                 continue
             sims = dense.similarity(self.tl.qvec[i], ents) + self.s.dense_pop * np.log1p(deg[ents])
             k = min(self.s.dense_k * 3, len(sims))  # headroom for filtered ones
-            top = np.argpartition(-sims, k - 1)[:k]
-            top = top[np.argsort(-sims[top], kind="stable")]
+            # argpartition orders ties differently on x86 (SIMD select) and arm64 (#301): keep every
+            # value tied with the k-th, in pool order, so ties go to the lowest id as in Rust
+            kth = np.partition(sims, len(sims) - k)[len(sims) - k]
+            top = np.flatnonzero(sims >= kth)
+            top = top[np.argsort(-sims[top], kind="stable")][:k]
             picked[i] = ents[top].tolist()
         facts = self.kb.entity_facts(e for v in picked.values() for e in v)
         for i, ents in picked.items():

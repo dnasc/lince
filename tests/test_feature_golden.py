@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import pkgutil
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -49,6 +50,13 @@ ROOT = Path(__file__).parent.parent
 TOY = ROOT / "examples" / "toy_kg"
 # 20 YetiRank trees over the cheap columns of the toy train split: scripts/make_prune_fixture.py
 PRUNE_MODEL = ROOT / "tests" / "fixtures" / "prune_toy.cbm"
+# The float values the pinned digests were taken from, rounded to 6 decimals. Float32 columns (kge,
+# types, gnn, doc_sim) differ by up to 1e-6 between BLAS builds (macOS against Linux arm64 and
+# x86-64, #301), which crosses the rounding; a value this close to its reference hashes as the
+# reference. LINCE_WRITE_GOLDEN=1 rewrites it from this machine's output in the two pinned tests.
+GOLDEN = ROOT / "tests" / "fixtures" / "feature_golden.npz"
+GOLDEN_TOL = 1e-5
+WRITE = os.environ.get("LINCE_WRITE_GOLDEN") == "1"
 CLUB = "http://example.org/kg/resource/clube_clube_athletico_paranaense"
 EX = "http://example.org/kg/resource/"
 # Documents the toy corpus lacks: digits (doc_digits); name pools larger than the dense retrieval
@@ -282,10 +290,13 @@ def stage1_tables(fx: Fixture) -> dict[str, Table]:
     }
 
 
-def stage1_digest(fx: Fixture) -> str:
+def stage1_digest(fx: Fixture, write: bool = False) -> str:
+    tabs = stage1_tables(fx)
+    ref = _reference({f"stage1/{n}": t.select(STAGE1_COLUMNS) for n, t in tabs.items()}, write)
     parts = {}
-    for name, t in stage1_tables(fx).items():
-        parts[name] = [[list(k) for k in t.keys], _canon(t.select(STAGE1_COLUMNS))]
+    for name, t in tabs.items():
+        values = _canon(t.select(STAGE1_COLUMNS), ref.get(f"stage1/{name}"))
+        parts[name] = [[list(k) for k in t.keys], values]
     return cache.sha1_hex(json.dumps(parts, sort_keys=True))[:16]
 
 
@@ -332,27 +343,43 @@ def coref_model_tables(fx: Fixture) -> dict[str, Table]:
     return {"unpruned": store.table(s, fx.corpus, cache=False)}
 
 
-def _canon(x: np.ndarray) -> list:
-    return (np.round(np.asarray(x, dtype=np.float64), 6) + 0.0).tolist()
+def _reference(arrays: dict[str, np.ndarray], write: bool) -> dict[str, np.ndarray]:
+    """The stored reference values; ``write`` replaces their entries with ``arrays`` first."""
+    ref = {}
+    if GOLDEN.exists():
+        with np.load(GOLDEN) as f:
+            ref = dict(f)
+    if write:
+        ref |= {k: np.round(np.asarray(v, dtype=np.float64), 6) for k, v in arrays.items()}
+        np.savez_compressed(GOLDEN, **ref)
+    return ref
 
 
-def digest(fx: Fixture) -> str:
+def _canon(x: np.ndarray, ref: np.ndarray | None = None) -> list:
+    x = np.asarray(x, dtype=np.float64)
+    if ref is not None and ref.shape == x.shape:
+        x = np.where(np.isclose(x, ref, rtol=GOLDEN_TOL, atol=GOLDEN_TOL), ref, x)
+    return (np.round(x, 6) + 0.0).tolist()
+
+
+def digest(fx: Fixture, write: bool = False) -> str:
     tabs, second = extract(fx)
-    parts: dict[str, list] = {"second": _canon(second)}
+    ref = _reference({"second": second} | {n: t.X for n, t in tabs.items()}, write)
+    parts: dict[str, list] = {"second": _canon(second, ref.get("second"))}
     for name, t in tabs.items():
         segs = [(lo, hi, [list(p) for p in pairs]) for lo, hi, pairs in t.segs]
         keys = [list(k) for k in t.keys]
-        rows = [list(t.columns), _canon(t.X), t.y.tolist(), t.groups, keys, segs]
+        rows = [list(t.columns), _canon(t.X, ref.get(name)), t.y.tolist(), t.groups, keys, segs]
         parts[name] = [*rows, t.n_inkb, t.n_mentions]
     return cache.sha1_hex(json.dumps(parts, sort_keys=True))[:16]
 
 
 def test_feature_output_is_pinned(fx):
-    got = digest(fx)
+    got = digest(fx, write=WRITE)
     assert FEATURE_DIGESTS[FEATURE_VERSION] == got, (
-        f"feature extraction output changed (digest {got}). If the change is intended, add "
-        f"{FEATURE_VERSION + 1}: {got!r} to FEATURE_DIGESTS in src/lince/features/cache.py (append, "
-        "never edit an entry); otherwise it is a bug."
+        f"feature extraction output changed (digest {got}). If the change is intended, rerun with "
+        f"LINCE_WRITE_GOLDEN=1 and add {FEATURE_VERSION + 1}: <its digest> to FEATURE_DIGESTS in "
+        "src/lince/features/cache.py (append, never edit an entry); otherwise it is a bug."
     )
 
 
@@ -360,10 +387,10 @@ def test_stage1_group_output_is_pinned(fx):
     """The stage1 group is not in the tables ``FEATURE_DIGESTS`` pins (switching it on there would
     move every cache key for a group no cached table holds), so its own digest is the fingerprint
     cache entries carry for it (``group_fps``): a changed value re-extracts only tables with it."""
-    got = stage1_digest(fx)
+    got = stage1_digest(fx, write=WRITE)
     assert GROUP_DIGESTS["stage1"] == got, (
-        f"stage1 column output changed (digest {got}): set GROUP_DIGESTS['stage1'] in "
-        "src/lince/features/cache.py if intended"
+        f"stage1 column output changed (digest {got}): if intended, rerun with "
+        "LINCE_WRITE_GOLDEN=1 and set GROUP_DIGESTS['stage1'] in src/lince/features/cache.py"
     )
 
 
