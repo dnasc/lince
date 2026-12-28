@@ -564,17 +564,20 @@ class _Numpy:
         return self.over.get(name) or getattr(np, name)
 
 
-def _quicksort(a, kind=None, **kw):
-    return np.argsort(a, kind="quicksort", **kw)
+def _ties_reversed(a, kind=None):
+    """``argsort`` with tied values in descending index order. Not ``kind="quicksort"``: on x86-64
+    numpy's quicksort kept ties in index order, so the digest did not move (#301)."""
+    a = np.asarray(a)
+    return len(a) - 1 - np.argsort(a[::-1], kind="stable")
 
 
 @pytest.mark.parametrize(
     ("module", "over"),
     [
         ("lince.index.candidates", {"log1p": lambda x: np.log(x + 2)}),  # dense popularity weight
-        ("lince.index.candidates", {"argsort": _quicksort}),  # dense pool and retrieval ties
+        ("lince.index.candidates", {"argsort": _ties_reversed}),  # dense pool and retrieval ties
         ("lince.index.candidates", {"flatnonzero": lambda a: np.flatnonzero(a)[::-1]}),  # top-k ties
-        ("lince.features.columns", {"argsort": _quicksort}),  # mw top-k ties
+        ("lince.features.columns", {"argsort": _ties_reversed}),  # mw top-k ties
     ],
 )
 def test_a_changed_order_or_weight_moves_the_digest(fx, monkeypatch, module, over):

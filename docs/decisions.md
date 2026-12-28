@@ -9,6 +9,41 @@ This file keeps only the decisions in force. Findings, experiment history, super
 and the result files behind them are kept in the project's research archive; the published
 numbers are summarised in `docs/results.md`.
 
+## 2026-12-27: Golden digests are the same on every platform: dense dot products in a fixed order, float noise snapped to a stored reference
+
+Status: active (amends 2026-12-09 "The feature cache keys on `FEATURE_VERSION`, pinned by a
+golden-output test, not on source text"). Reopen if the golden fails on one platform only again,
+or a real change smaller than the tolerance is traced to a stale table.
+
+The golden digests passed on macOS and failed on the GitHub Actions runner (Linux x86-64, #301).
+Dumping every table on macOS, Linux arm64 and Linux x86-64 (Docker, fresh clone) and comparing
+column by column found three causes:
+
+- `Candidates._add_dense` took its top-k with `np.argpartition` and then a stable sort; numpy
+  orders tied scores differently on x86-64 (SIMD select) and arm64, so the 40 tied `Ouro` clubs
+  were picked in a different order and the candidate lists differed (x86-64 only). Ties now go to
+  the lowest id, as the Rust engine already did (`engine/dense.rs`).
+- `dense_sim` and the dense retrieval score summed float32 products with einsum or BLAS, whose
+  order follows the SIMD width. With the hash encoder many similarities tie in real numbers, so
+  `dense_rank` differed in 3 rows on x86-64, and the stage-1 score and pruning after it.
+  `index.dense.lane_dot` sums in the order of the Rust `dot` (8 lanes, then the lanes in turn);
+  it equals `lince_core.dense_topk` bit for bit (`tests/test_rust_core.py`), which einsum and
+  `@` did not, even on macOS. On macOS it moves `dense_rank` in 14 rows of the fixture, so the
+  output changed: feature version 3, and a new stage1 group digest.
+- Float32 columns (types, GNN, doc_sim) differ by up to 1e-6 between BLAS builds, enough to
+  cross the 6-decimal rounding (up to 55 values per column on Linux arm64). The fixture's KGE
+  index was FastRP built at test time, whose float16 output flips last bits between builds (kge
+  columns moved 2e-5 on x86-64); it is now random unit rows like the GNN index.
+
+The digest now rounds each value after snapping it to `tests/fixtures/feature_golden.npz`, the
+reference values rounded to 6 decimals, when it is within `1e-5 + 1e-5 * |ref|`. A value that far
+from the reference moves the digest as before: shifting `gnn_columns` by 5e-5 fails the pin, by
+1e-6 it passes. Every perturbation test still fails the pin, and a new one reverses the order of
+tied dense scores. The tie-order perturbations reverse tied values instead of calling
+`kind="quicksort"`, which kept ties in index order on x86-64 and so moved nothing there.
+`LINCE_WRITE_GOLDEN=1` rewrites the reference when the output changes on
+purpose. Real Wikidata5M caches are re-extracted once, for feature version 3.
+
 ## 2026-12-23: Apache-2.0 for the project; `gold_wikidata.tsv` untracked
 
 Status: active. Supersedes the earlier tracking of `data/corpus/gold_wikidata.tsv` (2026-12-09).
@@ -1506,7 +1541,8 @@ Reopen if: a stage1 variant wins on testa without losing testb, or the group is 
 
 ## 2026-12-09: The feature cache keys on `FEATURE_VERSION`, pinned by a golden-output test, not on source text
 
-Status: active
+Status: active (amended by 2026-12-27 "Golden digests are the same on every platform": values
+near the stored reference hash as the reference, and the fixture's KGE index is synthetic)
 
 The feature-cache key (`features.cache.key_parts`) had a `source` part: a hash of 23 whole files
 (`SOURCE_FILES`). Every refactor moved it (#51, #60, #65, #67), and since a run's identity
