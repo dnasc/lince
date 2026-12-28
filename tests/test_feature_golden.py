@@ -571,12 +571,16 @@ def _ties_reversed(a, kind=None):
     return len(a) - 1 - np.argsort(a[::-1], kind="stable")
 
 
+def _reversed_nonzero(a):
+    return np.flatnonzero(a)[::-1]
+
+
 @pytest.mark.parametrize(
     ("module", "over"),
     [
         ("lince.index.candidates", {"log1p": lambda x: np.log(x + 2)}),  # dense popularity weight
         ("lince.index.candidates", {"argsort": _ties_reversed}),  # dense pool and retrieval ties
-        ("lince.index.candidates", {"flatnonzero": lambda a: np.flatnonzero(a)[::-1]}),  # top-k ties
+        ("lince.index.candidates", {"flatnonzero": _reversed_nonzero}),  # dense top-k ties
         ("lince.features.columns", {"argsort": _ties_reversed}),  # mw top-k ties
     ],
 )
