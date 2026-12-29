@@ -3,6 +3,8 @@
 import numpy as np
 import pytest
 
+from lince.index.dense import lane_dot
+
 rc = pytest.importorskip("lince_core")
 
 
@@ -17,6 +19,16 @@ def test_postings_and():
         12
     ]  # lids {1,2,5}, kind 0 -> lids 2,5 -> entity 12
     assert rc.postings_and(ptr, lid, [0, -1], kind, -1, ent).tolist() == []
+
+
+@pytest.mark.parametrize("d", [16, 13])
+def test_lane_dot_sums_like_dense_topk(d):
+    """Bit for bit, the 13 columns taking the remainder path (#301)."""
+    r = np.random.default_rng(2)
+    v = r.normal(size=(40, d)).astype(np.float16)
+    q = r.normal(size=d).astype(np.float32)
+    gi, gs = rc.dense_topk(v, np.arange(40, dtype=np.int64), q, None, 40)
+    assert np.array_equal(lane_dot(v[gi], q), gs)
 
 
 def test_dense_topk():
