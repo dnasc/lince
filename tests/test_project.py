@@ -180,7 +180,8 @@ def test_quality_profile_reranks_with_a_cross_encoder(trained):
                 100.0 if "Santos Futebol" in c or "clube_santos" in c else 0.0 for _, c in pairs
             ]
 
-    quality = QualityProfile(threshold=1e9, weight=1.0, k=5)
+    # every candidate: where the toy ranker puts the club moves with any feature change (#301)
+    quality = QualityProfile(threshold=1e9, weight=1.0, k=20)
     trained.config = trained.config.model_copy(update={"profiles": Profiles(quality=quality)})
     kb = trained.kb()
     dis = trained.disambiguator(kb, "quality", scorer=Prefer())

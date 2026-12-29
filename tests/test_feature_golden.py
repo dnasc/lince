@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import pkgutil
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -49,6 +50,13 @@ ROOT = Path(__file__).parent.parent
 TOY = ROOT / "examples" / "toy_kg"
 # 20 YetiRank trees over the cheap columns of the toy train split: scripts/make_prune_fixture.py
 PRUNE_MODEL = ROOT / "tests" / "fixtures" / "prune_toy.cbm"
+# The float values the pinned digests were taken from, rounded to 6 decimals. Float32 columns (kge,
+# types, gnn, doc_sim) differ by up to 1e-6 between BLAS builds (macOS against Linux arm64 and
+# x86-64, #301), which crosses the rounding; a value this close to its reference hashes as the
+# reference. LINCE_WRITE_GOLDEN=1 rewrites it from this machine's output in the two pinned tests.
+GOLDEN = ROOT / "tests" / "fixtures" / "feature_golden.npz"
+GOLDEN_TOL = 1e-5
+WRITE = os.environ.get("LINCE_WRITE_GOLDEN") == "1"
 CLUB = "http://example.org/kg/resource/clube_clube_athletico_paranaense"
 EX = "http://example.org/kg/resource/"
 # Documents the toy corpus lacks: digits (doc_digits); name pools larger than the dense retrieval
@@ -163,6 +171,19 @@ def _gnn(dst: Path, n: int, rng) -> None:
     (dst / "card.json").write_text(json.dumps({"encoder": "hash:256", "tower_sha256": "golden"}))
 
 
+def _kge(src: Path, dst: Path, rng) -> None:
+    """The project's FastRP index with random unit rows. FastRP runs in float32 and stores float16,
+    so a last-bit difference between BLAS builds flips about 1 in 8000 stored values: kge columns
+    moved by 2e-5 on Linux x86-64 against macOS (#301)."""
+    dst.mkdir()
+    for f in src.iterdir():
+        (dst / f.name).write_bytes(f.read_bytes())
+    has = np.load(dst / "has.npy")
+    z = rng.normal(size=(len(has), np.load(dst / "vectors.npy").shape[1]))
+    z = z / np.linalg.norm(z, axis=1, keepdims=True) * has[:, None]
+    np.save(dst / "vectors.npy", z.astype(np.float16))
+
+
 @pytest.fixture(scope="module")
 def fx(tmp_path_factory) -> Iterator[Fixture]:
     root = tmp_path_factory.mktemp("golden")
@@ -191,13 +212,14 @@ def fx(tmp_path_factory) -> Iterator[Fixture]:
     has = np.load(dense / "has.npy")
     has[rng.random(len(has)) < 0.2] = False  # candidates without a description
     np.save(dense / "has.npy", has)
+    _kge(proj.path("kge"), art / "kge", rng)
     corpus = root / "golden.jsonl"
     extra = "".join(json.dumps(d, ensure_ascii=False) + "\n" for d in EXTRA)
     corpus.write_text((TOY / "corpus" / "train.jsonl").read_text() + extra)
     full = dataclasses.replace(
         proj.settings("classic"),
         dense_path=str(dense),
-        kge_path=str(proj.path("kge")),
+        kge_path=str(art / "kge"),
         # 20 of the 30 Prata clubs, and an Ouro mention with more than the 16 candidates numpy
         # sorts by insertion (stable whatever ``kind`` says): tie order decides
         dense_k=20,
@@ -282,10 +304,13 @@ def stage1_tables(fx: Fixture) -> dict[str, Table]:
     }
 
 
-def stage1_digest(fx: Fixture) -> str:
+def stage1_digest(fx: Fixture, write: bool = False) -> str:
+    tabs = stage1_tables(fx)
+    ref = _reference({f"stage1/{n}": t.select(STAGE1_COLUMNS) for n, t in tabs.items()}, write)
     parts = {}
-    for name, t in stage1_tables(fx).items():
-        parts[name] = [[list(k) for k in t.keys], _canon(t.select(STAGE1_COLUMNS))]
+    for name, t in tabs.items():
+        values = _canon(t.select(STAGE1_COLUMNS), ref.get(f"stage1/{name}"))
+        parts[name] = [[list(k) for k in t.keys], values]
     return cache.sha1_hex(json.dumps(parts, sort_keys=True))[:16]
 
 
@@ -332,27 +357,43 @@ def coref_model_tables(fx: Fixture) -> dict[str, Table]:
     return {"unpruned": store.table(s, fx.corpus, cache=False)}
 
 
-def _canon(x: np.ndarray) -> list:
-    return (np.round(np.asarray(x, dtype=np.float64), 6) + 0.0).tolist()
+def _reference(arrays: dict[str, np.ndarray], write: bool) -> dict[str, np.ndarray]:
+    """The stored reference values; ``write`` replaces their entries with ``arrays`` first."""
+    ref = {}
+    if GOLDEN.exists():
+        with np.load(GOLDEN) as f:
+            ref = dict(f)
+    if write:
+        ref |= {k: np.round(np.asarray(v, dtype=np.float64), 6) for k, v in arrays.items()}
+        np.savez_compressed(GOLDEN, **ref)
+    return ref
 
 
-def digest(fx: Fixture) -> str:
+def _canon(x: np.ndarray, ref: np.ndarray | None = None) -> list:
+    x = np.asarray(x, dtype=np.float64)
+    if ref is not None and ref.shape == x.shape:
+        x = np.where(np.isclose(x, ref, rtol=GOLDEN_TOL, atol=GOLDEN_TOL), ref, x)
+    return (np.round(x, 6) + 0.0).tolist()
+
+
+def digest(fx: Fixture, write: bool = False) -> str:
     tabs, second = extract(fx)
-    parts: dict[str, list] = {"second": _canon(second)}
+    ref = _reference({"second": second} | {n: t.X for n, t in tabs.items()}, write)
+    parts: dict[str, list] = {"second": _canon(second, ref.get("second"))}
     for name, t in tabs.items():
         segs = [(lo, hi, [list(p) for p in pairs]) for lo, hi, pairs in t.segs]
         keys = [list(k) for k in t.keys]
-        rows = [list(t.columns), _canon(t.X), t.y.tolist(), t.groups, keys, segs]
+        rows = [list(t.columns), _canon(t.X, ref.get(name)), t.y.tolist(), t.groups, keys, segs]
         parts[name] = [*rows, t.n_inkb, t.n_mentions]
     return cache.sha1_hex(json.dumps(parts, sort_keys=True))[:16]
 
 
 def test_feature_output_is_pinned(fx):
-    got = digest(fx)
+    got = digest(fx, write=WRITE)
     assert FEATURE_DIGESTS[FEATURE_VERSION] == got, (
-        f"feature extraction output changed (digest {got}). If the change is intended, add "
-        f"{FEATURE_VERSION + 1}: {got!r} to FEATURE_DIGESTS in src/lince/features/cache.py (append, "
-        "never edit an entry); otherwise it is a bug."
+        f"feature extraction output changed (digest {got}). If the change is intended, rerun with "
+        f"LINCE_WRITE_GOLDEN=1 and add {FEATURE_VERSION + 1}: <its digest> to FEATURE_DIGESTS in "
+        "src/lince/features/cache.py (append, never edit an entry); otherwise it is a bug."
     )
 
 
@@ -360,10 +401,10 @@ def test_stage1_group_output_is_pinned(fx):
     """The stage1 group is not in the tables ``FEATURE_DIGESTS`` pins (switching it on there would
     move every cache key for a group no cached table holds), so its own digest is the fingerprint
     cache entries carry for it (``group_fps``): a changed value re-extracts only tables with it."""
-    got = stage1_digest(fx)
+    got = stage1_digest(fx, write=WRITE)
     assert GROUP_DIGESTS["stage1"] == got, (
-        f"stage1 column output changed (digest {got}): set GROUP_DIGESTS['stage1'] in "
-        "src/lince/features/cache.py if intended"
+        f"stage1 column output changed (digest {got}): if intended, rerun with "
+        "LINCE_WRITE_GOLDEN=1 and set GROUP_DIGESTS['stage1'] in src/lince/features/cache.py"
     )
 
 
@@ -523,16 +564,24 @@ class _Numpy:
         return self.over.get(name) or getattr(np, name)
 
 
-def _quicksort(a, kind=None, **kw):
-    return np.argsort(a, kind="quicksort", **kw)
+def _ties_reversed(a, kind=None):
+    """``argsort`` with tied values in descending index order. Not ``kind="quicksort"``: on x86-64
+    numpy's quicksort kept ties in index order, so the digest did not move (#301)."""
+    a = np.asarray(a)
+    return len(a) - 1 - np.argsort(a[::-1], kind="stable")
+
+
+def _reversed_nonzero(a):
+    return np.flatnonzero(a)[::-1]
 
 
 @pytest.mark.parametrize(
     ("module", "over"),
     [
         ("lince.index.candidates", {"log1p": lambda x: np.log(x + 2)}),  # dense popularity weight
-        ("lince.index.candidates", {"argsort": _quicksort}),  # dense pool and retrieval ties
-        ("lince.features.columns", {"argsort": _quicksort}),  # mw top-k ties
+        ("lince.index.candidates", {"argsort": _ties_reversed}),  # dense pool and retrieval ties
+        ("lince.index.candidates", {"flatnonzero": _reversed_nonzero}),  # dense top-k ties
+        ("lince.features.columns", {"argsort": _ties_reversed}),  # mw top-k ties
     ],
 )
 def test_a_changed_order_or_weight_moves_the_digest(fx, monkeypatch, module, over):

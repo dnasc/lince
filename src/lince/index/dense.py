@@ -104,6 +104,27 @@ def _hash_encode(texts: list[str], dim: int) -> np.ndarray:
     return out
 
 
+def lane_dot(rows: np.ndarray, q: np.ndarray) -> np.ndarray:
+    """Row-wise dot products of ``rows`` with ``q`` (one vector, or one per row) in float32, summed in
+    the order of the Rust engine's ``dot``: 8 lanes along the row, then the lanes in turn.
+
+    A BLAS or einsum sum follows the SIMD width (AVX2 on x86-64, NEON on arm64), so candidates whose
+    similarities tie exactly in real numbers got different ``dense_rank`` per platform (#301)."""
+    v = np.asarray(rows, dtype=np.float32)
+    q = np.broadcast_to(np.asarray(q, dtype=np.float32), v.shape)
+    n, d = v.shape
+    main = d - d % 8
+    acc = np.zeros((n, 8), dtype=np.float32)
+    for k in range(0, main, 8):
+        acc += v[:, k : k + 8] * q[:, k : k + 8]
+    out = np.zeros(n, dtype=np.float32)
+    for j in range(8):
+        out += acc[:, j]
+    for k in range(main, d):
+        out += v[:, k] * q[:, k]
+    return out
+
+
 def encoder(name: str, max_seq: int = 128) -> Encoder:
     key = f"{name}@{max_seq}"
     if key not in _ENCODERS:
@@ -151,7 +172,7 @@ class DenseIndex:
         """Cosine of one query vector against entity rows (0 for entities without description)."""
         if len(ids) == 0:
             return np.zeros(0, dtype=np.float32)
-        return self.vectors[ids].astype(np.float32) @ q
+        return lane_dot(self.vectors[ids], q)
 
     def encode_text(self, text: str) -> np.ndarray:
         """One unit vector for a whole text (the document context)."""
