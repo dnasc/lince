@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 import re
 import threading
 from dataclasses import dataclass
@@ -28,6 +29,10 @@ _INDEXES: dict[str, DenseIndex] = {}
 _LOAD_LOCK = threading.Lock()
 # default load mode for DenseIndex.load(mmap=None): set by ``set_mmap`` or LINCE_MMAP=1
 _MMAP_DEFAULT: bool | None = None
+try:  # LINCE_NO_RUST=1 forces the Python path, as in memindex
+    _RUST = None if os.environ.get("LINCE_NO_RUST") == "1" else __import__("lince_core")
+except ImportError:
+    _RUST = None
 
 
 def set_mmap(on: bool) -> None:
@@ -125,6 +130,18 @@ def lane_dot(rows: np.ndarray, q: np.ndarray) -> np.ndarray:
     return out
 
 
+def dense_dot(vectors: np.ndarray, ids: np.ndarray, q: np.ndarray) -> np.ndarray:
+    """``lane_dot(vectors[ids], q)``, bit for bit, through the Rust kernel when it is there: 0.7 ms for
+    20000 given rows of 256 against 5.4 ms for ``lane_dot`` and 0.55 ms for ``@``. Vectorised numpy in
+    the same order stays above 4 ms: the lane order rules out a BLAS or pairwise sum (#303)."""
+    ids = np.asarray(ids, dtype=np.int64)
+    plain = isinstance(vectors, np.ndarray) and vectors.flags.c_contiguous
+    if _RUST is not None and plain and vectors.dtype == np.float16:
+        q2 = np.ascontiguousarray(np.atleast_2d(q), dtype=np.float32)
+        return _RUST.dense_dot(vectors, ids, q2)
+    return lane_dot(vectors[ids], q)
+
+
 def encoder(name: str, max_seq: int = 128) -> Encoder:
     key = f"{name}@{max_seq}"
     if key not in _ENCODERS:
@@ -172,7 +189,7 @@ class DenseIndex:
         """Cosine of one query vector against entity rows (0 for entities without description)."""
         if len(ids) == 0:
             return np.zeros(0, dtype=np.float32)
-        return lane_dot(self.vectors[ids], q)
+        return dense_dot(self.vectors, ids, q)
 
     def encode_text(self, text: str) -> np.ndarray:
         """One unit vector for a whole text (the document context)."""

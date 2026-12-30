@@ -83,8 +83,8 @@ def test_argument_type_overrides_match_the_rust_types():
 )
 def test_override_check_sees_drift(old: str, new: str, expected: str):
     sources = _sources()
-    assert sources["lib.rs"].count(old) == 1
-    sources["lib.rs"] = sources["lib.rs"].replace(old, new)
+    assert old in sources["lib.rs"]
+    sources["lib.rs"] = sources["lib.rs"].replace(old, new, 1)
     (error,) = override_mismatches(sources)
     assert expected in error
 

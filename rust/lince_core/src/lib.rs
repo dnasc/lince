@@ -71,6 +71,109 @@ fn postings_and<'py>(
     Ok(res.into_pyarray(py))
 }
 
+/// f16 row . f32 query in 8 lanes along the row, then the lanes in turn (`lince.index.dense.lane_dot`).
+#[inline]
+pub(crate) fn dot8_f16(row: &[f16], q: &[f32]) -> f32 {
+    let mut acc = [0f32; 8];
+    let mut rc = row.chunks_exact(8);
+    let mut qc = q.chunks_exact(8);
+    for (r, qq) in (&mut rc).zip(&mut qc) {
+        for j in 0..8 {
+            acc[j] += engine::h2f(r[j]) * qq[j];
+        }
+    }
+    let mut s: f32 = acc.iter().sum();
+    for (r, qq) in rc.remainder().iter().zip(qc.remainder()) {
+        s += engine::h2f(*r) * qq;
+    }
+    s
+}
+
+/// `dot8_f16` of R rows at once: each row keeps its order, the R chains overlap (#303).
+fn dot8_f16_rows<const R: usize>(rows: [&[f16]; R], qs: [&[f32]; R], buf: &mut [f32]) -> [f32; R] {
+    use half::slice::HalfFloatSliceExt;
+    let d = rows[0].len();
+    let main = d - d % 8;
+    for r in 0..R {
+        rows[r].convert_to_f32_slice(&mut buf[r * d..(r + 1) * d]);
+    }
+    let mut acc = [[0f32; 8]; R];
+    for k in (0..main).step_by(8) {
+        for r in 0..R {
+            let (x, y) = (&buf[r * d + k..r * d + k + 8], &qs[r][k..k + 8]);
+            for j in 0..8 {
+                acc[r][j] += x[j] * y[j];
+            }
+        }
+    }
+    let mut out = [0f32; R];
+    for r in 0..R {
+        let mut s: f32 = acc[r].iter().sum();
+        for k in main..d {
+            s += buf[r * d + k] * qs[r][k];
+        }
+        out[r] = s;
+    }
+    out
+}
+
+/// dot(vectors[ids[i]], q[i]) in the order of `dense_topk`; `q` has one row, or one per id.
+#[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
+#[cfg_attr(not(feature = "stubs"), pyo3_stub_gen_derive::remove_gen_stub)]
+#[pyfunction]
+fn dense_dot<'py>(
+    py: Python<'py>,
+    #[gen_stub(override_type(
+        type_repr = "numpy.typing.NDArray[numpy.float16]",
+        imports = ("numpy", "numpy.typing")
+    ))]
+    vectors: PyReadonlyArray2<'py, f16>,
+    ids: PyReadonlyArray1<'py, i64>,
+    q: PyReadonlyArray2<'py, f32>,
+) -> PyResult<Bound<'py, PyArray1<f32>>> {
+    let vs = vectors
+        .as_slice()
+        .map_err(|e| PyValueError::new_err(format!("vectors must be C-contiguous: {e}")))?;
+    let qs = q
+        .as_slice()
+        .map_err(|e| PyValueError::new_err(format!("q must be C-contiguous: {e}")))?;
+    let (n, d) = (vectors.shape()[0], vectors.shape()[1]);
+    let ids = sl(&ids)?;
+    let nq = q.shape()[0];
+    if q.shape()[1] != d || (nq != 1 && nq != ids.len()) {
+        return Err(PyValueError::new_err("shape mismatch"));
+    }
+    if ids.iter().any(|&i| i < 0 || i as usize >= n) {
+        return Err(PyValueError::new_err("id out of range"));
+    }
+    let row = |k: usize| &vs[ids[k] as usize * d..(ids[k] as usize + 1) * d];
+    let qrow = |k: usize| {
+        if nq == 1 {
+            &qs[..d]
+        } else {
+            &qs[k * d..(k + 1) * d]
+        }
+    };
+    let out: Vec<f32> = py.detach(|| {
+        let mut out = vec![0f32; ids.len()];
+        let mut buf = vec![0f32; 4 * d];
+        let main = ids.len() - ids.len() % 4;
+        for k in (0..main).step_by(4) {
+            let got = dot8_f16_rows::<4>(
+                std::array::from_fn(|r| row(k + r)),
+                std::array::from_fn(|r| qrow(k + r)),
+                &mut buf,
+            );
+            out[k..k + 4].copy_from_slice(&got);
+        }
+        for k in main..ids.len() {
+            out[k] = dot8_f16(row(k), qrow(k));
+        }
+        out
+    });
+    Ok(out.into_pyarray(py))
+}
+
 /// Top-k of dot(vectors[id], q) + bonus, descending, stable on ties.
 #[cfg_attr(feature = "stubs", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[cfg_attr(not(feature = "stubs"), pyo3_stub_gen_derive::remove_gen_stub)]
@@ -108,22 +211,7 @@ fn dense_topk<'py>(
     let (oi, os) = py.detach(|| {
         let mut sc: Vec<f32> = ids
             .iter()
-            .map(|&i| {
-                let row = &vs[i as usize * d..(i as usize + 1) * d];
-                let mut acc = [0f32; 8];
-                let mut rc = row.chunks_exact(8);
-                let mut qc = q.chunks_exact(8);
-                for (r, qq) in (&mut rc).zip(&mut qc) {
-                    for j in 0..8 {
-                        acc[j] += r[j].to_f32() * qq[j];
-                    }
-                }
-                let mut s: f32 = acc.iter().sum();
-                for (r, qq) in rc.remainder().iter().zip(qc.remainder()) {
-                    s += r.to_f32() * qq;
-                }
-                s
-            })
+            .map(|&i| dot8_f16(&vs[i as usize * d..(i as usize + 1) * d], q))
             .collect();
         if let Some(b) = bonus {
             for (s, b) in sc.iter_mut().zip(b) {
@@ -150,6 +238,7 @@ fn dense_topk<'py>(
 fn lince_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(postings_and, m)?)?;
     m.add_function(wrap_pyfunction!(dense_topk, m)?)?;
+    m.add_function(wrap_pyfunction!(dense_dot, m)?)?;
     m.add_function(wrap_pyfunction!(perf::profile_enable, m)?)?;
     m.add_function(wrap_pyfunction!(perf::profile_take, m)?)?;
     m.add_function(wrap_pyfunction!(perf::set_opts, m)?)?;

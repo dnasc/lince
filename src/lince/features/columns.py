@@ -23,7 +23,7 @@ from lince.graph.csr import GraphVersion
 from lince.graph.fastcoh import candidate_coherence, candidate_relation
 from lince.graph.signals import GraphAux, TypeProfile, mw_relatedness, ppr_mass, type_coherence
 from lince.index.candidates import mention_tokens
-from lince.index.dense import DenseIndex, encoder, lane_dot
+from lince.index.dense import DenseIndex, dense_dot, encoder
 from lince.kb.store import KnowledgeBase
 
 TAGS = ("NONE", "PER", "LOC", "ORG", "MISC")  # same codes as KnowledgeBase.COARSE
@@ -130,7 +130,7 @@ class Columns:
         if getattr(self.tl, "qvec", None) is not None:
             dense = DenseIndex.load(self.s.dense_path)
             q = self.tl.qvec[cm]
-            dsim = lane_dot(dense.vectors[ent], q).astype(np.float64)
+            dsim = dense_dot(dense.vectors, ent, q).astype(np.float64)
             has_desc = dense.has[ent].astype(np.float64)
             for lo, hi in groups:
                 d_ = dsim[lo:hi]
@@ -180,9 +180,8 @@ class Columns:
             dsim_doc = np.zeros(m)
             dgap_doc = np.zeros(m)
             if getattr(self.tl, "dvec", None) is not None:
-                dsim_doc = (
-                    DenseIndex.load(self.s.dense_path).vectors[ent].astype(np.float32)
-                    @ self.tl.dvec
+                dsim_doc = dense_dot(
+                    DenseIndex.load(self.s.dense_path).vectors, ent, self.tl.dvec
                 ).astype(np.float64)
                 for lo, hi in groups:
                     dgap_doc[lo:hi] = dsim_doc[lo:hi].max() - dsim_doc[lo:hi]
