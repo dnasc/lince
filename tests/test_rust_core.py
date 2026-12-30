@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from lince.index.dense import lane_dot
+from lince.index import dense
+from lince.index.dense import dense_dot, lane_dot
 
 rc = pytest.importorskip("lince_core")
 
@@ -29,6 +30,55 @@ def test_lane_dot_sums_like_dense_topk(d):
     q = r.normal(size=d).astype(np.float32)
     gi, gs = rc.dense_topk(v, np.arange(40, dtype=np.int64), q, None, 40)
     assert np.array_equal(lane_dot(v[gi], q), gs)
+
+
+@pytest.mark.parametrize("d", [256, 13, 261, 5])
+@pytest.mark.parametrize("per_row", [False, True])
+def test_dense_dot_is_lane_dot_bit_for_bit(d, per_row):
+    """The Rust kernel against the numpy reference, the remainder path included (#303)."""
+    r = np.random.default_rng(d)
+    v = r.normal(size=(300, d)).astype(np.float16)
+    ids = r.integers(0, 300, 2003).astype(np.int32)
+    q = r.normal(size=(len(ids), d) if per_row else d).astype(np.float32)
+    got = dense_dot(v, ids, q)
+    assert got.dtype == np.float32
+    assert np.array_equal(got.view(np.int32), lane_dot(v[ids], q).view(np.int32))
+    assert dense_dot(v, ids[:0], q[:0] if per_row else q).shape == (0,)
+
+
+def test_dense_dot_falls_back_to_lane_dot(monkeypatch):
+    r = np.random.default_rng(3)
+    v = r.normal(size=(30, 13)).astype(np.float16)
+    ids, q = np.arange(30), r.normal(size=13).astype(np.float32)
+    monkeypatch.setattr(dense, "_RUST", None)
+    assert np.array_equal(dense_dot(v, ids, q), lane_dot(v, q))
+    monkeypatch.undo()
+    assert np.array_equal(dense_dot(v.astype(np.float32), ids, q), lane_dot(v, q))
+
+
+@pytest.mark.parametrize(("blocked", "no_rust"), [(True, None), (False, "1")])
+def test_dense_runs_without_the_extension(monkeypatch, blocked, no_rust):
+    """A fresh copy of the module, so the imported one and its caches stay as they are."""
+    import importlib.util
+    import sys
+
+    if blocked:
+        monkeypatch.setitem(sys.modules, "lince_core", None)
+    if no_rust:
+        monkeypatch.setenv("LINCE_NO_RUST", no_rust)
+    spec = importlib.util.find_spec("lince.index.dense")
+    assert spec is not None and spec.loader is not None
+    fresh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fresh)
+    assert fresh._RUST is None
+
+
+def test_dense_dot_checks_shapes():
+    v = np.zeros((4, 8), dtype=np.float16)
+    with pytest.raises(ValueError, match="shape"):
+        rc.dense_dot(v, np.arange(3), np.zeros((2, 8), dtype=np.float32))
+    with pytest.raises(ValueError, match="range"):
+        rc.dense_dot(v, np.array([4]), np.zeros((1, 8), dtype=np.float32))
 
 
 def test_dense_topk():
