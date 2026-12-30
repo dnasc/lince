@@ -93,8 +93,17 @@ def test_a_worktree_resolves_the_main_checkouts_lock(tmp_path, monkeypatch):
     assert bench_lock.lock_path(inside) == Path("/elsewhere/kb.lock")
 
 
-def test_this_checkouts_lock_is_the_main_checkouts(monkeypatch):
+def checkout_lock(monkeypatch) -> Path:
+    """The default lock path, or a skip outside a git checkout (an unpacked sdist)."""
     monkeypatch.delenv("LINCE_KB_LOCK", raising=False)
+    try:
+        return bench_lock.lock_path()
+    except LookupError as exc:
+        pytest.skip(f"not in a git checkout: {exc}")
+
+
+def test_this_checkouts_lock_is_the_main_checkouts(monkeypatch):
+    lock = checkout_lock(monkeypatch)
     common = subprocess.run(
         ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],  # noqa: S607 (PATH tool, no shell)
         cwd=ROOT,
@@ -102,8 +111,8 @@ def test_this_checkouts_lock_is_the_main_checkouts(monkeypatch):
         text=True,
         check=True,
     ).stdout.strip()
-    assert bench_lock.lock_path() == Path(common).parent / ".tmp" / "kb.lock"
-    assert ".worktrees" not in bench_lock.lock_path().parts
+    assert lock == Path(common).parent / ".tmp" / "kb.lock"
+    assert ".worktrees" not in lock.parts
 
 
 @pytest.mark.parametrize(("level", "refused"), [("1\n", False), ("2\n", True), ("4\n", True)])
@@ -208,10 +217,10 @@ def test_every_kb_bench_holds_the_main_checkouts_lock(bench, monkeypatch, tmp_pa
     # A bare flock opens a new file description and waits forever under an outer holder.
     assert re.search(r"\bhold\(\w+\.lock\)", source)
     assert "flock(" not in source
+    default = checkout_lock(monkeypatch)
     module = load_bench(bench, monkeypatch)
-    monkeypatch.delenv("LINCE_KB_LOCK", raising=False)
     (lock,) = [a for a in module.build_parser()._actions if a.dest == "lock"]
-    assert lock.default == bench_lock.lock_path()
+    assert lock.default == default
     assert not lock.required
     monkeypatch.setenv("LINCE_KB_LOCK", str(tmp_path / "kb.lock"))
     (lock,) = [a for a in module.build_parser()._actions if a.dest == "lock"]
