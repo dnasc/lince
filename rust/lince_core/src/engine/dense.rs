@@ -1,4 +1,4 @@
-use super::{facts, h2f, Dense, Engine, Prefix, F_DENSE, TYPE_OTHER};
+use super::{facts, Dense, Engine, Prefix, F_DENSE, TYPE_OTHER};
 use crate::perf::{self, PoolEnt};
 use model2vec_rs::model::StaticModel;
 use std::collections::HashMap;
@@ -64,20 +64,7 @@ impl Engine {
         if e < 0 || i >= dn.rows {
             return 0.0;
         }
-        let row = &dn.vecs[i * dn.d..(i + 1) * dn.d];
-        let mut acc = [0f32; 8];
-        let mut rc = row.chunks_exact(8);
-        let mut qc = q.chunks_exact(8);
-        for (r, qq) in (&mut rc).zip(&mut qc) {
-            for j in 0..8 {
-                acc[j] += h2f(r[j]) * qq[j];
-            }
-        }
-        let mut s: f32 = acc.iter().sum();
-        for (r, qq) in rc.remainder().iter().zip(qc.remainder()) {
-            s += h2f(*r) * qq;
-        }
-        s
+        crate::dot8_f16(&dn.vecs[i * dn.d..(i + 1) * dn.d], q)
     }
 
     /// `Disambiguator._add_dense` for the mentions in `todo` (longest-first order irrelevant here).
