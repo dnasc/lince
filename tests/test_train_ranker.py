@@ -9,6 +9,12 @@ from bench import train_ranker
 from lince.ranking.disambiguate import Settings
 
 
+@pytest.fixture(autouse=True)
+def _lock_outside_git(tmp_path, monkeypatch):
+    """The parser's ``--lock`` default needs a git checkout or ``LINCE_KB_LOCK`` (an sdist has no git)."""
+    monkeypatch.setenv("LINCE_KB_LOCK", str(tmp_path / "kb.lock"))
+
+
 def _args(*argv: str):
     return train_ranker.build_parser().parse_args(["kb.duckdb", "--wikidata", *argv])
 
